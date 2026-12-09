@@ -1,0 +1,65 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please report security issues **privately** through GitHub:
+[**Report a vulnerability**](https://github.com/karimmattar/SkyDock/security/advisories/new)
+(Security tab → Advisories → Report a vulnerability). Don't open a public issue.
+
+Include what an attacker can do, the steps or a proof of concept, and the SkyDock and macOS
+versions you tested. You'll get an acknowledgement within a week. Fixes ship in a new release
+with a security advisory that credits you, unless you'd rather not be named.
+
+## Supported versions
+
+Only the [latest release](https://github.com/karimmattar/SkyDock/releases/latest) receives
+security fixes. SkyDock checks for updates once a day (Settings → About).
+
+## What counts
+
+SkyDock runs with your account's permissions and can be granted Accessibility, Calendars,
+Camera and Automation access, so these are in scope:
+
+- **The control socket** (`~/Library/Application Support/SkyDock/ipc.sock`): another user
+  account connecting to it, or any process making SkyDock act beyond the documented commands.
+- **`skydock://` links**, which any web page can open: anything beyond showing a banner,
+  starting a timer, opening a tab or reporting agent status. Link requests can't use icons
+  from files or other apps, "Open" buttons, or sounds, and can't add files or uninstall.
+- **Agent hooks and shell integration**: SkyDock's edits to `~/.claude/settings.json`,
+  `~/.codex/config.toml`, `~/.gemini/settings.json` and shell startup files changing anything
+  other than its own entries, or a hook blocking or misleading the agent.
+- **Stored data**: clipboard history, shelf and notes readable by another account, or
+  concealed/transient pasteboard items (password managers) being stored.
+- **Settings import**: an imported file running commands without the confirmation that lists
+  new Quick Actions.
+- **Update check**: the "Download" link leading anywhere but this repository's releases.
+- **The media bridge** (`Sources/SkyDockMediaBridge`), loaded into the system `/usr/bin/perl`.
+- **Release integrity**: a published build that doesn't match its provenance attestation.
+
+Out of scope: anything that already requires running code as your user (it could edit
+SkyDock's files directly), and issues in macOS itself.
+
+## Verifying a download
+
+Every release lists SHA-256 checksums and has a signed
+[build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations)
+that ties each file to the exact commit and CI run that built it:
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+gh attestation verify SkyDock-<version>.dmg --repo karimmattar/SkyDock
+```
+
+## How releases are protected
+
+- `main` only changes through pull requests that pass CI on Linux, Apple silicon and Intel.
+  Changes from outside contributors also need a code owner's approval. Force pushes and
+  deleting `main` are blocked.
+- Release tags (`v*`) can only be created by maintainers, and can never be moved or deleted.
+- A release is built by CI from the tagged commit, which must be on `main`, and is published
+  only after a maintainer approves the `release` environment. Published releases are immutable.
+- Workflows run with a read-only token. GitHub Actions are pinned to commit SHAs and updated
+  by Dependabot. CodeQL scans the Swift code and the workflows.
+
+The rules live in [`.github/rulesets`](.github/rulesets) and are applied with
+[`scripts/setup-github.sh`](scripts/setup-github.sh).

@@ -1,0 +1,82 @@
+# Clipboard history
+
+<p align="center"><img src="images/tab-clipboard.png" width="720" alt="The Clipboard tab: a searchable list of copied items and a preview with tools"></p>
+
+Everything you copy, searchable. Pin what you use often. Passwords are skipped automatically.
+Developers also get one-click tools for JSON, tokens, timestamps and colours.
+
+**Why you'll love it**
+- You never lose something you copied, even an hour or a day later.
+- Snippets, links and addresses you reuse are always one click away.
+- It's private by design: passwords are skipped, and your history stays on your Mac.
+
+**When to use it**: pasting a link from earlier, collecting several bits of text, finding a
+code snippet, or decoding a token someone sent you.
+
+## Open it
+
+Press <kbd>⌃⌥V</kbd> from any app, or click the **Clipboard** tab. You can change the shortcut
+in **Settings → Shortcuts**.
+
+## Use it
+
+- **Click an item** to copy it, then paste with <kbd>⌘V</kbd>.
+  - Want it pasted for you? Turn on **Paste when selecting an item** in **Settings →
+    Clipboard**. It needs [Accessibility](permissions.md).
+- **Search**: type in **Search clipboard**. It matches loosely, so typing *json* or *link* also
+  finds items of that kind.
+- **Right-click** an item to **Copy, Pin/Unpin** or **Delete** it. Pinned items stay at the top
+  and are never removed automatically.
+- **Pause** with the **⏸** button. Recording resumes when you click it again or restart
+  SkyDock.
+- **Clear** from the **…** menu, with **Clear History (Keep Pinned)** or **Clear Everything**.
+
+SkyDock keeps text, links, images, files and colours.
+
+## Smart tools
+
+Hover over an item to preview it. You'll also see tools that fit what you copied:
+
+| You copied | One-click tools |
+|---|---|
+| JSON | Format, Minify, Escape string, Base64 encode |
+| A JWT (sign-in token) | Decode header and claims, with a clear "expired" / "not expired" |
+| A timestamp or number | Convert to a date, in your time zone and UTC |
+| A colour | Hex, rgb() and hsl() values; click one to copy it |
+| A link | URL decode, URL encode, Base64 encode |
+| Base64 text | Decode, SHA-256 |
+| A UUID | UPPERCASE, lowercase |
+| A line of text | Base64, URL encode, camelCase, snake_case, SHA-256, date to timestamp |
+| Several lines or code | Trim, Sort lines, Unique lines, Join lines, Escape, Count |
+
+Click a tool to see the result. Then click **Copy Result** to copy it, or **Back** to return.
+
+## Privacy
+
+- **Skip passwords and secrets** is on by default. It ignores anything that password managers
+  mark as secret or temporary, including 1Password, Bitwarden, KeePassXC and Apple Passwords.
+- **Never record from these apps** lists apps whose copies are never kept. Password managers are
+  already on it. Add any app with **Choose App…**.
+- History is stored **only on this Mac**, readable only by you. Nothing is uploaded.
+
+## Settings
+
+<p align="center"><img src="images/settings-clipboard.png" width="680" alt="SkyDock Settings, Clipboard page"></p>
+
+In **Settings → Clipboard**:
+
+| Setting | Default |
+|---|---|
+| Record clipboard history | On |
+| Keep up to | 200 items (20–1,000). Pinned items don't count |
+| Skip passwords and secrets | On |
+| Paste when selecting an item | Off (needs Accessibility) |
+| Never record from these apps | Common password managers |
+
+## Permissions
+
+None. Accessibility is needed only if you want items pasted for you.
+
+---
+
+← [Shelf](shelf.md) · [User Guide](README.md) · [Timers](timers.md) →

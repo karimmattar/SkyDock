@@ -1,0 +1,73 @@
+# Permissions
+
+SkyDock works without any permission. Each one is **optional** and unlocks one thing. You can
+grant any of them, or take them back, whenever you like.
+
+<p align="center">
+  <img src="images/settings-permissions.png" width="680" alt="SkyDock Settings, Permissions page">
+</p>
+
+## At a glance
+
+| Permission | What it unlocks | Without it |
+|---|---|---|
+| **Calendars** | Today's meetings on Home, one-click **Join**, a heads-up before meetings start | No meetings appear |
+| **Reminders** | Reminders due today on Home, ticked off from the notch | No reminders appear |
+| **Accessibility** | SkyDock's HUD instead of the macOS volume and brightness HUD; pasting a clipboard item as you pick it | Volume changes still show in the notch, next to the macOS HUD. Picking a clipboard item copies it, ready for <kbd>⌘V</kbd> |
+| **Camera** | The Mirror tab, a camera preview. The camera is on only while that tab is open | Mirror asks for access |
+| **Automation** | Controlling Music and Spotify in a rare fallback mode | Only needed if SkyDock can't use the normal media controls |
+
+SkyDock never asks for Full Disk Access, Screen Recording, Microphone, Location, Contacts or
+Input Monitoring. It doesn't use Notification Center either: everything it tells you appears
+in the island.
+
+## Grant a permission
+
+You can do it any of these ways:
+
+- **Settings → Permissions**: click **Grant…** next to the permission. macOS shows its usual
+  prompt, or, for Accessibility, opens System Settings for you.
+- **The welcome tour**: click **Allow…** on the permissions page.
+
+  <p align="center"><img src="images/tour-permissions.png" width="520" alt="The welcome tour's Optional permissions page"></p>
+- **When you use a feature**: opening the Mirror tab asks for the camera. Turning on **Replace
+  the system HUD** or **Paste when selecting an item** asks for Accessibility.
+
+### Accessibility, step by step
+
+1. Click **Grant…**, or turn on a feature that needs it. System Settings opens at **Privacy &
+   Security → Accessibility**.
+2. Switch **SkyDock** on, and enter your password if macOS asks. Not in the list? Click **+**,
+   choose **SkyDock** in Applications and click **Open**.
+3. That's all. SkyDock notices within a few seconds, so there's no need to restart it.
+
+### Said "Don't Allow" earlier?
+
+macOS asks only once. To change your mind, turn it on yourself:
+
+1. Open **System Settings → Privacy & Security**.
+2. Choose **Calendars**, **Reminders** or **Camera**.
+3. Switch **SkyDock** on. For Calendars on macOS 14 and later, choose **Full Access** if
+   asked.
+
+If you turned Calendars down, the Home tab also shows a **Connect Calendar** button.
+
+## Take a permission back
+
+Open **System Settings → Privacy & Security**, choose the permission and switch SkyDock off.
+SkyDock keeps working, and only the related feature goes quiet. **Settings → Permissions**
+shows the current state; click **Refresh** after a change.
+
+Uninstalling SkyDock from its Settings resets all of its permissions for you
+([see Uninstall](privacy.md#uninstall-skydock)).
+
+## Files and folders
+
+When you put files on the Shelf from your Desktop, Documents, an external drive or a network
+share, or when SkyDock starts watching Downloads for finished downloads, macOS may ask once
+whether SkyDock can access that folder. Allow it so the Shelf can keep those files at hand
+and SkyDock can tell you when a download finishes.
+
+---
+
+← [Getting started](getting-started.md) · [User Guide](README.md) · [The island](the-island.md) →

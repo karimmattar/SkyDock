@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in SkyDock doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open SkyDock…
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: SkyDock version
+      description: Settings → About, or `skydock version`
+      placeholder: "1.0.0 (1)"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: "macOS 26.1, MacBook Pro M3 (notch)"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: >
+        Optional. Please remove anything private first: clipboard contents, file paths with your
+        name, calendar events.

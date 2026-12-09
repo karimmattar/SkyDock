@@ -1,0 +1,498 @@
+import AVFoundation
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Combine
+import EventKit
+import ServiceManagement
+import SwiftUI
+import SkyDockKit
+
+// MARK: - Camera mirror
+
+final class CameraService: ObservableObject {
+    @Published private(set) var authorized = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+    @Published private(set) var running = false
+    @Published private(set) var unavailable = false
+
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "app.skydock.camera")
+    private var configured = false
+
+    func start() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            authorized = true
+            run()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                DispatchQueue.main.async {
+                    self?.authorized = granted
+                    if granted { self?.run() }
+                }
+            }
+        default:
+            authorized = false
+        }
+    }
+
+    /// Asks for camera access without turning the camera on (used by Settings → Permissions).
+    func requestAccess(completion: @escaping (Bool) -> Void = { _ in }) {
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined else {
+            completion(AVCaptureDevice.authorizationStatus(for: .video) == .authorized)
+            return
+        }
+        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+            DispatchQueue.main.async {
+                self?.authorized = granted
+                completion(granted)
+            }
+        }
+    }
+
+    private func run() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            if !self.configured {
+                self.session.beginConfiguration()
+                self.session.sessionPreset = .medium
+                guard let device = AVCaptureDevice.default(for: .video),
+                      let input = try? AVCaptureDeviceInput(device: device), self.session.canAddInput(input) else {
+                    self.session.commitConfiguration()
+                    DispatchQueue.main.async { self.unavailable = true }
+                    return
+                }
+                self.session.addInput(input)
+                self.session.commitConfiguration()
+                self.configured = true
+            }
+            if !self.session.isRunning { self.session.startRunning() }
+            DispatchQueue.main.async { self.running = true }
+        }
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            guard let self, self.session.isRunning else { return }
+            self.session.stopRunning()
+            DispatchQueue.main.async { self.running = false }
+        }
+    }
+}
+
+// MARK: - Quick actions
+
+final class QuickActionsService: ObservableObject {
+    @Published private(set) var running: Set<UUID> = []
+
+    private let activities: ActivityCenter
+    private let settings: SettingsStore
+
+    init(activities: ActivityCenter, settings: SettingsStore) {
+        self.activities = activities
+        self.settings = settings
+    }
+
+    func perform(_ action: QuickAction) {
+        let value = action.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        switch action.kind {
+        case .openApp:
+            if value.contains("/") {
+                let url = URL(fileURLWithPath: (value as NSString).expandingTildeInPath)
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: value) {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            } else {
+                // Accept app names ("Xcode") too.
+                let candidates = ["/Applications/\(value).app", "/System/Applications/\(value).app",
+                                  "/System/Applications/Utilities/\(value).app", NSHomeDirectory() + "/Applications/\(value).app"]
+                if let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+                    NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
+                } else {
+                    fail(action, "No app named “\(value)”")
+                }
+            }
+        case .openURL:
+            guard let url = URL(string: value), url.scheme != nil else { return fail(action, "Invalid URL") }
+            NSWorkspace.shared.open(url)
+        case .openFolder:
+            let path = (value as NSString).expandingTildeInPath
+            guard FileManager.default.fileExists(atPath: path) else { return fail(action, "Folder not found") }
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        case .shell:
+            runShell(action, command: value)
+        case .shortcut:
+            runShell(action, command: "/usr/bin/shortcuts run " + HookInstaller.shellQuote(value))
+        }
+    }
+
+    private func runShell(_ action: QuickAction, command: String) {
+        guard !running.contains(action.id) else { return }
+        running.insert(action.id)
+        let activityID = "action:\(action.id.uuidString)"
+        activities.set(LiveActivity(id: activityID, kind: .task, leading: .symbol(action.symbol, settings.accent),
+                                    trailing: .spinner(settings.accent), title: action.title, tab: .actions))
+        let started = Date()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Shell.runInLoginShell(command, timeout: 600)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.running.remove(action.id)
+                self.activities.remove(id: activityID)
+                let elapsed = Date().timeIntervalSince(started)
+                let output = (result.succeeded ? result.stdout : (result.stderr.isEmpty ? result.stdout : result.stderr))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard action.showOutput || !result.succeeded else { return }
+                self.activities.post(Banner(key: activityID,
+                                            leading: .symbol(result.succeeded ? "checkmark.circle.fill" : "xmark.octagon.fill",
+                                                             result.succeeded ? .success : .failure),
+                                            title: result.succeeded ? "\(action.title) done" : "\(action.title) failed (\(result.status))",
+                                            body: output.isEmpty ? Format.duration(elapsed) : AgentHookParser.summarize(output, limit: 120),
+                                            style: result.succeeded ? .success : .error, duration: result.succeeded ? 4 : 8))
+            }
+        }
+    }
+
+    private func fail(_ action: QuickAction, _ message: String) {
+        activities.post(Banner(leading: .symbol("exclamationmark.triangle.fill", .warning), title: action.title,
+                               body: message, style: .warning))
+    }
+}
+
+// MARK: - Notes
+
+final class NotesStore: ObservableObject {
+    @Published var text: String {
+        didSet { scheduleSave() }
+    }
+
+    private let url = AppPaths.file("notes.md")
+    private var saveWorkItem: DispatchWorkItem?
+
+    init() {
+        text = (try? String(contentsOf: AppPaths.file("notes.md"), encoding: .utf8)) ?? ""
+    }
+
+    private func scheduleSave() {
+        saveWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.saveNow() }
+        saveWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
+    }
+
+    func saveNow() {
+        saveWorkItem?.cancel()
+        try? AppPaths.writePrivately(Data(text.utf8), to: url)
+    }
+}
+
+// MARK: - Permissions
+
+enum PermissionKind: String, CaseIterable, Identifiable {
+    case accessibility, calendar, reminders, camera, automation
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .accessibility: return "Accessibility"
+        case .calendar: return "Calendars"
+        case .reminders: return "Reminders"
+        case .camera: return "Camera"
+        case .automation: return "Automation"
+        }
+    }
+
+    var purpose: String {
+        switch self {
+        case .accessibility: return "Replace the system volume/brightness HUD and paste clipboard items. Optional."
+        case .calendar: return "Show today's meetings with one-click join buttons."
+        case .reminders: return "Show and complete reminders due today."
+        case .camera: return "Mirror tab (camera preview). Only while the tab is open."
+        case .automation: return "Control Music/Spotify when the media bridge is unavailable."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .accessibility: return "accessibility"
+        case .calendar: return "calendar"
+        case .reminders: return "checklist"
+        case .camera: return "camera"
+        case .automation: return "gearshape.2"
+        }
+    }
+
+    var settingsURL: URL? {
+        let anchor: String
+        switch self {
+        case .accessibility: anchor = "Privacy_Accessibility"
+        case .calendar: anchor = "Privacy_Calendars"
+        case .reminders: anchor = "Privacy_Reminders"
+        case .camera: anchor = "Privacy_Camera"
+        case .automation: anchor = "Privacy_Automation"
+        }
+        return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+    }
+}
+
+final class PermissionsCenter: ObservableObject {
+    @Published private(set) var granted: [PermissionKind: Bool] = [:]
+    /// Watches for the Accessibility switch after a request; see `requestAccessibility()`.
+    private var accessibilityWatch: Timer?
+
+    func refresh() {
+        granted[.accessibility] = AXIsProcessTrusted()
+        granted[.calendar] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .event))
+        granted[.reminders] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .reminder))
+        granted[.camera] = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+    }
+
+    func requestAccessibility() {
+        // "AXTrustedCheckOptionPrompt" == kAXTrustedCheckOptionPrompt (whose Swift import differs across SDKs).
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        openSettings(.accessibility)
+        watchForAccessibilityGrant()
+    }
+
+    /// macOS sends no event when the user flips SkyDock on in System Settings, and SkyDock
+    /// (an accessory app) may never become active again to trigger a refresh. So for a few
+    /// minutes after asking, check every 2 s; features that need Accessibility (the HUD key
+    /// tap) then start without a relaunch.
+    private func watchForAccessibilityGrant() {
+        accessibilityWatch?.invalidate()
+        let deadline = Date().addingTimeInterval(180)
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            let trusted = AXIsProcessTrusted()
+            if trusted != self.granted[.accessibility] { self.refresh() }
+            if trusted || Date() > deadline {
+                timer.invalidate()
+                self.accessibilityWatch = nil
+            }
+        }
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        accessibilityWatch = timer
+    }
+
+    func openSettings(_ kind: PermissionKind) {
+        if let url = kind.settingsURL { NSWorkspace.shared.open(url) }
+    }
+}
+
+// MARK: - Launch at login
+
+enum LaunchAtLogin {
+    static var isEnabled: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
+    static var requiresApproval: Bool {
+        SMAppService.mainApp.status == .requiresApproval
+    }
+
+    @discardableResult
+    static func set(_ enabled: Bool) -> String? {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Global hotkeys (Carbon; no permissions required)
+
+final class HotkeyManager {
+    enum Action: UInt32 {
+        case toggle = 1
+        case clipboard = 2
+    }
+
+    var handler: ((Action) -> Void)?
+    private var refs: [Action: EventHotKeyRef] = [:]
+    private var eventHandler: EventHandlerRef?
+    private static let signature: OSType = 0x534B_444B // "SKDK"
+
+    init() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
+            var hotKeyID = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                           nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
+            guard status == noErr, hotKeyID.signature == HotkeyManager.signature,
+                  let action = HotkeyManager.Action(rawValue: hotKeyID.id) else { return OSStatus(eventNotHandledErr) }
+            let manager = Unmanaged<HotkeyManager>.fromOpaque(context).takeUnretainedValue()
+            DispatchQueue.main.async { manager.handler?(action) }
+            return noErr
+        }, 1, &spec, context, &eventHandler)
+    }
+
+    func register(_ action: Action, combo: KeyCombo?) {
+        if let ref = refs[action] {
+            UnregisterEventHotKey(ref)
+            refs[action] = nil
+        }
+        guard let combo, combo.isValid else { return }
+        var ref: EventHotKeyRef?
+        let id = EventHotKeyID(signature: Self.signature, id: action.rawValue)
+        let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        if status == noErr, let ref {
+            refs[action] = ref
+        } else {
+            Log.app.error("Hotkey \(combo.displayString) could not be registered (\(status)) — probably in use by another app")
+        }
+    }
+}
+
+// MARK: - Update checker (GitHub Releases; no telemetry)
+
+/// Asks GitHub for SkyDock's latest release at most once a day (and when someone clicks
+/// Check Now). Sends no identifiers beyond the version in the User-Agent; parsing and the
+/// checks on the answer live in `ReleaseInfo` (SkyDockKit) so they are unit-tested.
+final class UpdateChecker: ObservableObject {
+    @Published private(set) var latest: ReleaseInfo?
+    @Published private(set) var lastChecked: Date?
+    @Published private(set) var status: String?
+
+    private static let lastCheckKey = "SkyDock.lastUpdateCheck"
+    private static let checkInterval: TimeInterval = 86_400
+
+    var latestVersion: String? { latest?.tag }
+    /// The release page; only ever a page inside `SkyDockInfo.releasesURL`.
+    var releaseURL: URL? { latest?.pageURL }
+    var updateAvailable: Bool { latest?.isNewer(than: SkyDockInfo.version) ?? false }
+
+    func checkIfDue(enabled: Bool) {
+        guard enabled else { return }
+        let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
+        guard Date().timeIntervalSince1970 - last > Self.checkInterval else { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
+        check(userInitiated: false)
+    }
+
+    /// How a check ended, so callers can tell "up to date" apart from "couldn't check".
+    enum Outcome { case updateAvailable, upToDate, failed }
+
+    func check(userInitiated: Bool, completion: ((Outcome) -> Void)? = nil) {
+        guard let url = URL(string: SkyDockInfo.releasesAPI) else { return }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("SkyDock/\(SkyDockInfo.version)", forHTTPHeaderField: "User-Agent")
+        status = "Checking…"
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        let session = URLSession(configuration: configuration)
+        session.dataTask(with: request) { [weak self] data, response, error in
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let release = (error == nil && code == 200) ? data.flatMap { ReleaseInfo.parse($0) } : nil
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.lastChecked = Date()
+                guard let release else {
+                    self.status = code == 404 ? "No public releases found" : "Couldn't reach GitHub"
+                    completion?(.failed)
+                    return
+                }
+                self.latest = release
+                self.status = self.updateAvailable ? "Version \(release.tag) is available" : "You're up to date"
+                completion?(self.updateAvailable ? .updateAvailable : .upToDate)
+            }
+        }.resume()
+        session.finishTasksAndInvalidate()
+    }
+}
+
+// MARK: - Command-line tool installer
+
+enum CLIInstaller {
+    static let systemPath = "/usr/local/bin/skydock"
+    static let userPath = NSHomeDirectory() + "/.local/bin/skydock"
+
+    static var installedPath: String? {
+        for path in [systemPath, "/opt/homebrew/bin/skydock", userPath] {
+            if let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: path), dest.hasSuffix("Helpers/skydock") {
+                return path
+            }
+        }
+        return nil
+    }
+
+    /// Symlinks the bundled CLI into /usr/local/bin (asks for an admin password if needed),
+    /// falling back to ~/.local/bin.
+    static func install() -> (success: Bool, message: String) {
+        guard let cli = AppPaths.bundledCLI?.path else { return (false, "The CLI is missing from the app bundle.") }
+        let fm = FileManager.default
+        // Only ever replace our own link, never an unrelated file that happens to share the name.
+        func isFreeOrOurs(_ path: String) -> Bool {
+            let link = try? fm.destinationOfSymbolicLink(atPath: path)
+            if let link { return link.hasSuffix("Helpers/skydock") }
+            return !fm.fileExists(atPath: path)
+        }
+        guard isFreeOrOurs(systemPath) else {
+            return (false, "\(systemPath) already exists and isn't SkyDock's. Remove it, then try again.")
+        }
+        // Try without privileges first.
+        if (try? fm.createDirectory(atPath: "/usr/local/bin", withIntermediateDirectories: true)) != nil,
+           fm.isWritableFile(atPath: "/usr/local/bin") {
+            try? fm.removeItem(atPath: systemPath)
+            if (try? fm.createSymbolicLink(atPath: systemPath, withDestinationPath: cli)) != nil {
+                return (true, "Installed at \(systemPath)")
+            }
+        }
+        let quoted = HookInstaller.shellQuote(cli).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "do shell script \"mkdir -p /usr/local/bin && ln -sf \(quoted) /usr/local/bin/skydock\" with administrator privileges"
+        var error: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&error)
+        if error == nil { return (true, "Installed at \(systemPath)") }
+        // Fallback: per-user bin directory (no password).
+        let dir = (userPath as NSString).deletingLastPathComponent
+        try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        guard isFreeOrOurs(userPath) else {
+            return (false, "\(userPath) already exists and isn't SkyDock's. Remove it, then try again.")
+        }
+        try? fm.removeItem(atPath: userPath)
+        do {
+            try fm.createSymbolicLink(atPath: userPath, withDestinationPath: cli)
+            return (true, "Installed at \(userPath) — make sure ~/.local/bin is on your PATH")
+        } catch {
+            return (false, error.localizedDescription)
+        }
+    }
+
+    /// Re-points `skydock` links that SkyDock made earlier but whose target is gone (the app was
+    /// moved or renamed), so shell setup and hooks keep working. Only our
+    /// own links, and only where no administrator password is needed.
+    static func repairStaleLinks() {
+        guard let cli = AppPaths.bundledCLI?.path else { return }
+        let fm = FileManager.default
+        for path in [systemPath, "/opt/homebrew/bin/skydock", userPath] {
+            guard let destination = try? fm.destinationOfSymbolicLink(atPath: path),
+                  destination.hasSuffix("Contents/Helpers/skydock"), destination != cli,
+                  !fm.fileExists(atPath: destination),
+                  fm.isWritableFile(atPath: (path as NSString).deletingLastPathComponent) else { continue }
+            try? fm.removeItem(atPath: path)
+            if (try? fm.createSymbolicLink(atPath: path, withDestinationPath: cli)) != nil {
+                Log.app.info("Re-pointed \(path, privacy: .public) at this copy of SkyDock")
+            }
+        }
+    }
+
+    static func uninstall() {
+        for path in [systemPath, userPath] {
+            if let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: path), dest.hasSuffix("Helpers/skydock") {
+                try? FileManager.default.removeItem(atPath: path)
+            }
+        }
+    }
+}

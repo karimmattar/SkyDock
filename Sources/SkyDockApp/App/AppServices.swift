@@ -1,0 +1,259 @@
+import AppKit
+import Combine
+import SwiftUI
+import SkyDockKit
+
+/// Owns every long-lived object of the app and the wiring between them.
+final class AppServices: ObservableObject {
+    let settings: SettingsStore
+    let activities = ActivityCenter()
+    let dock: DockController
+
+    let nowPlaying: NowPlayingService
+    let clipboard: ClipboardService
+    let shelf: ShelfStore
+    let downloads: DownloadsWatcher
+    let calendar: CalendarService
+    let timers: TimerService
+    let system = SystemMonitor()
+    let battery: BatteryMonitor
+    let ports: PortsService
+    let ssh = SSHService()
+    let awake: KeepAwakeService
+    let agents: AgentService
+    let hud: HUDService
+    let camera = CameraService()
+    let quickActions: QuickActionsService
+    let notes = NotesStore()
+    let permissions = PermissionsCenter()
+    let updates = UpdateChecker()
+    let hotkeys = HotkeyManager()
+    let uninstaller = UninstallService()
+
+    lazy var router = CommandRouter(services: self)
+    private(set) var coordinator: ScreenCoordinator?
+    private var ipcServer: UnixSocketServer?
+    private var cancellables = Set<AnyCancellable>()
+    private var updateTimer: Timer?
+
+    /// Number of menus currently tracking (open menus keep the island from collapsing).
+    private(set) var menuTrackingDepth = 0
+
+    var openSettingsHandler: ((SettingsSection?) -> Void)?
+    var showOnboardingHandler: (() -> Void)?
+
+    init(settings: SettingsStore = SettingsStore()) {
+        self.settings = settings
+        dock = DockController(settings: settings)
+        nowPlaying = NowPlayingService(activities: activities, settings: settings)
+        clipboard = ClipboardService(settings: settings, activities: activities)
+        shelf = ShelfStore(activities: activities, settings: settings)
+        downloads = DownloadsWatcher(activities: activities, settings: settings, shelf: shelf)
+        calendar = CalendarService(activities: activities, settings: settings)
+        timers = TimerService(activities: activities, settings: settings)
+        battery = BatteryMonitor(activities: activities, settings: settings)
+        ports = PortsService(activities: activities, settings: settings)
+        awake = KeepAwakeService(activities: activities, settings: settings)
+        agents = AgentService(activities: activities, settings: settings)
+        hud = HUDService(activities: activities, settings: settings)
+        quickActions = QuickActionsService(activities: activities, settings: settings)
+        applyActivitySettings(settings.prefs)
+        activities.actionHandler = { [weak self] action in self?.perform(action) }
+    }
+
+    /// Starts all background services and the notch windows.
+    func start() {
+        nowPlaying.start()
+        clipboard.start()
+        downloads.start()
+        calendar.start()
+        battery.start()
+        ports.start()
+        agents.start()
+        hud.start()
+        ssh.reload()
+        permissions.refresh()
+        DispatchQueue.global(qos: .utility).async { CLIInstaller.repairStaleLinks() }
+
+        let coordinator = ScreenCoordinator(services: self)
+        self.coordinator = coordinator
+        coordinator.start()
+
+        startIPC()
+        observeSettings()
+        // Granting Accessibility later (in System Settings) starts the HUD key tap right away.
+        permissions.$granted
+            .map { $0[.accessibility] ?? false }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.hud.settingsChanged() }
+            .store(in: &cancellables)
+        observeMenus()
+
+        hotkeys.handler = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .toggle: self.dock.toggle(keyboard: true)
+            case .clipboard: self.dock.toggle(tab: .clipboard, keyboard: true)
+            }
+        }
+        registerHotkeys(settings.prefs)
+
+        updates.checkIfDue(enabled: settings.prefs.checkForUpdates)
+        let timer = Timer(timeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.updates.checkIfDue(enabled: self.settings.prefs.checkForUpdates)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        updateTimer = timer
+        Log.app.info("SkyDock \(SkyDockInfo.version, privacy: .public) started")
+    }
+
+    func shutdown() {
+        ipcServer?.stop()
+        coordinator?.stop()
+        nowPlaying.stop()
+        // While uninstalling or erasing, write nothing back: the cleanup deletes it all anyway.
+        let saving = !uninstaller.isRemoving
+        if saving { clipboard.saveNow() }
+        clipboard.stop()
+        if saving {
+            notes.saveNow()
+            settings.saveNow()
+        }
+        awake.stop(silently: true)
+        downloads.stop()
+    }
+
+    // MARK: Wiring
+
+    /// Serves the `skydock` CLI, shell integration and agent hooks. Requests are decoded on
+    /// the server's queue and handled on the main thread, where all app state lives.
+    private func startIPC() {
+        let server = UnixSocketServer(path: IPC.socketPath()) { [weak self] request in
+            var response = IPCResponse.failure("SkyDock is shutting down")
+            DispatchQueue.main.sync {
+                guard let self else { return }
+                response = self.router.handle(request)
+            }
+            return response
+        }
+        do {
+            try server.start()
+            ipcServer = server
+            Log.ipc.info("Listening on \(server.path, privacy: .public)")
+        } catch {
+            Log.ipc.error("IPC server failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func observeSettings() {
+        settings.$prefs
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .scan((Preferences?.none, Preferences?.none)) { ($0.1, $1) }
+            .sink { [weak self] pair in
+                guard let self, let new = pair.1 else { return }
+                self.settingsChanged(from: pair.0 ?? new, to: new)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func settingsChanged(from old: Preferences, to new: Preferences) {
+        applyActivitySettings(new)
+        if old.toggleHotkey != new.toggleHotkey || old.toggleHotkeyEnabled != new.toggleHotkeyEnabled
+            || old.clipboardHotkey != new.clipboardHotkey || old.clipboardHotkeyEnabled != new.clipboardHotkeyEnabled {
+            registerHotkeys(new)
+        }
+        if old.replaceSystemHUD != new.replaceSystemHUD || old.showVolumeHUD != new.showVolumeHUD
+            || old.showBrightnessHUD != new.showBrightnessHUD {
+            hud.settingsChanged()
+        }
+        if old.showSystemPorts != new.showSystemPorts || old.notifyNewDevServers != new.notifyNewDevServers {
+            ports.settingsChanged()
+        }
+        if old.clipboardEnabled != new.clipboardEnabled {
+            new.clipboardEnabled ? clipboard.start() : clipboard.stop()
+        }
+        if old.watchDownloads != new.watchDownloads {
+            new.watchDownloads ? downloads.start() : downloads.stop()
+        }
+        if old.meetingLeadMinutes != new.meetingLeadMinutes {
+            calendar.reload()
+        }
+        if !new.visibleTabs.contains(dock.selectedTab), let first = new.visibleTabs.first {
+            dock.select(first)
+        }
+    }
+
+    private func applyActivitySettings(_ prefs: Preferences) {
+        activities.isEnabled = { [weak self] kind in
+            self?.settings.prefs.isActivityEnabled(kind) ?? true
+        }
+        activities.bannerDurationScale = max(0.25, prefs.bannerDuration / 4)
+    }
+
+    private func registerHotkeys(_ prefs: Preferences) {
+        hotkeys.register(.toggle, combo: prefs.toggleHotkeyEnabled ? prefs.toggleHotkey : nil)
+        hotkeys.register(.clipboard, combo: prefs.clipboardHotkeyEnabled ? prefs.clipboardHotkey : nil)
+    }
+
+    private func observeMenus() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.menuTrackingDepth += 1
+        }
+        center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.menuTrackingDepth = max(0, self.menuTrackingDepth - 1)
+            if self.menuTrackingDepth == 0 {
+                self.coordinator?.controller(for: self.dock.expandedScreen)?.scheduleCollapseIfNeeded()
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    func perform(_ action: BannerAction) {
+        switch action {
+        case .openURL(let url):
+            NSWorkspace.shared.open(url)
+        case .openTab(let tab):
+            dock.expand(tab: tab)
+        case .revealFile(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .addToShelf(let url):
+            shelf.add([url])
+        case .custom(let name):
+            switch name {
+            case "timer.snooze": timers.snooze()
+            case "awake.stop": awake.stop()
+            case "media.open": nowPlaying.openPlayerApp()
+            case _ where name.hasPrefix("activate:"):
+                let bundleID = String(name.dropFirst("activate:".count))
+                if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+                    app.activate(options: [])
+                }
+            default: Log.app.debug("Unknown banner action \(name, privacy: .public)")
+            }
+        }
+    }
+
+    func openSettings(_ section: SettingsSection? = nil) {
+        dock.collapse()
+        openSettingsHandler?(section)
+    }
+
+    /// Shows the uninstall (or erase) confirmation in Settings → Storage. Nothing is removed
+    /// until the person confirms there.
+    func requestUninstall(_ mode: UninstallService.Mode) {
+        uninstaller.pendingRequest = mode
+        openSettings(.storage)
+    }
+
+    func showOnboarding() {
+        dock.collapse()
+        showOnboardingHandler?()
+    }
+}

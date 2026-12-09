@@ -1,0 +1,365 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Brand/banner-dark.png">
+    <img src="Brand/banner-light.png" width="840" alt="SkyDock: a free live island for your MacBook notch">
+  </picture>
+</p>
+
+<p align="center">
+  <b>A free, open-source live island for your MacBook notch.</b><br>
+  Built for everyone, with extras for developers and engineers.<br>
+  Native Swift · Apple silicon &amp; Intel · macOS 13 Ventura or later
+</p>
+
+<p align="center">
+  <a href="docs/media/skydock-demo.mp4">
+    <img src="docs/media/skydock-demo.gif" width="800" alt="SkyDock in 30 seconds: music, meetings, the file shelf, clipboard history, timers, battery, AI coding agents and developer tools around the MacBook notch">
+  </a>
+  <br>
+  <sub>▶︎ <a href="docs/media/skydock-demo.mp4">Watch the 30-second tour in full quality</a> · Made from SkyDock's own screens with sample data</sub>
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/karimmattar/SkyDock/releases/latest">Download</a></b> ·
+  <b><a href="docs/README.md">User Guide</a></b> ·
+  <a href="docs/getting-started.md">Getting started</a> ·
+  <a href="docs/faq.md">FAQ</a>
+</p>
+
+---
+
+SkyDock turns the dead space around the MacBook notch into a living, glanceable
+island. Media, timers, meetings, files and charging show up as **live activities** around
+the camera. Hover the notch (or press <kbd>⌃⌥Space</kbd>) to open a full **dock**
+with ten tabs. On Macs and external displays without a notch, SkyDock draws a
+virtual one.
+
+## Highlights
+
+### For everyone
+| | |
+|---|---|
+| 🎵 **Now Playing** | Artwork, scrubber and controls for Music, Spotify, browsers, Podcasts and any app that reports Now Playing (works on macOS 15.4+ too). Live audio bars around the notch. |
+| 🗂 **File Shelf** | Drag files onto the notch to park them, then drag them out into any app. AirDrop drop zone, compress, copy, Quick Look thumbnails. Finished downloads offer *Add to Shelf*. |
+| 📋 **Clipboard history** | Searchable, pinnable history with images and files. Skips passwords (respects password-manager markers and an app blocklist). |
+| 📅 **Calendar & Reminders** | Next meetings with **one-click Join** (Zoom, Meet, Teams, Webex, FaceTime, Slack…), a heads-up before they start, and reminders due today. |
+| ⏱ **Timers** | Countdown presets, natural input (`90s`, `1h30m`), Pomodoro with breaks, stopwatch with laps. The countdown ticks next to the notch. |
+| 🔋 **Battery & HUD** | Charging and low-battery activities, health and cycle count. Volume and brightness HUD in the notch, with an optional replacement for the system HUD. |
+| ⚡️ **Quick actions** | Launch apps, folders, URLs, Shortcuts or shell commands from the notch. |
+| 📝 **Notes** and 🪞 **Mirror** | A scratchpad that saves itself, and a camera check before calls. The camera runs only while the tab is open. |
+
+### For developers & engineers
+| | |
+|---|---|
+| 🤖 **AI coding agents** | Live status for **Claude Code, Codex CLI and Gemini CLI**: working, *needs your input*, done or error, with the project name. One-click hook install; Cursor, Aider and others work through `skydock agent-hook`. |
+| 🖥 **Long-running commands** | Add one line to your shell config: when a command that took more than 10 s finishes while you're elsewhere, the notch tells you whether it succeeded and how long it took. |
+| 🌐 **Ports & dev servers** | Every listening port with its project folder. Open, copy the URL or stop the process. Warns when a server is exposed to the network, and announces new dev servers. |
+| 🧰 **Clipboard dev tools** | Detects JSON, JWT, Base64, URLs, UUIDs, epoch timestamps, colours and code. One click to format/minify JSON, decode a JWT, convert timestamps and colours, hash (SHA-256) or change case. |
+| 🔐 **SSH hosts** | Hosts from `~/.ssh/config` (including `Include`) with one-click connect. |
+| ☕️ **Keep awake** | Prevent sleep indefinitely or for a set time, e.g. during long builds or downloads. |
+| 📟 **System monitor** | CPU, memory pressure, GPU, network, disk and top processes. It samples only while the tab is visible. |
+| ⌨️ **`skydock` CLI + URL scheme** | Drive the island from scripts, Makefiles, CI hooks or Shortcuts: `skydock notify`, `skydock run`, `skydock progress`, `skydock timer`, `skydock://notify?...` |
+
+### Customizable
+Tab order and visibility, default tab, island size (compact, regular, large), animation
+style (bouncy, smooth, snappy), accent colours, tint from album artwork, hover and close
+delays, open on hover or click, live activities per kind, banner duration, displays
+(built-in, main or all), hide in full screen, global shortcuts, quick actions, Pomodoro
+lengths, timer presets, clipboard limits and blocklist. Settings can be exported and
+imported as JSON.
+
+## How SkyDock compares
+
+Most notch apps focus on media, a file tray and a calendar. Many good ones are paid. SkyDock
+covers those basics for free and adds a layer for people who live in terminals and editors.
+
+| | Typical notch apps | **SkyDock** |
+|---|---|---|
+| Price | Often paid or subscription | **Free** |
+| Apple silicon **and Intel** | Varies | **Universal binary** |
+| Macs without a notch / external displays | Varies | **Virtual notch, per-display placement** |
+| Media, file shelf, calendar, HUD | ✓ | ✓ (+ AirDrop zone, meeting Join, downloads) |
+| Clipboard history with dev transforms | Rare | ✓ |
+| AI coding-agent status (Claude Code, Codex, Gemini) | Rare | ✓ one-click hooks |
+| Shell "command finished" notifications | Rare | ✓ zsh, bash, fish |
+| Ports / dev servers / SSH | Rare | ✓ |
+| Scriptable (CLI, URL scheme, Unix socket) | Rare | ✓ |
+| Battery-friendly | Varies | Event-driven; monitors run only while their tab is open |
+
+## Install
+
+1. Download **`SkyDock-<version>.dmg`** from the
+   [latest release](https://github.com/karimmattar/SkyDock/releases/latest)
+   ([what's new](CHANGELOG.md)). Builds of unreleased changes are under **Actions → CI → a green
+   run → Artifacts → `SkyDock-app`**.
+2. Open the DMG and drag **SkyDock** into **Applications**.
+3. Open SkyDock. This build is not notarized by Apple, so macOS asks for confirmation the
+   first time:
+   - **macOS 15 Sequoia and later:** open it once, click **Done**, then go to **System Settings → Privacy &
+     Security**, scroll down and click **Open Anyway**.
+   - **macOS 13–14:** right-click (or Control-click) the app in Finder → **Open** → **Open**.
+   - Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/SkyDock.app"`
+4. Follow the short welcome tour. Every permission is optional, and the last page can set
+   SkyDock to launch at login. Step by step, with pictures: [Getting started](docs/getting-started.md).
+
+Want to be sure the download is genuine? Every release is built by CI from a tagged commit
+on `main` and carries a signed provenance attestation:
+`gh attestation verify SkyDock-<version>.dmg --repo karimmattar/SkyDock` (see [SECURITY.md](SECURITY.md)).
+
+SkyDock lives in the menu bar (the island glyph) and has no Dock icon. Opening the app again
+from Finder or Spotlight shows Settings.
+
+> **Updating:** replace the app in Applications. The build is ad-hoc signed, so macOS may ask
+> you to re-enable **Accessibility** after an update. Only needed for HUD replacement and
+> paste-on-select.
+
+## Using it
+
+New to SkyDock? The **[User Guide](docs/README.md)** walks through every feature, with pictures:
+what it's for, how to turn it on, and which permission it needs, if any.
+
+- **Hover** the notch to open (or click, if you turned *Open on hover* off). The island closes
+  when the pointer leaves; 📌 keeps it open.
+- <kbd>⌃⌥Space</kbd> toggles the island, <kbd>⌃⌥V</kbd> opens clipboard history. Both can be changed in
+  Settings → Shortcuts. After opening it with the shortcut, <kbd>⌘1</kbd>…<kbd>⌘9</kbd> switch tabs and
+  <kbd>Esc</kbd> closes.
+- **Drag files** toward the notch: the shelf opens with a drop zone and an AirDrop zone.
+- When several live activities run at once, the most important one is shown, with a dot
+  meaning there's more. Hover a live activity for details; click it to jump to its tab.
+
+## Command-line tool
+
+Install it from **Settings → General → Command-line tool**. This links
+`/usr/local/bin/skydock`, or `~/.local/bin/skydock` without admin rights.
+
+```sh
+skydock notify "Deploy finished" --body "api v2.3.1 is live" --style success --sound
+skydock run -- npm test                 # live activity while it runs, ✓/✗ banner after
+skydock progress build 40 --title "Building"
+skydock done build                      # or: skydock done build --failed
+skydock timer 25m "Deep work"           # skydock pomodoro · skydock timer stop
+skydock awake 2h                        # on | off | toggle | <duration>
+skydock shelf ./dist/*.dmg              # put files on the shelf
+skydock open agents                     # home shelf clipboard dev agents timer system actions notes mirror
+skydock status
+```
+
+The same commands work as URLs, for Shortcuts, Raycast/Alfred or a browser:
+
+```
+skydock://notify?title=Backup%20done&style=success
+skydock://timer?duration=10m&label=Tea
+skydock://awake/on?minutes=90
+skydock://open/clipboard
+```
+
+### Notify when long commands finish
+
+```sh
+# zsh (~/.zshrc)
+eval "$(skydock shell-init zsh)"
+# bash (~/.bashrc)
+eval "$(skydock shell-init bash)"
+# fish (~/.config/fish/config.fish)
+skydock shell-init fish | source
+```
+
+Change the threshold with `SKYDOCK_MIN_SECONDS` (default 10). By default nothing is shown
+while the terminal that ran the command is in front.
+
+### AI coding agents
+
+Turn hooks on in the **Agents** tab, in **Settings → AI Agents**, or from the terminal:
+
+```sh
+skydock install-hooks all          # claude, codex, gemini — idempotent, backs up the config
+skydock install-hooks claude --dry-run
+skydock install-hooks codex --uninstall
+```
+
+| Agent | What SkyDock edits |
+|---|---|
+| Claude Code | `~/.claude/settings.json` → `hooks` (SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop, SessionEnd) |
+| Gemini CLI | `~/.gemini/settings.json` → `hooks` (SessionStart, BeforeAgent, BeforeTool, Notification, AfterAgent, SessionEnd) |
+| Codex CLI | `~/.codex/config.toml` → `notify = [...]` (asks before replacing an existing notify program) |
+| Others | Point their hook/notification command at `skydock agent-hook <name>` with the event JSON on stdin |
+
+Symlinked config files (dotfile managers) are edited in place, and the original is saved once
+as `<file>.skydock-backup`. Hooks always exit 0 within 2 seconds and print nothing, so they can never block or confuse your
+agent, even when SkyDock isn't running.
+
+## Privacy & security
+
+- **No accounts, no analytics, no network** except an optional once-a-day update check against
+  GitHub releases.
+- Clipboard history, shelf and notes live in `~/Library/Application Support/SkyDock` (mode 0700,
+  files 0600). Concealed and transient pasteboard types (password managers) are never stored.
+- The control socket is only accessible to your user (0600, in a 0700 folder), every
+  connection's peer UID is verified, and at most a few requests are served at once.
+- `skydock://` links can be opened by any web page, so they can only show a banner, start a
+  timer, open a tab or report agent status. They can't use icons from files or other apps,
+  "Open" buttons or sounds, and nothing that adds files or removes data has a link.
+- Importing settings that add Quick Actions (which can run shell commands) asks first and
+  lists every new action.
+- The update check only ever links to this repository's releases, and ignores drafts and
+  prereleases.
+- Found a vulnerability? Please report it privately: see [SECURITY.md](SECURITY.md).
+- **Settings → Storage** shows everything SkyDock keeps and everything it added to your Mac,
+  and removes all of it in one step (see [Uninstalling](#uninstalling)).
+- Media information on macOS 15.4+ comes through a small helper library hosted by the system
+  `/usr/bin/perl`, the only way left to read system-wide Now Playing data. It reads playback
+  state and sends play/pause/skip/seek commands, nothing else. Source: `Sources/SkyDockMediaBridge`.
+- Every permission is optional:
+
+| Permission | Unlocks |
+|---|---|
+| Calendars / Reminders | Upcoming meetings with Join buttons; reminders due today |
+| Accessibility | Replacing the system volume/brightness HUD; paste-on-select in clipboard history |
+| Camera | The Mirror tab (camera on only while the tab is open) |
+| Automation | Music/Spotify control fallback when the media bridge is unavailable |
+
+## Uninstalling
+
+**Settings → Storage → Uninstall SkyDock…** removes everything SkyDock stored on or added to
+your Mac and moves the app to the Trash. You see exactly what will go before anything is
+touched, then each step as it runs:
+
+- Clipboard history, shelf, notes and settings (`~/Library/Application Support/SkyDock` and
+  `~/Library/Preferences/app.skydock.SkyDock.plist`), caches, saved window positions and
+  SkyDock's crash reports.
+- Open at Login.
+- The `skydock` command link in `/usr/local/bin`, `/opt/homebrew/bin` or `~/.local/bin`.
+- SkyDock's hooks in Claude Code, Codex and Gemini CLI settings, and the `.skydock-backup`
+  copies made when they were installed. Your own hooks and settings stay.
+- The `skydock shell-init` line in `~/.zshrc`, `~/.bashrc`, `~/.config/fish/config.fish` and
+  similar files. A line that does more than load SkyDock is left alone and pointed out.
+- Privacy permissions (Accessibility, Calendars, Camera and the rest).
+
+The data is deleted right after SkyDock quits, so nothing it saves on the way out survives.
+If a step needs an administrator (a link in `/usr/local/bin`, or a copy in `/Applications` that
+another user installed), macOS asks for your password once.
+
+**Erase All Data…** on the same page does the same but keeps the app, and restarts it as if
+newly installed.
+
+From Terminal:
+
+```sh
+skydock uninstall            # opens the same confirmation in SkyDock
+skydock uninstall --erase    # opens Erase All Data
+
+# For scripts and device management, without asking:
+"/Applications/SkyDock.app/Contents/MacOS/SkyDock" --uninstall         # list what would go
+"/Applications/SkyDock.app/Contents/MacOS/SkyDock" --uninstall --yes   # remove it all
+```
+
+Already dragged the app to the Trash? Install it again and uninstall from Settings: it finds
+everything the earlier copy left behind.
+
+## Build from source
+
+Requires Xcode 16 or later (the tests use Swift Testing).
+
+```sh
+git clone https://github.com/karimmattar/SkyDock.git && cd SkyDock
+swift test                       # core library tests (also run on Linux in CI)
+scripts/build-app.sh             # dist/SkyDock.app + DMG + ZIP, universal arm64/x86_64
+open "dist/SkyDock.app"
+```
+
+`ARCHS=arm64 scripts/build-app.sh` builds a single architecture. For a signed and notarized
+build, set `SIGN_IDENTITY="Developer ID Application: …"` and `NOTARY_PROFILE=<notarytool profile>`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
+## Releasing a new version
+
+1. **Start the version.** `scripts/bump-version.sh 1.1.0` sets the version, raises the build
+   number and adds a `## [1.1.0] - Unreleased` section to [CHANGELOG.md](CHANGELOG.md).
+2. **Describe it.** Fill in that section as you work. Its text becomes the release notes.
+3. **Date it.** When it's ready, replace `Unreleased` with the date (`2026-12-24`), check with
+   `scripts/check-release.sh 1.1.0`, and merge the pull request into `main`.
+4. **Tag it.** On the merged commit on `main`:
+   ```sh
+   git switch main && git pull --ff-only
+   scripts/check-release.sh 1.1.0
+   git tag -s v1.1.0 -m "SkyDock 1.1.0"      # -a instead of -s if you don't sign tags
+   git push origin v1.1.0
+   ```
+5. **Approve it.** CI builds and tests on Linux, Apple silicon and Intel, then the release
+   job waits for your approval (Actions → the run → **Review deployments**). It publishes
+   the DMG, ZIP, checksums and a build provenance attestation.
+
+Release tags can't be moved or deleted once pushed, so a mistake means a new patch version.
+The release job stops without publishing if the tagged commit isn't on `main`, the version
+already has a release, the tag doesn't match the app's version, or the CHANGELOG section is
+missing, still marked Unreleased, or has empty bullets. Installed copies find the new version
+through the update check (Settings → About → Check Now).
+
+### Repository protection
+
+The rules for `main` and release tags are kept in [`.github/rulesets`](.github/rulesets).
+After creating the repository on GitHub and pushing `main`, apply them (and the merge,
+Actions, environment and security settings) once with the GitHub CLI as an admin:
+
+```sh
+scripts/setup-github.sh            # or: scripts/setup-github.sh owner/repo
+```
+
+| Rule | Effect |
+|---|---|
+| main: pull requests with passing CI | No direct pushes, force pushes or deletion; linear history; CI on Linux, Apple silicon and Intel must pass on an up-to-date branch. Applies to admins too. |
+| main: code owner review | One approving review from a code owner ([CODEOWNERS](.github/CODEOWNERS)), re-requested after new pushes. Admins may merge their own pull requests (still with passing CI). |
+| Release tags: maintainers only | Only admins can create `v*` tags. |
+| Release tags: immutable | Nobody can move or delete a `v*` tag. |
+| `release` environment | Only `v*` tags can deploy, and a maintainer approves every release. |
+
+```
+Sources/
+  SkyDockKit/          Platform-independent core: IPC protocol, Unix socket, agent hook parsing,
+                       hook installers, content classifier and text transforms, lsof/ssh parsers,
+                       timers, notch geometry, activity scheduler, preferences, uninstaller
+                       (unit-tested)
+  SkyDockApp/          The app: notch windows, live activities, SwiftUI island and tabs, services
+  SkyDockCLI/          The skydock command-line tool
+  SkyDockMediaBridge/  Objective-C helper library for Now Playing (macOS 15.4+)
+scripts/build-app.sh   Universal bundle, signing, DMG (with Finder layout)/ZIP, checksums
+scripts/bump-version.sh  Starts a new version (version, build number, CHANGELOG section)
+scripts/check-release.sh Checks a version is ready to tag and prints its release notes
+scripts/setup-github.sh  Applies the rulesets and repository settings on GitHub
+scripts/brand/         Renders the icon, glyph, banners and DMG background from code
+Brand/                 Logo, icon and banner files plus the brand guide
+docs/                  The User Guide (one page per feature), its pictures and the demo video
+docs/DesignSystem.md   Type, color, spacing, motion and accessibility rules for the UI
+scripts/docs/          Rebuilds the guide's pictures and the demo video from SkyDock's own renders
+scripts/record-demo.sh Plays a 30-second tour of the real app, for your own screen recording
+.github/workflows/     CI: Linux tests, universal build, smoke tests on Apple silicon and Intel,
+                       UI snapshots, attested releases on tags; CodeQL
+.github/rulesets/      Branch and tag protection for main and v* tags
+```
+
+To refresh the User Guide's pictures and the demo video after a UI change:
+
+```sh
+"dist/SkyDock.app/Contents/MacOS/SkyDock" --render-showcase /tmp/showcase
+python3 scripts/docs/make-media.py all /tmp/showcase   # needs Pillow; no ffmpeg required
+```
+
+Every CI run renders the island in each state with demo data (`SkyDock --render-snapshots <dir>`),
+launches the app on both architectures and drives it through the CLI, then uninstalls it and
+checks that nothing is left behind.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "SkyDock can't be opened" | See step 3 of [Install](#install). |
+| Nothing shows for media | Play something, then check Settings → Live Activities → Now Playing. On macOS 15.4+ media comes from the bridge: `/usr/bin/perl "/Applications/SkyDock.app/Contents/Resources/media-bridge.pl" "/Applications/SkyDock.app/Contents/Frameworks/libSkyDockMediaBridge.dylib" test` should print what's playing. |
+| Island hidden | It hides while an app is full screen (Settings → General). The shortcut always opens it. |
+| `skydock: SkyDock is not running` | Start the app. The CLI exits with code 69 so scripts can detect it. |
+| Agent status not updating | `skydock install-hooks all`, then restart the agent. Check with `skydock status`. |
+| Volume keys don't show SkyDock's HUD | "Replace the system HUD" needs Accessibility. Re-enable it after updating the app. |
+| Uninstall says a step needs you | The note under the step says what's left, for example removing SkyDock from System Settings → Privacy & Security → Accessibility. Everything else is still removed. |
+
+## License
+
+MIT. Free forever.

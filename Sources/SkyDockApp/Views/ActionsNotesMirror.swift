@@ -1,0 +1,194 @@
+import AppKit
+import AVFoundation
+import SwiftUI
+import SkyDockKit
+
+// MARK: - Quick actions
+
+struct ActionsTab: View {
+    @ObservedObject var quickActions: QuickActionsService
+    @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var services: AppServices
+
+    var body: some View {
+        let actions = settings.prefs.quickActions
+        if actions.isEmpty {
+            EmptyStateView(symbol: "bolt", title: "No quick actions",
+                           message: "Add apps, folders, URLs, shell commands or Shortcuts to launch from the notch.",
+                           actionTitle: "Add Actions…") { services.openSettings(.actions) }
+        } else {
+            VStack(spacing: 8) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                        ForEach(actions) { action in
+                            QuickActionTile(action: action, running: quickActions.running.contains(action.id)) {
+                                quickActions.perform(action)
+                            }
+                        }
+                    }
+                }
+                .scrollBounceDisabled()
+                HStack {
+                    Text("Shell commands run in your login shell. Edit actions in Settings.")
+                        .font(.caption)
+                        .foregroundStyle(Color.islandTertiary)
+                    Spacer()
+                    PillButton(title: "Edit", symbol: "slider.horizontal.3") { services.openSettings(.actions) }
+                }
+            }
+        }
+    }
+}
+
+struct QuickActionTile: View {
+    let action: QuickAction
+    let running: Bool
+    let perform: () -> Void
+    @EnvironmentObject var settings: SettingsStore
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: perform) {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(settings.accent.opacity(hovering ? 0.3 : 0.18))
+                        .frame(width: 40, height: 40)
+                    if running {
+                        SpinnerView(color: NSColor(settings.accent)).frame(width: 18, height: 18)
+                    } else {
+                        Image(systemName: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "bolt.fill" : action.symbol)
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(settings.accent)
+                    }
+                }
+                Text(action.title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.islandPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hovering ? Color.white.opacity(0.08) : Color.islandCard))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(running)
+        .onHover { hovering = $0 }
+        .help("\(action.kind.title): \(action.value)")
+        .accessibilityLabel(action.title)
+    }
+}
+
+// MARK: - Notes
+
+struct NotesTab: View {
+    @ObservedObject var notes: NotesStore
+    @EnvironmentObject var settings: SettingsStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextEditor(text: $notes.text)
+                .font(.system(.callout, design: .monospaced))
+                .foregroundStyle(Color.islandPrimary)
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.islandCard))
+                .overlay(alignment: .topLeading) {
+                    if notes.text.isEmpty {
+                        Text("Scratchpad — jot down commands, snippets, TODOs. Saved automatically.")
+                            .font(.callout)
+                            .foregroundStyle(Color.islandTertiary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+            HStack(spacing: 8) {
+                Text("\(notes.text.count) characters · \(notes.text.split(whereSeparator: \.isNewline).count) lines")
+                    .font(.caption)
+                    .foregroundStyle(Color.islandTertiary)
+                Spacer()
+                PillButton(title: "Copy", symbol: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(notes.text, forType: .string)
+                }
+                PillButton(title: "Open File", symbol: "doc.text") {
+                    notes.saveNow()
+                    NSWorkspace.shared.open(AppPaths.file("notes.md"))
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Mirror
+
+struct MirrorTab: View {
+    @ObservedObject var camera: CameraService
+    @EnvironmentObject var settings: SettingsStore
+
+    var body: some View {
+        Group {
+            if camera.unavailable {
+                EmptyStateView(symbol: "video.slash", title: "No camera available")
+            } else if !camera.authorized && AVCaptureDevice.authorizationStatus(for: .video) == .denied {
+                EmptyStateView(symbol: "video.slash", title: "Camera access is off",
+                               message: "Allow SkyDock to use the camera to check how you look before a call.",
+                               actionTitle: "Open Privacy Settings") {
+                    if let url = PermissionKind.camera.settingsURL { NSWorkspace.shared.open(url) }
+                }
+            } else {
+                CameraPreview(session: camera.session)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(alignment: .bottomLeading) {
+                        if !camera.running {
+                            Text("Starting camera…")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Color.islandSecondary)
+                                .padding(10)
+                        }
+                    }
+                    .frame(maxWidth: 380)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .onAppear { camera.start() }
+        .onDisappear { camera.stop() }
+    }
+}
+
+struct CameraPreview: NSViewRepresentable {
+    let session: AVCaptureSession
+
+    func makeNSView(context: Context) -> CameraPreviewNSView {
+        CameraPreviewNSView(session: session)
+    }
+
+    func updateNSView(_ view: CameraPreviewNSView, context: Context) {}
+}
+
+final class CameraPreviewNSView: NSView {
+    private let previewLayer: AVCaptureVideoPreviewLayer
+
+    init(session: AVCaptureSession) {
+        previewLayer = AVCaptureVideoPreviewLayer(session: session)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.08, alpha: 1).cgColor
+        previewLayer.videoGravity = .resizeAspectFill
+        // Mirror like a real mirror (the connection may not exist yet, so flip the layer).
+        previewLayer.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1))
+        layer?.addSublayer(previewLayer)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        previewLayer.frame = bounds
+        CATransaction.commit()
+    }
+}

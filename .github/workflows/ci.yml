@@ -1,0 +1,336 @@
+# Builds, tests and smoke-tests SkyDock on every pull request and on main, and publishes a
+# GitHub release when a maintainer pushes a version tag (v1.2.3).
+#
+# Security notes
+# * Actions are pinned to full commit SHAs (Dependabot keeps them current), so a moved tag
+#   upstream can't change what runs here.
+# * The token is read-only everywhere except the release job, which also runs in the
+#   `release` environment: a maintainer must approve it, and only v* tags may deploy to it.
+# * Pull requests from forks run with `pull_request` (never `pull_request_target`): no
+#   secrets and a read-only token.
+# * Releases ship SHA-256 checksums and a signed SLSA build provenance attestation. Check a
+#   download with: gh attestation verify SkyDock-<version>.dmg --repo karimmattar/SkyDock
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same pull request replaces the run in progress. Runs for main and for
+# tags always finish, so a release can never be cut off halfway.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  core-linux:
+    # The job names below are required status checks in .github/rulesets/main-ci.json:
+    # rename them in both places.
+    name: Core tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift build --build-tests
+      - name: Test SkyDockKit
+        run: swift test
+
+  build:
+    name: Universal app (Apple silicon runner)
+    runs-on: macos-15
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          uname -m
+      - name: Compile (debug, fail fast)
+        run: swift build
+      - name: Unit tests (arm64)
+        run: swift test
+      - name: Build universal app, DMG and ZIP
+        run: scripts/build-app.sh
+      - name: Upload app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SkyDock-app
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  smoke:
+    name: Smoke test (${{ matrix.name }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Apple silicon
+            runner: macos-15
+            arch: arm64
+          - name: Intel
+            runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SkyDock-app
+          path: dist
+      - name: Unpack
+        run: |
+          cd dist
+          shasum -a 256 -c SHA256SUMS.txt
+          ditto -x -k SkyDock-*.zip .
+          ls -la
+          uname -m
+          APP="$PWD/SkyDock.app"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "CLI=$APP/Contents/Helpers/skydock" >> "$GITHUB_ENV"
+          lipo -archs "$APP/Contents/MacOS/SkyDock"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+      - name: Unit tests (${{ matrix.arch }})
+        if: matrix.arch == 'x86_64'
+        run: swift test
+      - name: Version
+        run: |
+          "$APP/Contents/MacOS/SkyDock" --version
+          "$CLI" version
+      - name: Native port scan
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+          SERVER=$!
+          # Wait until the server answers, so both scans can see it.
+          for i in $(seq 1 60); do
+            curl -s -o /dev/null http://127.0.0.1:8765/ && break
+            sleep 0.5
+          done
+          "$APP/Contents/MacOS/SkyDock" --list-ports | tee ports.txt
+          kill $SERVER
+          # The native (libproc) scan must find the test server, as lsof does.
+          awk '/^lsof/ { exit } { print }' ports.txt | grep -q '^8765 '
+      - name: Media bridge self-test
+        run: |
+          set +e
+          /usr/bin/perl "$APP/Contents/Resources/media-bridge.pl" "$APP/Contents/Frameworks/libSkyDockMediaBridge.dylib" test
+          echo "bridge exit code: $?"
+      - name: Render UI snapshots
+        run: |
+          "$APP/Contents/MacOS/SkyDock" --render-snapshots "$PWD/snapshots/${{ matrix.arch }}"
+          ls -la "snapshots/${{ matrix.arch }}"
+      - name: Launch and drive through the CLI
+        run: |
+          "$APP/Contents/MacOS/SkyDock" > app.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 30); do
+            if "$CLI" ping >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          "$CLI" ping
+          "$CLI" status
+          # The socket must be private to this user.
+          SOCKET="$HOME/Library/Application Support/SkyDock/ipc.sock"
+          test "$(stat -f %Lp "$SOCKET")" = 600
+          test "$(stat -f %Lp "$(dirname "$SOCKET")")" = 700
+          "$CLI" notify "Hello from CI" --body "SkyDock on ${{ matrix.arch }}" --style success
+          sleep 1
+          screencapture -x "snapshots/${{ matrix.arch }}/live-banner.png" || true
+          "$CLI" timer 2m "CI timer"
+          "$CLI" run --name "CI task" -- sleep 2
+          echo '{"hook_event_name":"Notification","session_id":"ci","cwd":"/tmp/demo","message":"Claude needs your permission"}' | "$CLI" agent-hook claude
+          sleep 1
+          screencapture -x "snapshots/${{ matrix.arch }}/live-agent.png" || true
+          "$CLI" open clipboard
+          sleep 1.5
+          screencapture -x "snapshots/${{ matrix.arch }}/live-expanded.png" || true
+          "$CLI" collapse
+          "$CLI" awake on
+          "$CLI" awake off
+          "$CLI" status
+          # Hooks must never hold up the agent that calls them, even if stdin never closes.
+          # (Process substitution, not a pipe: bash would wait for `sleep` before moving on.)
+          START=$(date +%s)
+          "$CLI" agent-hook claude < <(sleep 30)
+          test $(( $(date +%s) - START )) -le 5
+          # A second launch must hand over to the running instance and exit.
+          "$APP/Contents/MacOS/SkyDock" && echo "second instance exited cleanly"
+          kill -0 $APP_PID
+          kill $APP_PID
+          wait $APP_PID || true
+          ! "$CLI" ping 2>/dev/null
+      - name: Performance
+        run: |
+          # Fresh preferences so the welcome tour from the previous step doesn't skew the numbers.
+          defaults delete app.skydock.SkyDock 2>/dev/null || true
+          scripts/measure-performance.sh "$APP" "snapshots/${{ matrix.arch }}/performance.json"
+      - name: Installer window
+        continue-on-error: true
+        run: |
+          open dist/SkyDock-*.dmg
+          for i in $(seq 1 20); do [ -d "/Volumes/SkyDock" ] && break; sleep 1; done
+          ls -la "/Volumes/SkyDock"
+          xattr -px com.apple.FinderInfo "/Volumes/SkyDock" || echo "no Finder info on the volume"
+          sleep 4
+          screencapture -x "snapshots/${{ matrix.arch }}/installer.png"
+          osascript -e 'tell application "Finder" to close every window' || true
+          hdiutil detach "/Volumes/SkyDock" -force
+      - name: Uninstall
+        run: |
+          set -o pipefail
+          # An installed copy with everything SkyDock can add to a Mac, running.
+          mkdir -p ~/Applications ~/.local/bin ~/.claude
+          INSTALLED="$HOME/Applications/SkyDock.app"
+          ditto "$APP" "$INSTALLED"
+          ICLI="$INSTALLED/Contents/Helpers/skydock"
+          ln -sf "$ICLI" ~/.local/bin/skydock
+          echo '{"model":"opus"}' > ~/.claude/settings.json
+          "$ICLI" install-hooks claude
+          printf 'export KEEP_ME=1\neval "$(skydock shell-init zsh)"   # ~/.zshrc\n' >> ~/.zshrc
+          "$INSTALLED/Contents/MacOS/SkyDock" > uninstall-app.log 2>&1 &
+          for i in $(seq 1 30); do "$ICLI" ping >/dev/null 2>&1 && break; sleep 1; done
+          "$ICLI" notify "Uninstall test" --style info
+          defaults write app.skydock.SkyDock SkyDock.ciMarker -bool true
+          sleep 2
+          defaults read app.skydock.SkyDock SkyDock.ciMarker
+          test -d ~/Library/"Application Support"/SkyDock
+
+          # Without --yes it lists everything and changes nothing.
+          "$INSTALLED/Contents/MacOS/SkyDock" --uninstall | tee uninstall-plan.txt
+          grep -q "Claude Code hooks in ~/.claude/settings.json" uninstall-plan.txt
+          grep -q "Shell setup in ~/.zshrc" uninstall-plan.txt
+          grep -q "skydock command: $HOME/.local/bin/skydock" uninstall-plan.txt
+          test -d "$INSTALLED" && test -L ~/.local/bin/skydock && grep -q agent-hook ~/.claude/settings.json
+
+          # The real thing: stops the running copy, removes everything, then deletes the data once it exits.
+          "$INSTALLED/Contents/MacOS/SkyDock" --uninstall --yes | tee uninstall-run.txt
+          sleep 5
+          ! "$ICLI" ping 2>/dev/null
+          grep -q "✓ Move SkyDock to the Trash" uninstall-run.txt
+          test ! -e "$INSTALLED"
+          test ! -e ~/.local/bin/skydock
+          test ! -e ~/Library/"Application Support"/SkyDock
+          test ! -e ~/Library/Preferences/app.skydock.SkyDock.plist
+          test ! -e ~/Library/Caches/app.skydock.SkyDock
+          ! defaults read app.skydock.SkyDock >/dev/null 2>&1
+          test ! -e ~/.claude/settings.json.skydock-backup
+          ! grep -q agent-hook ~/.claude/settings.json
+          grep -q '"model"' ~/.claude/settings.json
+          ! grep -q shell-init ~/.zshrc
+          grep -q KEEP_ME ~/.zshrc
+          echo "Uninstall left nothing behind and kept everything else."
+      - name: App log
+        if: always()
+        run: cat app.log uninstall-app.log 2>/dev/null || true
+      - name: Upload snapshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshots-${{ matrix.arch }}
+          path: snapshots/
+          retention-days: 14
+
+  release:
+    name: GitHub release
+    # Only for v* tags. The tag rulesets (.github/rulesets) let only maintainers create them and
+    # nobody move or delete them; the `release` environment then asks a maintainer to approve.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [core-linux, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+    permissions:
+      contents: write        # create the release
+      id-token: write        # sign the provenance attestation (Sigstore)
+      attestations: write    # store the attestation
+      artifact-metadata: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history, to check that the tag is on main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SkyDock-app
+          path: dist
+      - name: Check the tag, version, changelog and files
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG is not a release tag (expected v<major>.<minor>.<patch>)"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          # Version matches SkyDockInfo.swift, CHANGELOG section dated and filled in.
+          scripts/check-release.sh "$VERSION" notes.md
+          # Releases are cut from reviewed code only: the tagged commit must be on main.
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG points at a commit that is not on main"
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists"
+            exit 1
+          fi
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          test -f "dist/SkyDock-$VERSION.dmg" && test -f "dist/SkyDock-$VERSION.zip"
+          {
+            cat notes.md
+            echo
+            echo "### Verify your download"
+            echo
+            echo '```sh'
+            echo "shasum -a 256 -c SHA256SUMS.txt --ignore-missing"
+            echo "gh attestation verify SkyDock-$VERSION.dmg --repo $GITHUB_REPOSITORY"
+            echo '```'
+          } > release-notes.md
+          cat release-notes.md
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/SkyDock-*.dmg
+            dist/SkyDock-*.zip
+      - name: Publish
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # --verify-tag: the workflow never creates tags; it only releases the one that was pushed.
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "SkyDock ${TAG#v}" \
+            --notes-file release-notes.md

@@ -1,0 +1,101 @@
+import Foundation
+
+/// Converts `skydock://` URLs into IPC requests, so Shortcuts, Raycast, Alfred, browsers
+/// and scripts (`open "skydock://notify?title=Hi"`) reach the same handlers as the CLI.
+///
+/// Examples
+///   skydock://notify?title=Deploy%20done&body=prod&style=success
+///   skydock://timer?duration=25m&label=Focus
+///   skydock://timer/stop
+///   skydock://awake?minutes=60     skydock://awake/2h      skydock://awake/off     skydock://awake/toggle
+///   skydock://open/clipboard       skydock://toggle
+///
+/// ## Trust
+/// Any web page can open a `skydock://` link, so URL requests are treated as untrusted:
+/// * Only the commands below are reachable. Nothing that touches files (`shelf.add`) or
+///   removes data (`uninstall`) has a URL.
+/// * Every request carries `IPCRequest.originParameter = "url"`, which the app uses to refuse
+///   what could be used to impersonate another app or lure a click (icons from files or other
+///   apps, "Open" links on banners, sounds). A URL cannot set or clear that marker itself.
+/// * Parameter count and length are capped (`maxParameters`, `maxValueLength`).
+public enum URLCommand {
+    public static let scheme = "skydock"
+    /// Query items beyond this are ignored.
+    public static let maxParameters = 16
+    /// Longer values are cut to this many characters.
+    public static let maxValueLength = 1_000
+
+    public static func request(from url: URL) -> IPCRequest? {
+        guard url.scheme?.lowercased() == scheme else { return nil }
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        var params: [String: String] = [:]
+        for item in (components.queryItems ?? []).prefix(maxParameters) {
+            // Names starting with "_" are reserved for the app (see `IPCRequest.originParameter`).
+            guard !item.name.isEmpty, !item.name.hasPrefix("_") else { continue }
+            params[item.name] = String((item.value ?? "").prefix(maxValueLength))
+        }
+        let host = (components.host ?? "").lowercased()
+        let pathParts = components.path.split(separator: "/").map { String($0.prefix(maxValueLength)).lowercased() }
+
+        guard var request = command(host: host, pathParts: pathParts, params: params) else { return nil }
+        request.params[IPCRequest.originParameter] = IPCRequest.Origin.url.rawValue
+        return request
+    }
+
+    private static func command(host: String, pathParts: [String], params: [String: String]) -> IPCRequest? {
+        var params = params
+        switch host {
+        case "notify", "notification":
+            if params["title"] == nil, let first = pathParts.first { params["title"] = first }
+            guard let title = params["title"], !title.isEmpty else { return nil }
+            return IPCRequest(command: IPCCommand.notify, params: params)
+        case "timer", "pomodoro":
+            if pathParts.first == "stop" || pathParts.first == "cancel" {
+                return IPCRequest(command: IPCCommand.timerStop, params: params)
+            }
+            if host == "pomodoro" { params["mode"] = "pomodoro" }
+            if let duration = params["duration"] ?? params["time"] ?? pathParts.first,
+               let seconds = DurationParser.seconds(from: duration) {
+                params["seconds"] = String(Int(seconds))
+            } else if let minutes = params["minutes"], let m = Double(minutes), m > 0, m.isFinite {
+                params["seconds"] = String(Int(min(m, 24 * 60) * 60))
+            }
+            if params["seconds"] == nil && host != "pomodoro" { return nil }
+            return IPCRequest(command: IPCCommand.timerStart, params: params)
+        case "awake", "caffeinate":
+            if let part = pathParts.first {
+                // `skydock://awake/2h` means "on for two hours", like `skydock awake 2h`.
+                if !["on", "off", "toggle", "start", "stop"].contains(part),
+                   let seconds = DurationParser.seconds(from: part), seconds <= 86_400 {
+                    params["mode"] = "on"
+                    params["minutes"] = String(Int((seconds / 60).rounded(.up)))
+                } else {
+                    params["mode"] = part
+                }
+            }
+            if params["mode"] == nil { params["mode"] = "on" }
+            return IPCRequest(command: IPCCommand.awake, params: params)
+        case "open", "show":
+            if let tab = pathParts.first { params["tab"] = tab }
+            return IPCRequest(command: IPCCommand.open, params: params)
+        case "toggle":
+            return IPCRequest(command: IPCCommand.toggle, params: params)
+        case "collapse", "hide":
+            return IPCRequest(command: IPCCommand.collapse, params: params)
+        case "agent":
+            guard params["state"] != nil else { return nil }
+            if params["agent"] == nil { params["agent"] = pathParts.first ?? "generic" }
+            return IPCRequest(command: IPCCommand.agent, params: params)
+        case "activity":
+            let action = pathParts.first ?? "start"
+            switch action {
+            case "start": return IPCRequest(command: IPCCommand.activityStart, params: params)
+            case "update": return IPCRequest(command: IPCCommand.activityUpdate, params: params)
+            case "end", "finish", "stop": return IPCRequest(command: IPCCommand.activityEnd, params: params)
+            default: return nil
+            }
+        default:
+            return nil
+        }
+    }
+}

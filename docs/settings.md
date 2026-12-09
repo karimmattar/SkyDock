@@ -1,0 +1,140 @@
+# Settings
+
+To open Settings, do any of these:
+- Choose **Settings…** from the menu bar icon.
+- Click the **gear** in the open island.
+- Press <kbd>⌘,</kbd> after opening the island with <kbd>⌃⌥Space</kbd>.
+- Open SkyDock again from Applications or Spotlight.
+
+Changes apply immediately; there's nothing to save.
+
+<p align="center"><img src="images/settings-general.png" width="680" alt="SkyDock Settings, General page"></p>
+
+## General
+
+- **Startup**:
+  - **Launch SkyDock at login**.
+  - **Show menu bar icon**. If you hide it, open SkyDock from Applications to get back here.
+  - **Check for updates automatically**.
+- **Displays**:
+  - Which screen shows the island.
+  - How displays without a notch behave.
+  - **Hide while an app is full screen**.
+  - [More about displays →](the-island.md#macs-without-a-notch-and-external-displays)
+- **Command-line tool**: install or remove `skydock` ([Automation](automation.md)).
+- **Welcome**: open the welcome tour again.
+
+## Appearance
+
+<p align="center"><img src="images/settings-appearance.png" width="680" alt="SkyDock Settings, Appearance page"></p>
+
+- **Expanded size**: Compact, Regular or Large.
+- **Animation**: Bouncy, Smooth or Snappy.
+- **Drop shadow**.
+- **Accent color**: System, Sky, Indigo, Purple, Pink, Orange, Green, Mint or Graphite.
+- **Tint media controls from album artwork**.
+- **Haptic feedback** and **Sound effects**.
+
+SkyDock Settings follows Light and Dark Mode. The island itself is always dark, like the notch.
+
+<p align="center"><img src="images/settings-dark-mode.png" width="680" alt="SkyDock Settings in Dark Mode"></p>
+
+## Island Behavior
+
+<p align="center"><img src="images/settings-behavior.png" width="680" alt="SkyDock Settings, Island Behavior page"></p>
+
+- **Open on hover**, **Hover delay** (180 ms) and **Close delay** (350 ms).
+- **Open to**: the tab the island opens on.
+- **Remember the last tab**.
+
+## Tabs
+
+Drag tabs to reorder them, and switch off the ones you don't use. Hidden tabs keep working in
+the background. **Restore Default Order** brings everything back.
+
+<p align="center"><img src="images/settings-tabs.png" width="680" alt="SkyDock Settings, Tabs page"></p>
+
+## Live Activities
+
+- Choose which live activities show around the notch.
+- Banner duration.
+- Keep showing media while paused.
+- Meeting heads-up time.
+- Low battery warning level.
+- Download progress.
+- Volume and brightness HUD.
+
+[More about live activities →](live-activities.md#choose-what-appears)
+
+## Clipboard
+
+History on or off, how many items to keep, skipping passwords, paste-on-select, and apps to
+never record from. [More about Clipboard →](clipboard.md#settings)
+
+## Developer
+
+- The shell line for "command finished" alerts, with a **Copy** button.
+- Dev server announcements.
+- System services in the port list.
+- Keep the display on during Keep Awake.
+- Example commands.
+
+[Automation](automation.md) · [Developer tools](developer-tools.md)
+
+<p align="center"><img src="images/settings-developer.png" width="680" alt="SkyDock Settings, Developer page"></p>
+
+## AI Agents
+
+Hook switches for Claude Code, Codex and Gemini CLI, and when to notify you.
+[More about AI agents →](ai-agents.md)
+
+## Timers
+
+Pomodoro lengths and your timer presets. [More about timers →](timers.md#settings)
+
+## Quick Actions
+
+Add, edit, reorder and remove actions. [More about Quick Actions →](quick-actions.md)
+
+## Shortcuts
+
+<p align="center"><img src="images/settings-shortcuts.png" width="680" alt="SkyDock Settings, Shortcuts page"></p>
+
+| Shortcut | Default |
+|---|---|
+| Open / close the island | <kbd>⌃⌥Space</kbd> |
+| Open clipboard history | <kbd>⌃⌥V</kbd> |
+
+To change one:
+1. Click it.
+2. Press the new keys. They must include <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd>;
+   <kbd>⇧</kbd> is optional. Press <kbd>Esc</kbd> to cancel.
+
+Each shortcut has its own on/off switch. Shortcuts need no special permission.
+
+## Permissions
+
+The state of each optional permission, with **Grant…** buttons. [More about permissions →](permissions.md)
+
+## Storage
+
+- Everything SkyDock keeps, and everything it added to your Mac, with sizes.
+- **Export…** and **Import…** your settings as a file.
+- **Reset to Defaults**.
+- **Erase All Data…** and **Uninstall SkyDock…**.
+
+[More about privacy and uninstalling →](privacy.md)
+
+<p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>
+
+## About
+
+<p align="center"><img src="images/settings-about.png" width="680" alt="SkyDock Settings, About page"></p>
+
+- Your version.
+- **Check Now** for updates.
+- Links to the project, the release notes and **Report an issue**.
+
+---
+
+← [Automation](automation.md) · [User Guide](README.md) · [Privacy, data and uninstalling](privacy.md) →

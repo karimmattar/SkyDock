@@ -1,0 +1,14 @@
+# SkyDock has no third-party Swift packages; the only dependencies are the GitHub Actions the
+# workflows use. They are pinned to commit SHAs, and Dependabot proposes updates weekly.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    labels: [dependencies]

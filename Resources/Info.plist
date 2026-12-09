@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>SkyDock</string>
+	<key>CFBundleName</key>
+	<string>SkyDock</string>
+	<key>CFBundleExecutable</key>
+	<string>SkyDock</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.skydock.SkyDock</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<false/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Free and open source. Made for the MacBook notch.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.skydock.SkyDock.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>skydock</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Any File</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>None</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCalendarsUsageDescription</key>
+	<string>SkyDock shows your upcoming meetings in the notch with one-click join buttons.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>SkyDock shows your upcoming meetings in the notch with one-click join buttons.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>SkyDock shows reminders due today so you can tick them off from the notch.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>SkyDock shows reminders due today so you can tick them off from the notch.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>SkyDock shows download progress in the notch and offers to add finished downloads to the Shelf.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>SkyDock keeps the files you drop on the Shelf available, including files on your Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>SkyDock keeps the files you drop on the Shelf available, including files in Documents.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>SkyDock keeps the files you drop on the Shelf available, including files on external drives.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>SkyDock keeps the files you drop on the Shelf available, including files on network shares.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The Mirror tab shows a camera preview so you can check yourself before a call. The camera is only on while the tab is open.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>SkyDock controls Music and Spotify playback when the system media controls are unavailable.</string>
+</dict>
+</plist>

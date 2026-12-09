@@ -1,0 +1,85 @@
+// swift-tools-version:5.9
+//
+// SkyDock — a free, open-source live island for the MacBook notch.
+//
+// Targets
+//   SkyDockKit          Platform-independent logic (parsers, transforms, IPC protocol,
+//                       timers, geometry). Builds and is unit-tested on macOS and Linux.
+//   SkyDockApp          The macOS menu-bar/notch application (AppKit + SwiftUI). Its binary is
+//                       renamed to "SkyDock" inside the .app bundle by scripts/build-app.sh.
+//   SkyDockCLI          Command-line companion, product `skydock` (`skydock notify`, `skydock run`, hooks…).
+//
+// Target and directory names differ by more than letter case on purpose: macOS file systems are
+// case-insensitive, so "SkyDock" and "skydock" would collide.
+//   SkyDockMediaBridge  Tiny Objective-C dylib that reads Now Playing state through
+//                       MediaRemote when hosted by the system Perl interpreter
+//                       (required on macOS 15.4+ where MediaRemote is entitlement-gated).
+
+import PackageDescription
+
+var products: [Product] = [
+    .library(name: "SkyDockKit", targets: ["SkyDockKit"]),
+    .executable(name: "skydock", targets: ["SkyDockCLI"]),
+]
+
+var targets: [Target] = [
+    .target(
+        name: "SkyDockKit",
+        path: "Sources/SkyDockKit"
+    ),
+    .executableTarget(
+        name: "SkyDockCLI",
+        dependencies: ["SkyDockKit"],
+        path: "Sources/SkyDockCLI"
+    ),
+    .testTarget(
+        name: "SkyDockKitTests",
+        dependencies: ["SkyDockKit"],
+        path: "Tests/SkyDockKitTests"
+    ),
+]
+
+#if os(macOS)
+products += [
+    .executable(name: "SkyDockApp", targets: ["SkyDockApp"]),
+    .library(name: "SkyDockMediaBridge", type: .dynamic, targets: ["SkyDockMediaBridge"]),
+]
+targets += [
+    .executableTarget(
+        name: "SkyDockApp",
+        dependencies: ["SkyDockKit"],
+        path: "Sources/SkyDockApp",
+        linkerSettings: [
+            .linkedFramework("AppKit"),
+            .linkedFramework("SwiftUI"),
+            .linkedFramework("IOKit"),
+            .linkedFramework("EventKit"),
+            .linkedFramework("AVFoundation"),
+            .linkedFramework("CoreAudio"),
+            .linkedFramework("ServiceManagement"),
+            .linkedFramework("Carbon"),
+            .linkedFramework("Quartz"),
+        ]
+    ),
+    .target(
+        name: "SkyDockMediaBridge",
+        path: "Sources/SkyDockMediaBridge",
+        cSettings: [
+            .unsafeFlags(["-fobjc-arc"]),
+        ],
+        linkerSettings: [
+            .linkedFramework("Foundation"),
+        ]
+    ),
+]
+#endif
+
+let package = Package(
+    name: "SkyDock",
+    platforms: [
+        .macOS(.v13),
+    ],
+    products: products,
+    targets: targets,
+    swiftLanguageVersions: [.v5]
+)

@@ -1,0 +1,15 @@
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+dist/
+*.dmg
+*.zip
+.DS_Store
+/Packages
+/snapshots/
+
+# Editor settings (generated per machine)
+.vscode/
+.idea/

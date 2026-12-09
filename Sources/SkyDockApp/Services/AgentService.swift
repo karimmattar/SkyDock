@@ -1,0 +1,344 @@
+import AppKit
+import Combine
+import SwiftUI
+import SkyDockKit
+
+struct AgentSession: Identifiable, Equatable {
+    var id: String { "\(agent.rawValue):\(sessionID)" }
+    let agent: AgentKind
+    let sessionID: String
+    var state: AgentState
+    var cwd: String?
+    var message: String?
+    var tool: String?
+    var started: Date
+    var stateChanged: Date
+    var updated: Date
+
+    var project: String {
+        guard let cwd, !cwd.isEmpty else { return agent.displayName }
+        return (cwd as NSString).lastPathComponent
+    }
+}
+
+struct DetectedAgentProcess: Identifiable, Equatable {
+    var id: Int32 { pid }
+    let pid: Int32
+    let agent: AgentKind
+    let cwd: String?
+}
+
+/// Tracks coding-agent sessions (Claude Code, Codex, Gemini CLI, Cursor…) reported by
+/// hooks through the `skydock` CLI, and surfaces "working / needs you / done" in the notch.
+final class AgentService: ObservableObject {
+    /// Set by `loadDemo()` for snapshot rendering, where live updates would replace the demo
+    /// data with this Mac's own (its processes, disk, battery, meetings).
+    var isShowingDemo = false
+    @Published private(set) var sessions: [AgentSession] = []
+    @Published private(set) var detected: [DetectedAgentProcess] = []
+    @Published private(set) var installed: [AgentKind: Bool] = [:]
+
+    private let activities: ActivityCenter
+    private let settings: SettingsStore
+    private var staleTimer: Timer?
+    private var scanTimer: Timer?
+    private var subscribers = 0
+    private let queue = DispatchQueue(label: "app.skydock.agents", qos: .utility)
+
+    static let activityID = "agents"
+
+    init(activities: ActivityCenter, settings: SettingsStore) {
+        self.activities = activities
+        self.settings = settings
+    }
+
+    func start() {
+        refreshInstallState()
+        repairMovedHooks()
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.expireStaleSessions() }
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        staleTimer = timer
+    }
+
+    // MARK: Events
+
+    func handle(_ event: AgentEvent) {
+        let now = Date()
+        let id = "\(event.agent.rawValue):\(event.sessionID)"
+        if event.state == .ended {
+            sessions.removeAll { $0.id == id }
+            updateActivity()
+            return
+        }
+        let previous = sessions.first { $0.id == id }
+        var session = previous ?? AgentSession(agent: event.agent, sessionID: event.sessionID, state: event.state,
+                                               cwd: event.cwd, message: event.message, tool: event.tool,
+                                               started: now, stateChanged: now, updated: now)
+        if previous != nil {
+            if session.state != event.state { session.stateChanged = now }
+            if session.state == .done || session.state == .idle, event.state == .working { session.started = now }
+            session.state = event.state
+            session.cwd = event.cwd ?? session.cwd
+            session.message = event.message ?? session.message
+            session.tool = event.tool
+            session.updated = now
+        }
+        if let index = sessions.firstIndex(where: { $0.id == id }) {
+            sessions[index] = session
+        } else {
+            sessions.insert(session, at: 0)
+        }
+        sessions.sort { $0.updated > $1.updated }
+        updateActivity()
+        announce(session, previous: previous?.state)
+    }
+
+    private func announce(_ session: AgentSession, previous: AgentState?) {
+        // Codex's notify hook reports only finished turns (and approval requests), never
+        // "working", so each finished turn is announced, not just a working → done change.
+        let reportsOnlyCompletions = session.agent == .codex
+        let isNewCompletion = reportsOnlyCompletions && session.state == .done
+        guard previous != session.state || isNewCompletion else { return }
+        let prefs = settings.prefs
+        switch session.state {
+        case .waiting where prefs.agentNotifyOnWaiting:
+            activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
+                                   title: "\(session.agent.displayName) needs you",
+                                   body: "\(session.project) · \(session.message ?? "Waiting for input")",
+                                   style: .warning, duration: 8, action: .openTab(.agents)))
+            Feedback.sound("Ping", enabled: prefs.agentSound)
+            Feedback.haptic(prefs.hapticFeedback)
+        case .done where prefs.agentNotifyOnDone && isNewCompletion:
+            activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
+                                   title: "\(session.agent.displayName) finished",
+                                   body: "\(session.project) · \(session.message ?? "Turn complete")",
+                                   style: .success, duration: 5, action: .openTab(.agents)))
+            Feedback.sound("Glass", enabled: prefs.agentSound)
+        case .done where prefs.agentNotifyOnDone && previous == .working:
+            let elapsed = Date().timeIntervalSince(session.started)
+            guard elapsed > 3 else { return }
+            activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
+                                   title: "\(session.agent.displayName) finished",
+                                   body: "\(session.project) · \(Format.duration(elapsed))",
+                                   style: .success, duration: 5, action: .openTab(.agents)))
+            Feedback.sound("Glass", enabled: prefs.agentSound && elapsed > 20)
+        case .error:
+            activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
+                                   title: "\(session.agent.displayName) hit an error",
+                                   body: "\(session.project) · \(session.message ?? "")", style: .error, duration: 8,
+                                   action: .openTab(.agents)))
+        default:
+            break
+        }
+    }
+
+    private func updateActivity() {
+        let waiting = sessions.filter { $0.state == .waiting }
+        let working = sessions.filter { $0.state == .working }
+        if let first = waiting.first {
+            activities.set(LiveActivity(id: Self.activityID, kind: .agent, leading: .agent(first.agent),
+                                        trailing: .attention(.warning), title: "\(first.agent.displayName) needs you",
+                                        subtitle: first.project, tab: .agents, glow: .warning),
+                           priority: ActivityKind.agent.defaultPriority + 5)
+        } else if let first = working.first {
+            activities.set(LiveActivity(id: Self.activityID, kind: .agent, leading: .agent(first.agent),
+                                        trailing: working.count > 1 ? .text("\(working.count)", first.agent.tint) : .spinner(first.agent.tint),
+                                        title: first.message ?? "Working…", subtitle: first.project, tab: .agents))
+        } else {
+            activities.remove(id: Self.activityID)
+        }
+    }
+
+    func dismiss(_ session: AgentSession) {
+        sessions.removeAll { $0.id == session.id }
+        updateActivity()
+    }
+
+    func clearFinished() {
+        sessions.removeAll { $0.state == .done || $0.state == .idle || $0.state == .error }
+        updateActivity()
+    }
+
+    func openFolder(_ session: AgentSession) {
+        guard let cwd = session.cwd else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: cwd))
+    }
+
+    func openInEditor(_ session: AgentSession) {
+        guard let cwd = session.cwd else { return }
+        let url = URL(fileURLWithPath: cwd)
+        for bundleID in ["com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode", "dev.zed.Zed"] {
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                return
+            }
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Hooks can't report that a terminal was closed mid-turn; age out silent sessions.
+    private func expireStaleSessions() {
+        let now = Date()
+        var changed = false
+        for index in sessions.indices.reversed() {
+            let age = now.timeIntervalSince(sessions[index].updated)
+            if sessions[index].state == .working, age > 20 * 60 {
+                sessions[index].state = .idle
+                changed = true
+            }
+            if age > 6 * 3600 {
+                sessions.remove(at: index)
+                changed = true
+            }
+        }
+        if changed { updateActivity() }
+    }
+
+    // MARK: Process detection (works without hooks)
+
+    func subscribe() {
+        subscribers += 1
+        guard subscribers == 1 else { return }
+        scanProcesses()
+        refreshInstallState()
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.scanProcesses() }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        scanTimer = timer
+    }
+
+    func unsubscribe() {
+        subscribers = max(0, subscribers - 1)
+        guard subscribers == 0 else { return }
+        scanTimer?.invalidate()
+        scanTimer = nil
+    }
+
+    private func scanProcesses() {
+        guard !isShowingDemo else { return }
+        queue.async { [weak self] in
+            var found: [DetectedAgentProcess] = []
+            for pid in ProcessList.allPIDs() where pid > 1 {
+                let name = ProcessList.name(of: pid).lowercased()
+                var agent: AgentKind?
+                for kind in AgentKind.allCases where kind.processNames.contains(name) { agent = kind }
+                if agent == nil, ["node", "bun", "deno", "python3", "python"].contains(name),
+                   let args = ProcessList.arguments(of: pid) {
+                    let joined = args.prefix(3).joined(separator: " ").lowercased()
+                    if joined.contains("claude-code") || joined.hasSuffix("/claude") || joined.contains("/claude ") { agent = .claude }
+                    else if joined.contains("gemini-cli") || joined.contains("/gemini") { agent = .gemini }
+                    else if joined.contains("@openai/codex") || joined.contains("/codex") { agent = .codex }
+                    else if joined.contains("aider") { agent = .aider }
+                    else if joined.contains("opencode") { agent = .opencode }
+                }
+                if let agent {
+                    found.append(DetectedAgentProcess(pid: pid, agent: agent, cwd: ProcessList.cwd(of: pid)))
+                }
+            }
+            // Publishing only real changes keeps the Agents tab from re-rendering every scan.
+            DispatchQueue.main.async {
+                guard let self, self.detected != found else { return }
+                self.detected = found
+            }
+        }
+    }
+
+    // MARK: Hook installation
+
+    func refreshInstallState() {
+        queue.async { [weak self] in
+            let env = ProcessInfo.processInfo.environment
+            let claudePath = (env["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude") + "/settings.json"
+            let geminiPath = NSHomeDirectory() + "/.gemini/settings.json"
+            let codexPath = (env["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex") + "/config.toml"
+            func jsonInstalled(_ path: String, _ events: [(event: String, matcher: String?)]) -> Bool {
+                guard let text = try? String(contentsOfFile: path, encoding: .utf8),
+                      let json = try? JSONParser.parse(text) else { return false }
+                return HookInstaller.isInstalled(in: json, events: events)
+            }
+            let state: [AgentKind: Bool] = [
+                .claude: jsonInstalled(claudePath, HookInstaller.claudeEvents),
+                .gemini: jsonInstalled(geminiPath, HookInstaller.geminiEvents),
+                .codex: (try? String(contentsOfFile: codexPath, encoding: .utf8)).map(HookInstaller.isCodexInstalled) ?? false,
+            ]
+            DispatchQueue.main.async { self?.installed = state }
+        }
+    }
+
+    /// Reinstalls hooks that call a `skydock` that no longer exists, which happens when the app
+    /// is moved or renamed. Agents would otherwise call a
+    /// missing program on every event. Runs once at launch, off the main thread.
+    func repairMovedHooks() {
+        queue.async { [weak self] in
+            let env = ProcessInfo.processInfo.environment
+            let home = NSHomeDirectory()
+            var stale: [AgentKind] = []
+            for config in Uninstaller.agentConfigs(home: home, environment: env) {
+                guard let text = try? String(contentsOfFile: config.path, encoding: .utf8) else { continue }
+                let executable: String?
+                switch config.agent {
+                case .codex:
+                    executable = HookInstaller.installedCodexExecutable(config: text)
+                case .claude, .gemini:
+                    let events = config.agent == .claude ? HookInstaller.claudeEvents : HookInstaller.geminiEvents
+                    executable = (try? JSONParser.parse(text)).flatMap {
+                        HookInstaller.installedHookExecutable(in: $0, events: events)
+                    }
+                default:
+                    executable = nil
+                }
+                if let executable, executable.hasPrefix("/"), !FileManager.default.isExecutableFile(atPath: executable) {
+                    stale.append(config.agent)
+                }
+            }
+            guard !stale.isEmpty else { return }
+            DispatchQueue.main.async {
+                for agent in stale {
+                    Log.services.info("Reinstalling \(agent.rawValue, privacy: .public) hooks: their skydock path no longer exists")
+                    self?.setHooks(agent, installed: true) { _, _ in }
+                }
+            }
+        }
+    }
+
+    /// Runs `skydock install-hooks <agent>` (or `--uninstall`) using the bundled CLI.
+    func setHooks(_ agent: AgentKind, installed install: Bool, completion: @escaping (Bool, String) -> Void) {
+        guard let cli = AppPaths.preferredCLIPath else {
+            completion(false, "The skydock command-line tool is missing from the app bundle.")
+            return
+        }
+        queue.async { [weak self] in
+            var args = ["install-hooks", agent.rawValue]
+            if !install { args.append("--uninstall") }
+            let result = Shell.run(cli, args, timeout: 15)
+            let message = (result.stdout + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                self?.refreshInstallState()
+                completion(result.succeeded, message)
+            }
+        }
+    }
+}
+
+// MARK: - Demo data (snapshot rendering only)
+
+extension AgentService {
+    func loadDemo() {
+        isShowingDemo = true
+        let now = Date()
+        sessions = [
+            AgentSession(agent: .claude, sessionID: "a1", state: .waiting, cwd: "/Users/dev/skydock",
+                         message: "Claude needs your permission to use Bash", tool: nil,
+                         started: now.addingTimeInterval(-900), stateChanged: now.addingTimeInterval(-40), updated: now),
+            AgentSession(agent: .codex, sessionID: "b2", state: .working, cwd: "/Users/dev/payments-api",
+                         message: nil, tool: "Editing src/billing.ts",
+                         started: now.addingTimeInterval(-300), stateChanged: now.addingTimeInterval(-12), updated: now),
+            AgentSession(agent: .gemini, sessionID: "c3", state: .done, cwd: "/Users/dev/docs",
+                         message: "Updated 4 files", tool: nil,
+                         started: now.addingTimeInterval(-2000), stateChanged: now.addingTimeInterval(-600), updated: now),
+        ]
+        installed = [.claude: true, .codex: true, .gemini: false]
+        updateActivity()
+    }
+}

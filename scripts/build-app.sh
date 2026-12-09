@@ -1,0 +1,189 @@
+#!/bin/bash
+# Builds "SkyDock.app" as a universal (Apple silicon + Intel) bundle, then packages it
+# as a DMG and a ZIP with SHA-256 checksums.
+#
+# Usage: scripts/build-app.sh
+#
+# Environment:
+#   ARCHS            Architectures to build (default: "arm64 x86_64")
+#   VERSION          Marketing version (default: SkyDockInfo.version)
+#   BUILD_NUMBER     Build number (default: SkyDockInfo.build)
+#   SIGN_IDENTITY    Developer ID Application identity. Default "-" (ad-hoc signature).
+#   NOTARY_PROFILE   notarytool keychain profile; when set (with a Developer ID identity)
+#                    the DMG is notarized and stapled.
+#   SKIP_DMG=1       Only build the .app and the ZIP.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+ARCHS="${ARCHS:-arm64 x86_64}"
+DEFAULT_VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/SkyDockKit/SkyDockInfo.swift | head -1)"
+DEFAULT_BUILD="$(sed -n 's/.*static let build = "\(.*\)".*/\1/p' Sources/SkyDockKit/SkyDockInfo.swift | head -1)"
+VERSION="${VERSION:-$DEFAULT_VERSION}"
+BUILD_NUMBER="${BUILD_NUMBER:-$DEFAULT_BUILD}"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+DIST="$ROOT/dist"
+APP="$DIST/SkyDock.app"
+CONTENTS="$APP/Contents"
+
+log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+
+# Arranges the mounted DMG's Finder window: background, icon size and positions. The positions
+# match the arrow in Resources/dmg-background.png (660 x 400 pt). Needs a logged-in session that
+# may script Finder; gives up after 90 seconds so a missing permission can't hang the build.
+dmg_layout() { # <volume name> <background file in .background>
+    /usr/bin/perl -e 'alarm shift; exec @ARGV' 90 /usr/bin/osascript - "$1" "$2" <<'APPLESCRIPT'
+on run argv
+    set volumeName to item 1 of argv
+    set backgroundName to item 2 of argv
+    tell application "Finder"
+        tell disk volumeName
+            open
+            set current view of container window to icon view
+            set toolbar visible of container window to false
+            set statusbar visible of container window to false
+            -- 660 x 400 content plus the title bar.
+            set the bounds of container window to {200, 120, 860, 548}
+            set viewOptions to the icon view options of container window
+            set arrangement of viewOptions to not arranged
+            set icon size of viewOptions to 128
+            set text size of viewOptions to 13
+            set background picture of viewOptions to file (".background:" & backgroundName)
+            set position of item "SkyDock.app" of container window to {170, 185}
+            set position of item "Applications" of container window to {490, 185}
+            close
+            open
+            update without registering applications
+            delay 2
+            close
+        end tell
+    end tell
+end run
+APPLESCRIPT
+}
+
+log "SkyDock $VERSION ($BUILD_NUMBER) for: $ARCHS"
+rm -rf "$DIST"
+mkdir -p "$DIST"
+
+# 1. Compile every product once per architecture.
+for arch in $ARCHS; do
+    log "Building $arch"
+    swift build -c release --arch "$arch" -Xswiftc -Osize
+done
+
+# 2. Merge into universal binaries.
+lipo_merge() { # <relative product path> <destination>
+    local inputs=()
+    for arch in $ARCHS; do
+        inputs+=(".build/$arch-apple-macosx/release/$1")
+    done
+    mkdir -p "$(dirname "$2")"
+    lipo -create "${inputs[@]}" -output "$2"
+}
+
+log "Assembling app bundle"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Frameworks" "$CONTENTS/Resources"
+lipo_merge SkyDockApp "$CONTENTS/MacOS/SkyDock"
+lipo_merge skydock "$CONTENTS/Helpers/skydock"
+lipo_merge libSkyDockMediaBridge.dylib "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
+install_name_tool -id "@rpath/libSkyDockMediaBridge.dylib" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
+strip -x "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" 2>/dev/null || true
+
+sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$CONTENTS/Info.plist"
+printf 'APPL????' > "$CONTENTS/PkgInfo"
+cp Resources/media-bridge.pl "$CONTENTS/Resources/media-bridge.pl"
+
+# 3. Icon: 1024 px master -> iconset -> icns.
+ICONSET="$DIST/AppIcon.iconset"
+mkdir -p "$ICONSET"
+for size in 16 32 128 256 512; do
+    sips -z $size $size Resources/AppIcon-1024.png --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    sips -z $double $double Resources/AppIcon-1024.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
+rm -rf "$ICONSET"
+
+for binary in "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"; do
+    log "$(basename "$binary"): $(lipo -archs "$binary")"
+done
+
+# 4. Code signing (inside-out). Ad-hoc unless a Developer ID identity is provided.
+log "Signing with identity: $SIGN_IDENTITY"
+if [ "$SIGN_IDENTITY" = "-" ]; then
+    SIGN_FLAGS=(--force --sign -)
+    APP_FLAGS=("${SIGN_FLAGS[@]}")
+else
+    SIGN_FLAGS=(--force --timestamp --options runtime --sign "$SIGN_IDENTITY")
+    APP_FLAGS=("${SIGN_FLAGS[@]}" --entitlements Resources/SkyDock.entitlements)
+fi
+codesign "${SIGN_FLAGS[@]}" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
+codesign "${SIGN_FLAGS[@]}" --identifier app.skydock.cli "$CONTENTS/Helpers/skydock"
+codesign "${APP_FLAGS[@]}" "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+
+# 5. Packages.
+ZIP="$DIST/SkyDock-$VERSION.zip"
+log "Creating $(basename "$ZIP")"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+
+if [ "${SKIP_DMG:-0}" != "1" ]; then
+    DMG="$DIST/SkyDock-$VERSION.dmg"
+    log "Creating $(basename "$DMG")"
+    STAGING="$DIST/dmg"
+    mkdir -p "$STAGING/.background"
+    cp -R "$APP" "$STAGING/"
+    ln -s /Applications "$STAGING/Applications"
+    # Background with 1x and 2x in one TIFF, so Retina screens get the sharp one.
+    BACKGROUND="background.tiff"
+    if ! tiffutil -cathidpicheck Resources/dmg-background.png Resources/dmg-background@2x.png \
+            -out "$STAGING/.background/$BACKGROUND" >/dev/null 2>&1; then
+        BACKGROUND="background.png"
+        cp Resources/dmg-background.png "$STAGING/.background/$BACKGROUND"
+    fi
+
+    # A writable image first, laid out by Finder, then compressed.
+    RW_DMG="$DIST/rw.dmg"
+    hdiutil create -volname "SkyDock" -srcfolder "$STAGING" -ov -format UDRW -fs HFS+ "$RW_DMG" >/dev/null
+    rm -rf "$STAGING"
+    MOUNT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG" | sed -n 's|^.*\(/Volumes/.*\)$|\1|p' | head -1 || true)"
+    if [ -n "$MOUNT" ]; then
+        if dmg_layout "$(basename "$MOUNT")" "$BACKGROUND"; then
+            for _ in $(seq 1 10); do [ -f "$MOUNT/.DS_Store" ] && break; sleep 1; done
+            log "Finder layout applied"
+        else
+            log "Finder layout unavailable; the DMG keeps the default window"
+        fi
+        # Custom volume icon: set the "has custom icon" Finder flag (0x0400) on the volume root,
+        # which makes Finder use .VolumeIcon.icns. After the layout, since Finder rewrites the
+        # root's Finder info; written directly, as SetFile isn't always installed.
+        # The icon goes onto the mounted volume: hdiutil's -srcfolder copy leaves it out.
+        cp "$CONTENTS/Resources/AppIcon.icns" "$MOUNT/.VolumeIcon.icns"
+        if xattr -wx com.apple.FinderInfo \
+                0000000000000000040000000000000000000000000000000000000000000000 "$MOUNT"; then
+            log "Volume icon flag: $(xattr -px com.apple.FinderInfo "$MOUNT" | tr -d ' \n' | cut -c1-24)"
+        fi
+        sync
+        for attempt in 1 2 3 4 5; do
+            hdiutil detach "$MOUNT" -quiet && break
+            sleep 2
+            [ "$attempt" = 5 ] && hdiutil detach "$MOUNT" -force -quiet
+        done
+    fi
+    hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$DMG" >/dev/null
+    rm -f "$RW_DMG"
+    if [ "$SIGN_IDENTITY" != "-" ]; then
+        codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+        if [ -n "${NOTARY_PROFILE:-}" ]; then
+            log "Notarizing"
+            xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+            xcrun stapler staple "$DMG"
+            xcrun stapler staple "$APP"
+        fi
+    fi
+fi
+
+(cd "$DIST" && shasum -a 256 SkyDock-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+log "Done: $APP"

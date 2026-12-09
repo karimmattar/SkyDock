@@ -1,0 +1,365 @@
+import AppKit
+import SwiftUI
+import SkyDockKit
+
+/// Renders the island in every state with demo data to PNG files. Used in CI to audit the
+/// UI visually on both architectures without a person in front of the machine.
+///
+/// `showcase` adds every kind of live activity (HUD, charging, meetings, downloads, scripts…)
+/// and renders island scenes on a 16:9 canvas: the images in docs/ and the README demo video
+/// are made from them (scripts/docs/make-media.py).
+enum SnapshotRenderer {
+    /// One island state to render.
+    private struct Scenario {
+        let name: String
+        let geometry: NotchGeometry
+        /// The pointer is over the island, which shows the current activity's details.
+        var hovering = false
+        /// Files are being dragged over the island.
+        var dropTargeted = false
+        let setup: () -> Void
+
+        init(_ name: String, _ geometry: NotchGeometry, hovering: Bool = false, dropTargeted: Bool = false,
+             _ setup: @escaping () -> Void) {
+            self.name = name
+            self.geometry = geometry
+            self.hovering = hovering
+            self.dropTargeted = dropTargeted
+            self.setup = setup
+        }
+    }
+
+    static func run(outputDirectory: String, showcase: Bool = false) {
+        let directory = URL(fileURLWithPath: (outputDirectory as NSString).expandingTildeInPath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        useRepositoryIconIfUnbundled()
+
+        // Isolated settings so rendering never touches the user's preferences.
+        let defaults = UserDefaults(suiteName: "app.skydock.snapshots") ?? .standard
+        defaults.removePersistentDomain(forName: "app.skydock.snapshots")
+        let settings = SettingsStore(defaults: defaults)
+        settings.prefs.onboardingCompleted = true
+        // Rendering must never play a sound or tap the trackpad.
+        settings.prefs.soundEffects = false
+        settings.prefs.hapticFeedback = false
+        let services = AppServices(settings: settings)
+
+        services.calendar.loadDemo()
+        services.clipboard.loadDemo()
+        services.shelf.loadDemo(paths: ["/System/Applications/Calculator.app", "/System/Applications/Notes.app",
+                                        "/etc/hosts", "/System/Library/Desktop Pictures", "/usr/share/dict/words"])
+        services.ports.loadDemo()
+        services.ssh.loadDemo()
+        services.system.loadDemo()
+        services.battery.loadDemo()
+
+        let displayID: CGDirectDisplayID = 9_999
+        var scenarios: [Scenario] = []
+        let notched = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                    notchRect: CGRect(x: 663.5, y: 950, width: 185, height: 32),
+                                    hasHardwareNotch: true)
+        let virtual = NotchGeometry.make(screenFrame: CGRect(x: 0, y: 0, width: 2560, height: 1440), safeAreaTop: 0,
+                                         auxiliaryLeftWidth: nil, auxiliaryRightWidth: nil, menuBarHeight: 25)
+
+        scenarios.append(Scenario("01-idle", notched, {
+            services.dock.collapse()
+        }))
+        scenarios.append(Scenario("02-compact-media", notched, {
+            // Loaded here (not up front) so 01-idle shows the island with no live activity.
+            services.nowPlaying.loadDemo(artwork: SnapshotRenderer.demoArtwork())
+            services.dock.collapse()
+        }))
+        scenarios.append(Scenario("03-compact-timer", notched, {
+            services.timers.start(seconds: 25 * 60, label: "Focus")
+        }))
+        scenarios.append(Scenario("04-banner-command", notched, {
+            services.timers.stop()
+            services.activities.post(Banner(leading: .symbol("checkmark.circle.fill", .success), title: "npm run build",
+                                            body: "Finished in 2m 14s · web-dashboard", style: .success, duration: 60,
+                                            actionTitle: "Show", action: .custom("noop")))
+        }))
+        scenarios.append(Scenario("05-compact-agent", notched, {
+            services.activities.dismissBanner()
+            services.agents.loadDemo()
+        }))
+        for (index, tab) in DockTab.defaultOrder.enumerated() where tab != .mirror {
+            scenarios.append(Scenario(String(format: "%02d-expanded-%@", 10 + index, tab.rawValue), notched, {
+                if tab == .timer { services.timers.start(seconds: 18 * 60 + 42, label: "Focus") }
+                if tab == .notes { services.notes.text = "# Today\n- [ ] review PR #42\n- [x] deploy staging\n\nssh prod-api 'tail -f /var/log/app.log'" }
+                services.dock.expand(tab: tab, screen: displayID)
+            }))
+        }
+        scenarios.append(Scenario("30-virtual-notch-compact", virtual, {
+            services.dock.collapse()
+        }))
+        scenarios.append(Scenario("31-virtual-notch-expanded", virtual, {
+            services.dock.expand(tab: .home, screen: displayID)
+        }))
+        scenarios.append(Scenario("32-expanded-large-clipboard", notched, {
+            services.settings.prefs.islandSize = .large
+            services.dock.expand(tab: .clipboard, screen: displayID)
+        }))
+
+        if showcase {
+            scenarios += showcaseScenarios(services: services, notched: notched, displayID: displayID)
+        }
+
+        for scenario in scenarios {
+            let name = scenario.name
+            scenario.setup()
+            let model = NotchViewModel(displayID: displayID, geometry: scenario.geometry, dock: services.dock,
+                                       activities: services.activities, settings: services.settings)
+            model.isHovering = scenario.hovering
+            model.isDropTargeted = scenario.dropTargeted
+            // Showcase frames are 16:9 for the guide and the video; CI snapshots fit the island window.
+            let window = CGSize(width: model.windowSize.width, height: model.windowSize.height)
+            let size = showcase ? CGSize(width: window.width, height: max(window.height, (window.width * 9 / 16).rounded()))
+                                : window
+            let view = SnapshotBackdrop {
+                IslandRootView(model: model)
+                    .environmentObject(services.settings)
+                    .environmentObject(services.dock)
+                    .environmentObject(services.activities)
+                    .environmentObject(services)
+            }
+            .frame(width: size.width, height: size.height)
+            capture(view, size: size, to: directory.appendingPathComponent("\(name).png"))
+        }
+        // Every Settings page, at the window's default size.
+        let settingsSize = CGSize(width: 820, height: 600)
+        services.uninstaller.loadDemo()
+        for (index, section) in SettingsSection.allCases.enumerated() {
+            let navigation = SettingsNavigation()
+            navigation.section = section
+            let view = SettingsView(navigation: navigation)
+                .environmentObject(services.settings)
+                .environmentObject(services)
+                .frame(width: settingsSize.width, height: settingsSize.height)
+                .background(Color(nsColor: .windowBackgroundColor))
+            let name = String(format: "%02d-settings-%@.png", 40 + index, section.rawValue)
+            capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
+        }
+        // Dark Mode for the two windows people see first.
+        let darkGeneral = SettingsNavigation()
+        darkGeneral.section = .general
+        capture(SettingsView(navigation: darkGeneral)
+                    .environmentObject(services.settings)
+                    .environmentObject(services)
+                    .frame(width: settingsSize.width, height: settingsSize.height)
+                    .background(Color(nsColor: .windowBackgroundColor)),
+                size: settingsSize, to: directory.appendingPathComponent("55-settings-general-dark.png"), appearance: .darkAqua)
+        // Uninstall: the confirmation, a run that needs attention, and Erase in Dark Mode.
+        let sheets: [(name: String, phase: UninstallService.Phase, mode: UninstallService.Mode, dark: Bool)] = [
+            ("56-uninstall-confirm", .idle, .uninstall, false),
+            ("57-uninstall-review", .review, .uninstall, false),
+            ("58-erase-confirm-dark", .idle, .erase, true),
+        ]
+        for sheet in sheets {
+            let service = UninstallService()
+            service.loadDemo(phase: sheet.phase, mode: sheet.mode)
+            let view = UninstallSheet(service: service, mode: sheet.mode) {}
+                .background(Color(nsColor: .windowBackgroundColor))
+            let size = fittingSize(of: view, width: 460)
+            capture(view, size: size, to: directory.appendingPathComponent("\(sheet.name).png"),
+                    appearance: sheet.dark ? .darkAqua : .aqua)
+        }
+        // The welcome tour, every page, plus the first page in Dark Mode.
+        let tourSize = CGSize(width: 640, height: 520)
+        var tourCount = 0
+        for page in 0..<OnboardingView.pages {
+            for dark in page == 0 ? [false, true] : [false] {
+                let view = OnboardingView(permissions: services.permissions, initialPage: page) {}
+                    .environmentObject(services.settings)
+                    .environmentObject(services)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                let name = String(format: "%02d-tour-%d%@.png", 60 + page, page + 1, dark ? "-dark" : "")
+                capture(view, size: tourSize, to: directory.appendingPathComponent(name), appearance: dark ? .darkAqua : .aqua)
+                tourCount += 1
+            }
+        }
+        print("Rendered \(scenarios.count + SettingsSection.allCases.count + 1 + sheets.count + tourCount) snapshots to \(directory.path)")
+    }
+
+    /// Every live activity and banner, driven through the same services and command router the
+    /// running app uses, so the pictures match what people see.
+    private static func showcaseScenarios(services: AppServices, notched: NotchGeometry,
+                                          displayID: CGDirectDisplayID) -> [Scenario] {
+        let router = services.router
+        func reset() {
+            services.timers.stop()
+            services.awake.stop(silently: true)
+            services.dock.isFileDragActive = false
+            services.settings.prefs.islandSize = Preferences().islandSize
+            services.activities.clearAll()
+            services.dock.collapse()
+        }
+        func send(_ command: String, _ params: [String: String]) {
+            _ = router.handle(IPCRequest(command: command, params: params))
+        }
+        return [
+            Scenario("70-peek-media", notched, hovering: true) {
+                reset()
+                services.nowPlaying.loadDemo(artwork: SnapshotRenderer.demoArtwork())
+            },
+            Scenario("71-hud-volume", notched) {
+                reset()
+                services.hud.showVolume(0.62, muted: false)
+            },
+            Scenario("72-hud-brightness", notched) {
+                reset()
+                services.hud.showBrightness(0.8)
+            },
+            Scenario("73-compact-charging", notched, hovering: true) {
+                reset()
+                services.battery.demoPowerEvent(pluggedIn: true, level: 0.64)
+            },
+            Scenario("74-banner-low-battery", notched) {
+                reset()
+                services.battery.demoPowerEvent(pluggedIn: false, level: 0.15)
+            },
+            Scenario("75-compact-meeting", notched, hovering: true) {
+                reset()
+                services.calendar.demoMeeting(startingIn: 4 * 60)
+            },
+            Scenario("76-banner-meeting", notched) {
+                reset()
+                services.calendar.demoMeeting(startingIn: 30)
+            },
+            Scenario("77-banner-notify", notched) {
+                reset()
+                send(IPCCommand.notify, ["title": "Backup finished", "body": "1,284 files · 2.3 GB", "style": "success"])
+            },
+            Scenario("78-banner-notify-error", notched) {
+                reset()
+                send(IPCCommand.notify, ["title": "Tests failed", "body": "3 of 214 failed · api", "style": "error"])
+            },
+            Scenario("79-compact-task", notched, hovering: true) {
+                reset()
+                send(IPCCommand.activityStart, ["id": "tests", "title": "npm test", "subtitle": "web-dashboard"])
+                // Backdate the start so the elapsed clock reads like a real run, not 0:00.
+                if var task = services.activities.activity(id: "task:tests") {
+                    task.trailing = .elapsed(since: Date().addingTimeInterval(-102), services.settings.accent)
+                    services.activities.set(task, lifetime: 600)
+                }
+            },
+            Scenario("80-compact-progress", notched, hovering: true) {
+                reset()
+                send(IPCCommand.activityUpdate, ["id": "deploy", "title": "Deploying api", "subtitle": "Step 3 of 5",
+                                                 "progress": "0.6"])
+            },
+            Scenario("81-banner-agent", notched) {
+                reset()
+                send(IPCCommand.agent, ["agent": "claude", "state": "waiting", "session": "demo",
+                                        "cwd": "/Users/demo/src/web-dashboard",
+                                        "message": "Claude needs your permission to use Bash"])
+            },
+            Scenario("82-banner-dev-server", notched) {
+                reset()
+                services.ports.demoAnnounceNewServer()
+            },
+            Scenario("83-banner-download", notched) {
+                reset()
+                services.downloads.demoDownloadFinished("Quarterly report.pdf")
+            },
+            Scenario("84-compact-awake", notched, hovering: true) {
+                reset()
+                services.awake.start(minutes: 90)
+                services.activities.dismissBanner()
+            },
+            Scenario("85-compact-pomodoro", notched, hovering: true) {
+                reset()
+                services.timers.startPomodoro()
+            },
+            Scenario("86-expanded-shelf-drop", notched, dropTargeted: true) {
+                reset()
+                services.dock.expand(tab: .shelf, screen: displayID)
+                services.dock.isFileDragActive = true
+            },
+            Scenario("87-idle-hover", notched, hovering: true) {
+                reset()
+            },
+        ]
+    }
+
+    /// The height a view wants at a fixed width.
+    private static func fittingSize<V: View>(of view: V, width: CGFloat) -> CGSize {
+        let hosting = NSHostingView(rootView: view.frame(width: width))
+        return CGSize(width: width, height: ceil(hosting.fittingSize.height))
+    }
+
+    /// Renders `view` offscreen to a PNG in exactly one appearance. The window, the hosting
+    /// view, SwiftUI's color scheme and the drawing pass all use `appearance`; otherwise system
+    /// colors follow the Mac's own Light/Dark setting while SwiftUI doesn't, and text can come
+    /// out invisible (white on white) when snapshots are made on a Mac in Dark Mode.
+    private static func capture<V: View>(_ view: V, size: CGSize, to url: URL, appearance: NSAppearance.Name = .aqua) {
+        let resolved = NSAppearance(named: appearance) ?? NSAppearance.currentDrawing()
+        let isDark = resolved.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let hosting = NSHostingView(rootView: view.environment(\.colorScheme, isDark ? .dark : .light))
+        hosting.frame = CGRect(origin: .zero, size: size)
+        hosting.appearance = resolved
+        let window = SnapshotWindow(contentRect: CGRect(x: -30_000, y: -30_000, width: size.width, height: size.height),
+                                    styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = resolved
+        window.contentView = hosting
+        // A key window in an active app: otherwise switches, selected sidebar rows and default
+        // buttons draw in their inactive (gray) style, which isn't what people see.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        hosting.layoutSubtreeIfNeeded()
+        // Let SwiftUI commit, Combine deliver and transitions finish.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.9))
+        resolved.performAsCurrentDrawingAppearance {
+            hosting.layoutSubtreeIfNeeded()
+            hosting.display()
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+            hosting.cacheDisplay(in: hosting.bounds, to: rep)
+            if let data = rep.representation(using: .png, properties: [:]) {
+                try? data.write(to: url)
+            }
+        }
+        window.orderOut(nil)
+        window.close()
+    }
+
+    /// Borderless windows can't normally become key; snapshots need one that can.
+    private final class SnapshotWindow: NSWindow {
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { true }
+    }
+
+    /// `swift run` has no app bundle, so AppKit's icon is a generic folder. When run from the
+    /// repository, show the real icon so Settings and the tour look as they will when shipped.
+    private static func useRepositoryIconIfUnbundled() {
+        guard Bundle.main.bundleURL.pathExtension != "app" else { return }
+        let path = FileManager.default.currentDirectoryPath + "/Resources/AppIcon-1024.png"
+        if let icon = NSImage(contentsOfFile: path) { NSApp.applicationIconImage = icon }
+    }
+
+    private static func demoArtwork() -> NSImage {
+        let size = NSSize(width: 300, height: 300)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        let gradient = NSGradient(colors: [NSColor(calibratedRed: 0.98, green: 0.36, blue: 0.55, alpha: 1),
+                                           NSColor(calibratedRed: 0.35, green: 0.25, blue: 0.95, alpha: 1)])
+        gradient?.draw(in: NSRect(origin: .zero, size: size), angle: -45)
+        NSColor.white.withAlphaComponent(0.85).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 105, y: 105, width: 90, height: 90)).fill()
+        image.unlockFocus()
+        return image
+    }
+}
+
+/// Fake desktop + menu bar so the black island is visible in the PNG.
+private struct SnapshotBackdrop<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            Rectangle().fill(Color.white.opacity(0.18)).frame(height: 32)
+            content()
+        }
+    }
+}

@@ -1,0 +1,8 @@
+# Code owners review every change to main (see .github/rulesets/main-review.json).
+# Add maintainers here as the project grows; the last matching line wins.
+*                   @karimmattar
+
+# Release, CI and repository protection deserve a second look even when others own code.
+/.github/           @karimmattar
+/scripts/           @karimmattar
+/SECURITY.md        @karimmattar

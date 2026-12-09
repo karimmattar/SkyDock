@@ -1,0 +1,476 @@
+import Foundation
+import SkyDockKit
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+// skydock — command-line companion for SkyDock.
+// Talks to the running app over a user-only Unix socket. Never blocks for long and
+// never prints anything in hook mode, so it is safe inside agent and shell hooks.
+
+let usage = """
+skydock \(SkyDockInfo.version) — control SkyDock from your terminal
+
+USAGE
+  skydock notify <title> [--body TEXT] [--icon SF_SYMBOL] [--style info|success|warning|error]
+                         [--duration SECONDS] [--url https://…] [--sound]
+  skydock run [--name NAME] -- <command> [args…]   Show a live activity while a command runs
+  skydock progress <id> <0-100> [--title TEXT] [--subtitle TEXT]
+  skydock done <id> [--failed] [--message TEXT]
+  skydock timer <duration> [label]                  e.g. skydock timer 25m "Deep work"
+  skydock timer stop
+  skydock pomodoro
+  skydock awake [on|off|toggle|<duration>]          Keep the Mac awake (e.g. skydock awake 2h)
+  skydock open [tab]                                home shelf clipboard dev agents timer system actions notes mirror
+  skydock toggle | collapse
+  skydock shelf <files…>                            Put files on the notch shelf
+  skydock status
+  skydock install-hooks <claude|codex|gemini|all> [--uninstall] [--dry-run]
+  skydock shell-init <zsh|bash|fish>                Notify when long commands finish
+  skydock uninstall [--erase]                       Open SkyDock's confirmation to uninstall it (or, with
+                                                    --erase, to erase its data and start fresh)
+  skydock agent-hook <agent> [json]                 (used by coding-agent hooks)
+  skydock command-finished --status N --seconds S --command CMD   (used by shell-init)
+  skydock version
+
+ENVIRONMENT
+  SKYDOCK_SOCKET        Override the socket path
+  SKYDOCK_MIN_SECONDS   Threshold for shell-init notifications (default 10)
+"""
+
+// MARK: - Helpers
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data(("skydock: " + message + "\n").utf8))
+    exit(code)
+}
+
+func printOut(_ text: String) {
+    FileHandle.standardOutput.write(Data((text + "\n").utf8))
+}
+
+/// Argument parsing lives in SkyDockKit (`CommandLineArguments`) so it is unit-tested.
+typealias Arguments = CommandLineArguments
+
+let socketPath = IPC.socketPath()
+
+@discardableResult
+func send(_ command: String, _ params: [String: String] = [:], quiet: Bool = false, timeout: Double = 3) -> IPCResponse? {
+    do {
+        let response = try UnixSocket.send(IPCRequest(command: command, params: params), to: socketPath, timeout: timeout)
+        if !response.ok && !quiet {
+            FileHandle.standardError.write(Data(("skydock: " + (response.message ?? "request failed") + "\n").utf8))
+        }
+        return response
+    } catch let error as UnixSocketError where error.isNotRunning {
+        if !quiet { fail("SkyDock is not running. Launch it from /Applications first.", code: 69) }
+        return nil
+    } catch {
+        if !quiet { fail("\(error)") }
+        return nil
+    }
+}
+
+func requireOK(_ response: IPCResponse?) {
+    guard let response, response.ok else { exit(1) }
+    if let message = response.message, !message.isEmpty { printOut(message) }
+}
+
+/// Absolute path of this executable as the user invoked it (keeps symlinks such as
+/// ~/.local/bin/skydock stable even if the app is updated in place).
+func invokedExecutablePath() -> String {
+    let arg0 = CommandLine.arguments[0]
+    if arg0.hasPrefix("/") { return arg0 }
+    if arg0.contains("/") {
+        return URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(arg0).standardized.path
+    }
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+    for dir in path.split(separator: ":") {
+        let candidate = String(dir) + "/" + arg0
+        if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+    }
+    return Bundle.main.executablePath ?? arg0
+}
+
+/// Reads piped standard input, up to `limit` bytes (hook payloads include tool inputs, which
+/// can be large; anything beyond the limit is not read, so memory stays bounded).
+func readStdinIfPiped(limit: Int = 8 * 1_048_576) -> String {
+    guard isatty(STDIN_FILENO) == 0 else { return "" }
+    var data = Data()
+    let input = FileHandle.standardInput
+    while data.count < limit {
+        let chunk = input.readData(ofLength: min(65_536, limit - data.count))
+        if chunk.isEmpty { break }
+        data.append(chunk)
+    }
+    return String(decoding: data, as: UTF8.self)
+}
+
+/// Hook mode: whatever happens (a stalled pipe, a slow app), exit 0 after `seconds`. Agents and
+/// shells treat a hook's exit code and output as signals, so a hook must never hang or fail.
+func exitQuietlyAfter(seconds: UInt32) {
+    signal(SIGALRM) { _ in _exit(0) }
+    alarm(seconds)
+}
+
+func home() -> String {
+    // Honor $HOME like other command-line tools do; fall back to the account's home directory.
+    if let env = ProcessInfo.processInfo.environment["HOME"], env.hasPrefix("/") { return env }
+    return NSHomeDirectory()
+}
+
+// MARK: - Commands
+
+func cmdNotify(_ rest: [String]) {
+    let a = Arguments(rest, booleanFlags: ["sound"],
+                      aliases: ["b": "body", "i": "icon", "s": "style", "d": "duration", "u": "url"])
+    guard let title = a.positional.first, !title.isEmpty else { fail("usage: skydock notify <title> [--body TEXT]") }
+    var params: [String: String] = ["title": title]
+    let body = a.options["body"] ?? (a.positional.count > 1 ? a.positional.dropFirst().joined(separator: " ") : nil)
+    if let body { params["body"] = body }
+    if let icon = a.options["icon"] { params["icon"] = icon }
+    if let style = a.options["style"] { params["style"] = NotifyStyle(loose: style).rawValue }
+    if let duration = a.options["duration"] { params["duration"] = duration }
+    if let url = a.options["url"] {
+        // The app adds an "Open" button for http(s) links only; say so instead of dropping it silently.
+        guard let scheme = URL(string: url)?.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
+            fail("--url must be an http:// or https:// link")
+        }
+        params["url"] = url
+    }
+    if a.flags.contains("sound") { params["sound"] = "1" }
+    requireOK(send(IPCCommand.notify, params))
+}
+
+func cmdRun(_ rest: [String]) -> Never {
+    let a = Arguments(rest, aliases: ["n": "name"])
+    var command = a.passthrough
+    if command.isEmpty { command = a.positional }
+    guard !command.isEmpty else { fail("usage: skydock run [--name NAME] -- <command> [args…]") }
+
+    let id = "run-\(getpid())-\(Int(Date().timeIntervalSince1970))"
+    let name = a.options["name"] ?? command.joined(separator: " ")
+    send(IPCCommand.activityStart, [
+        "id": id, "title": AgentHookParser.summarize(name, limit: 40),
+        "subtitle": (FileManager.default.currentDirectoryPath as NSString).lastPathComponent,
+        "icon": "terminal",
+    ], quiet: true, timeout: 1)
+
+    // Let Ctrl-C reach the child (same process group) while we survive to report it.
+    // A caught (not ignored) handler is reset to default in the child on exec.
+    signal(SIGINT) { _ in }
+    signal(SIGTERM) { _ in }
+
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = command
+    let start = Date()
+    var exitCode: Int32 = 127
+    var cancelled = false
+    do {
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationReason == .uncaughtSignal {
+            exitCode = 128 + process.terminationStatus
+            cancelled = process.terminationStatus == SIGINT || process.terminationStatus == SIGTERM
+        } else {
+            exitCode = process.terminationStatus
+        }
+    } catch {
+        FileHandle.standardError.write(Data("skydock: could not start \(command[0]): \(error)\n".utf8))
+    }
+    let elapsed = Date().timeIntervalSince(start)
+    let status = cancelled ? "cancelled" : (exitCode == 0 ? "success" : "failure")
+    send(IPCCommand.activityEnd, [
+        "id": id, "status": status,
+        "message": cancelled ? "Cancelled" : (exitCode == 0 ? "Done in \(Format.duration(elapsed))" : "Exit \(exitCode) after \(Format.duration(elapsed))"),
+        "title": AgentHookParser.summarize(name, limit: 40),
+    ], quiet: true, timeout: 1)
+    exit(exitCode)
+}
+
+func cmdProgress(_ rest: [String]) {
+    let a = Arguments(rest, aliases: ["t": "title"])
+    guard a.positional.count >= 2, let value = Double(a.positional[1]) else {
+        fail("usage: skydock progress <id> <0-100> [--title TEXT]")
+    }
+    var params = ["id": a.positional[0], "progress": String(min(max(value, 0), 100) / 100)]
+    if let t = a.options["title"] { params["title"] = t }
+    if let s = a.options["subtitle"] { params["subtitle"] = s }
+    // Create on first use so scripts don't need a separate "start".
+    if let response = send(IPCCommand.activityUpdate, params, quiet: true), response.ok { return }
+    requireOK(send(IPCCommand.activityStart, params))
+}
+
+func cmdDone(_ rest: [String]) {
+    let a = Arguments(rest, booleanFlags: ["failed"], aliases: ["m": "message"])
+    guard let id = a.positional.first else { fail("usage: skydock done <id> [--failed] [--message TEXT]") }
+    var params = ["id": id, "status": a.flags.contains("failed") ? "failure" : "success"]
+    if let m = a.options["message"] { params["message"] = m }
+    requireOK(send(IPCCommand.activityEnd, params))
+}
+
+func cmdTimer(_ rest: [String]) {
+    guard let first = rest.first else { fail("usage: skydock timer <duration> [label] | skydock timer stop") }
+    if ["stop", "cancel", "off"].contains(first.lowercased()) {
+        requireOK(send(IPCCommand.timerStop))
+        return
+    }
+    guard let seconds = DurationParser.seconds(from: first) else {
+        fail("could not understand duration '\(first)'. Try 25m, 1h30m, 90s or 5:00")
+    }
+    var params = ["seconds": String(Int(seconds))]
+    if rest.count > 1 { params["label"] = rest.dropFirst().joined(separator: " ") }
+    requireOK(send(IPCCommand.timerStart, params))
+}
+
+func cmdAwake(_ rest: [String]) {
+    let arg = rest.first?.lowercased() ?? "on"
+    switch arg {
+    case "on", "off", "toggle":
+        requireOK(send(IPCCommand.awake, ["mode": arg]))
+    default:
+        guard let seconds = DurationParser.seconds(from: arg) else { fail("usage: skydock awake [on|off|toggle|<duration>]") }
+        requireOK(send(IPCCommand.awake, ["mode": "on", "minutes": String(Int((seconds / 60).rounded(.up)))]))
+    }
+}
+
+func cmdOpen(_ rest: [String]) {
+    var params: [String: String] = [:]
+    if let tab = rest.first {
+        guard DockTab.parse(tab) != nil else {
+            fail("unknown tab '\(tab)'. Tabs: " + DockTab.allCases.map(\.rawValue).joined(separator: ", "))
+        }
+        params["tab"] = tab
+    }
+    requireOK(send(IPCCommand.open, params))
+}
+
+func cmdShelf(_ rest: [String]) {
+    guard !rest.isEmpty else { fail("usage: skydock shelf <files…>") }
+    let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+    var paths: [String] = []
+    for item in rest {
+        let expanded = (item as NSString).expandingTildeInPath
+        let url = expanded.hasPrefix("/") ? URL(fileURLWithPath: expanded) : cwd.appendingPathComponent(expanded)
+        let path = url.standardized.path
+        guard FileManager.default.fileExists(atPath: path) else { fail("no such file: \(item)") }
+        paths.append(path)
+    }
+    requireOK(send(IPCCommand.shelfAdd, ["paths": paths.joined(separator: "\n")]))
+}
+
+func cmdStatus() {
+    guard let response = send(IPCCommand.status), response.ok else { exit(1) }
+    printOut("SkyDock is running")
+    for (key, value) in (response.data ?? [:]).sorted(by: { $0.key < $1.key }) {
+        printOut("  \(key): \(value)")
+    }
+}
+
+func cmdAgentHook(_ rest: [String]) -> Never {
+    // Must never fail, block, or print: agents treat hook stdout/exit codes as signals.
+    exitQuietlyAfter(seconds: 2)
+    guard let agentName = rest.first else { exit(0) }
+    let agent = AgentKind(loose: agentName)
+    var payload = rest.count > 1 ? rest[1...].joined(separator: " ") : ""
+    if payload.isEmpty { payload = readStdinIfPiped() }
+    let cwd = FileManager.default.currentDirectoryPath
+    if let event = AgentHookParser.parse(agent: agent, payload: payload, fallbackCWD: cwd) {
+        send(IPCCommand.agent, event.ipcParams, quiet: true, timeout: 1)
+    }
+    exit(0)
+}
+
+func cmdCommandFinished(_ rest: [String]) -> Never {
+    exitQuietlyAfter(seconds: 2)
+    let a = Arguments(rest)
+    var params: [String: String] = [:]
+    params["status"] = a.options["status"] ?? "0"
+    params["seconds"] = a.options["seconds"] ?? "0"
+    params["command"] = AgentHookParser.summarize(a.options["command"] ?? "Command", limit: 60)
+    if let pwd = a.options["pwd"] { params["cwd"] = pwd }
+    if let term = ProcessInfo.processInfo.environment["TERM_PROGRAM"] { params["term"] = term }
+    if let bundle = ProcessInfo.processInfo.environment["__CFBundleIdentifier"] { params["termBundle"] = bundle }
+    send(IPCCommand.commandFinished, params, quiet: true, timeout: 1)
+    exit(0)
+}
+
+func cmdShellInit(_ rest: [String]) {
+    let shellName = rest.first ?? (ProcessInfo.processInfo.environment["SHELL"].map { ($0 as NSString).lastPathComponent } ?? "zsh")
+    guard let shell = ShellIntegration.Shell(rawValue: shellName) else { fail("supported shells: zsh, bash, fish") }
+    printOut(ShellIntegration.script(for: shell, cliPath: invokedExecutablePath()))
+}
+
+// MARK: install-hooks
+
+func writeAtomically(_ text: String, to path: String) throws {
+    // Write through symlinks (dotfile managers often link these configs) so the link survives
+    // the atomic replace, and keep the file's permissions.
+    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+    let fm = FileManager.default
+    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    let backup = path + ".skydock-backup"
+    if fm.fileExists(atPath: url.path), !fm.fileExists(atPath: backup) {
+        try? fm.copyItem(atPath: url.path, toPath: backup)
+    }
+    let permissions = (try? fm.attributesOfItem(atPath: url.path))?[.posixPermissions]
+    try Data(text.utf8).write(to: url, options: .atomic)
+    if let permissions { try? fm.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path) }
+}
+
+func installJSONHooks(agent: AgentKind, path: String, events: [(event: String, matcher: String?)],
+                      uninstall: Bool, dryRun: Bool) {
+    let existing = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    let document: JSONValue
+    if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        document = .object([])
+    } else {
+        do { document = try JSONParser.parse(existing) } catch {
+            fail("\(path) is not valid JSON (\(error)); not modifying it.")
+        }
+    }
+    let command = HookInstaller.hookCommand(cliPath: invokedExecutablePath(), agent: agent)
+    let updated = uninstall
+        ? HookInstaller.uninstall(from: document, events: events)
+        : HookInstaller.install(into: document, command: command, events: events)
+    let text = JSONFormatter.string(from: updated) + "\n"
+    if dryRun { printOut("# \(path)\n" + text); return }
+    if updated == document { printOut("\(agent.displayName): nothing to change (\(path))"); return }
+    do {
+        try writeAtomically(text, to: path)
+        printOut("\(agent.displayName): hooks \(uninstall ? "removed from" : "installed in") \(path)")
+    } catch {
+        fail("could not write \(path): \(error)")
+    }
+}
+
+func cmdInstallHooks(_ rest: [String]) {
+    let a = Arguments(rest, booleanFlags: ["uninstall", "dry-run"])
+    let target = a.positional.first?.lowercased() ?? "all"
+    let uninstall = a.flags.contains("uninstall")
+    let dryRun = a.flags.contains("dry-run")
+    let env = ProcessInfo.processInfo.environment
+    var didSomething = false
+
+    if target == "claude" || target == "all" {
+        let dir = env["CLAUDE_CONFIG_DIR"] ?? (home() + "/.claude")
+        if target == "claude" || FileManager.default.fileExists(atPath: dir) {
+            installJSONHooks(agent: .claude, path: dir + "/settings.json", events: HookInstaller.claudeEvents,
+                             uninstall: uninstall, dryRun: dryRun)
+            didSomething = true
+        }
+    }
+    if target == "gemini" || target == "all" {
+        let dir = home() + "/.gemini"
+        if target == "gemini" || FileManager.default.fileExists(atPath: dir) {
+            installJSONHooks(agent: .gemini, path: dir + "/settings.json", events: HookInstaller.geminiEvents,
+                             uninstall: uninstall, dryRun: dryRun)
+            didSomething = true
+        }
+    }
+    if target == "codex" || target == "all" {
+        let dir = env["CODEX_HOME"] ?? (home() + "/.codex")
+        if target == "codex" || FileManager.default.fileExists(atPath: dir) {
+            let path = dir + "/config.toml"
+            let existing = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            if uninstall {
+                let updated = HookInstaller.uninstallCodex(config: existing)
+                if dryRun { printOut("# \(path)\n" + updated) }
+                else if updated != existing {
+                    do { try writeAtomically(updated, to: path); printOut("Codex: notify hook removed from \(path)") }
+                    catch { fail("could not write \(path): \(error)") }
+                } else { printOut("Codex: nothing to change (\(path))") }
+            } else {
+                switch HookInstaller.installCodex(config: existing, cliPath: invokedExecutablePath()) {
+                case let .updated(text):
+                    if dryRun { printOut("# \(path)\n" + text) }
+                    else if text == existing { printOut("Codex: nothing to change (\(path))") }
+                    else {
+                        do { try writeAtomically(text, to: path); printOut("Codex: notify hook installed in \(path)") }
+                        catch { fail("could not write \(path): \(error)") }
+                    }
+                case let .conflict(existingLine):
+                    FileHandle.standardError.write(Data("""
+                    skydock: Codex already has a notify program configured:
+                        \(existingLine)
+                      Not overwriting it. To chain SkyDock, call this from your notify script:
+                        \(HookInstaller.shellQuote(invokedExecutablePath())) agent-hook codex "$1"
+
+                    """.utf8))
+                }
+            }
+            didSomething = true
+        }
+    }
+    if !["claude", "codex", "gemini", "all"].contains(target) {
+        fail("usage: skydock install-hooks <claude|codex|gemini|all> [--uninstall] [--dry-run]")
+    }
+    if !didSomething { printOut("No supported coding agents found (looked for ~/.claude, ~/.codex, ~/.gemini).") }
+}
+
+// MARK: uninstall
+
+/// Asks the app to show its uninstall (or erase) confirmation, launching it first if needed.
+/// Nothing is removed until the person confirms in the app.
+func cmdUninstall(_ rest: [String]) {
+    let a = Arguments(rest, booleanFlags: ["erase"])
+    let params = ["mode": a.flags.contains("erase") ? "erase" : "uninstall"]
+    func isRunning() -> Bool {
+        (try? UnixSocket.send(IPCRequest(command: IPCCommand.ping), to: socketPath, timeout: 0.5))?.ok == true
+    }
+    if !isRunning() {
+        #if canImport(Darwin)
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-b", SkyDockInfo.bundleIdentifier]
+        open.standardOutput = FileHandle.nullDevice
+        open.standardError = FileHandle.nullDevice
+        try? open.run()
+        open.waitUntilExit()
+        let deadline = Date().addingTimeInterval(10)
+        while !isRunning() && Date() < deadline { usleep(200_000) }
+        #endif
+        guard isRunning() else {
+            fail("SkyDock isn't running and couldn't be opened. To remove what it left behind, see " +
+                 SkyDockInfo.repositoryURL + "#uninstalling", code: 69)
+        }
+    }
+    requireOK(send(IPCCommand.uninstall, params))
+}
+
+// MARK: - Dispatch
+
+var args = Array(CommandLine.arguments.dropFirst())
+guard let subcommand = args.first else {
+    printOut(usage)
+    exit(0)
+}
+let rest = Array(args.dropFirst())
+
+switch subcommand {
+case "notify", "n": cmdNotify(rest)
+case "run": cmdRun(rest)
+case "progress": cmdProgress(rest)
+case "done", "finish": cmdDone(rest)
+case "timer", "t": cmdTimer(rest)
+case "pomodoro": requireOK(send(IPCCommand.timerStart, ["mode": "pomodoro"]))
+case "awake", "caffeinate": cmdAwake(rest)
+case "open", "show": cmdOpen(rest)
+case "toggle": requireOK(send(IPCCommand.toggle))
+case "collapse", "hide": requireOK(send(IPCCommand.collapse))
+case "shelf", "drop": cmdShelf(rest)
+case "status": cmdStatus()
+case "ping": requireOK(send(IPCCommand.ping))
+case "agent-hook": cmdAgentHook(rest)
+case "command-finished": cmdCommandFinished(rest)
+case "install-hooks": cmdInstallHooks(rest)
+case "shell-init": cmdShellInit(rest)
+case "uninstall": cmdUninstall(rest)
+case "version", "--version", "-v": printOut("skydock \(SkyDockInfo.version)")
+case "help", "--help", "-h": printOut(usage)
+default:
+    fail("unknown command '\(subcommand)'. Run 'skydock help'.", code: 64)
+}

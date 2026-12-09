@@ -1,0 +1,115 @@
+# FAQ and troubleshooting
+
+## About SkyDock
+
+**Is SkyDock really free?**
+Yes. It's free and open source, with no ads, no subscriptions and no account.
+
+**Which Macs does it work on?**
+Any Mac with macOS 13 Ventura or later, with Apple silicon or Intel. Macs and external
+displays without a notch get a virtual one at the top centre of the screen.
+
+**Will it slow my Mac down or drain the battery?**
+Very little. SkyDock mostly waits for macOS to tell it that something changed, and heavier
+features, like the System monitor and the port list, only measure while their tab is open.
+
+**Is my data private?**
+Yes. Everything stays on your Mac, readable only by you. The only thing SkyDock sends is an
+optional check for new versions. [More about privacy →](privacy.md)
+
+## Installing and opening
+
+**macOS says SkyDock "can't be opened" or "Not Opened".**
+This free build isn't notarized by Apple, so macOS asks you to confirm once. Follow
+[Open SkyDock for the first time](getting-started.md#2-open-skydock-for-the-first-time).
+
+If **Open Anyway** doesn't appear, run this in Terminal, then open SkyDock again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/SkyDock.app
+```
+
+**How do I make SkyDock start when I log in?**
+**Settings → General → Launch SkyDock at login**, or tick the box at the end of the welcome
+tour. [All the ways →](getting-started.md#4-launch-skydock-at-login)
+
+**I hid the menu bar icon. How do I get to Settings?**
+Open SkyDock again from Applications or Spotlight and Settings appears. You can also click the
+gear in the open island. Turn the icon back on in **Settings → General**.
+
+**How do I quit SkyDock?**
+Menu bar icon → **Quit SkyDock**. If you hid the icon, turn it back on first (see above).
+
+## The island
+
+**I don't see the island.**
+- Is an app full screen? The island hides then. Press <kbd>⌃⌥Space</kbd> to open it anyway.
+- On an external display, or a Mac without a notch, the island is invisible until you move the
+  pointer to the top centre of the screen. Want it always there? Choose **Always visible** in
+  **Settings → General → Displays**.
+- On another screen? Check **Show the island on** in **Settings → General → Displays**.
+
+**It opens when I don't want it to.**
+Raise the **Hover delay** in **Settings → Island Behavior**, or turn off **Open on hover** and
+click the notch instead.
+
+**<kbd>⌘1</kbd>…<kbd>⌘9</kbd> don't switch tabs.**
+Tab shortcuts work when you open the island with <kbd>⌃⌥Space</kbd>. When you open it by
+hovering, your other app keeps the keyboard, so just click the tab.
+
+**My shortcut doesn't do anything.**
+Another app may already use that combination. Pick a different one in **Settings →
+Shortcuts**. It must include <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd>.
+
+## Features
+
+**Nothing shows for my music.**
+Play something first, then check that **Now Playing** is on in **Settings → Live
+Activities**. Still nothing? Quit SkyDock and open it again.
+
+**My meetings don't appear.**
+- Allow **Calendars** in **Settings → Permissions**. On macOS 14 and later, choose **Full
+  Access**.
+- Make sure the calendar is added to the macOS **Calendar** app.
+- All-day events aren't shown.
+
+**There's no Join button on a meeting.**
+SkyDock looks for a video link in the event's URL, location and notes. If the invitation only
+has a phone number, there's nothing to join.
+
+**The volume keys still show the macOS HUD.**
+**Replace the system HUD** needs [Accessibility](permissions.md#accessibility-step-by-step).
+Just updated SkyDock? Switch it off and on again in **System Settings → Privacy & Security →
+Accessibility**.
+
+**Clicking a clipboard item doesn't paste it.**
+That's on purpose by default: the item is copied, ready for <kbd>⌘V</kbd>. To paste
+automatically, turn on **Paste when selecting an item** and allow Accessibility.
+
+**My agent's status isn't updating.**
+- Make sure its switch is on in the **Agents** tab.
+- Restart the agent, because hooks load when it starts.
+- Moved SkyDock to a different folder? Open it once and it repairs its hooks.
+
+**I don't get "command finished" banners.**
+- Check the line is in your shell's settings file ([how](automation.md#get-told-when-long-commands-finish)),
+  then open a new terminal window.
+- Banners only come for commands longer than 10 seconds, and only while you're in another app.
+
+**`skydock: SkyDock is not running`.**
+Open SkyDock first. Scripts can recognise this case by its exit code, 69.
+
+## Removing SkyDock
+
+**How do I uninstall SkyDock completely?**
+**Settings → Storage → Uninstall SkyDock…** removes everything it stored and added, then moves
+it to the Trash. [Step by step →](privacy.md#uninstall-skydock)
+
+## Still stuck?
+
+[Report an issue](https://github.com/karimmattar/SkyDock/issues/new/choose), and tell us your
+macOS version and what you expected to happen.
+
+---
+
+← [Privacy, data and uninstalling](privacy.md) · [User Guide](README.md)

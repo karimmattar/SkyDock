@@ -1,0 +1,81 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../Brand/lockup-dark.png">
+    <img src="../Brand/lockup-light.png" width="300" alt="SkyDock">
+  </picture>
+</p>
+
+<h1 align="center">SkyDock User Guide</h1>
+
+<p align="center">
+  <img src="images/tab-home.png" width="720" alt="The SkyDock island open below the notch, with music controls and today's meetings">
+</p>
+
+SkyDock turns the notch on your MacBook into a **live island**. Music, meetings, files, timers,
+battery and the progress of your work appear around the camera, and a full dock opens when you
+hover over it. It's free, it keeps your data on your Mac, and it works on Macs without a notch
+too.
+
+<p align="center">
+  <a href="media/skydock-demo.mp4"><img src="media/skydock-demo.gif" width="720" alt="SkyDock in 30 seconds"></a>
+  <br>
+  <sub>▶︎ <a href="media/skydock-demo.mp4">Watch the 30-second tour in full quality</a></sub>
+</p>
+
+## Start here
+
+1. **[Getting started](getting-started.md)**: install SkyDock, open it the first time, take the
+   welcome tour and have it start with your Mac.
+2. **[Permissions](permissions.md)**: what each optional permission unlocks, and how to grant
+   or take it back.
+3. **[The island](the-island.md)**: open, close and get around in seconds.
+
+## Everyday features
+
+| | Feature | What it does for you |
+|---|---|---|
+| ✨ | [Live activities and banners](live-activities.md) | Music, meetings, timers, charging and downloads appear around the camera, without interrupting you. |
+| 🏠 | [Home](home.md) | Control your music, see what's next on your calendar, join calls with one click, tick off reminders. |
+| 🗂 | [Shelf](shelf.md) | Park files in the notch, drag them out anywhere, AirDrop or zip them in one click. |
+| 📋 | [Clipboard](clipboard.md) | Everything you copied, searchable. Passwords are skipped. |
+| ⏱ | [Timers](timers.md) | Countdowns, Pomodoro and a stopwatch, ticking beside the camera. |
+| 📝 | [Notes](notes.md) | A scratchpad that saves itself. |
+| 🪞 | [Mirror](mirror.md) | Check how you look before a call. |
+| ⚡️ | [Quick Actions](quick-actions.md) | Launch apps, folders, websites, Shortcuts and scripts in one click. |
+| 📟 | [System monitor](system.md) | CPU, memory, network, disk and battery, and what's using them. |
+
+## For developers
+
+| | Feature | What it does for you |
+|---|---|---|
+| 🖥 | [Developer tools](developer-tools.md) | Every running dev server and port, SSH hosts, and Keep Awake. |
+| 🤖 | [AI coding agents](ai-agents.md) | See what Claude Code, Codex and Gemini CLI are doing, and know when one needs you. |
+| ⌨️ | [Automation](automation.md) | The `skydock` command, `skydock://` links, and alerts when long commands finish. |
+
+## Make it yours, and get help
+
+- **[Settings](settings.md)**: every option, page by page.
+- **[Privacy, data and uninstalling](privacy.md)**: what SkyDock keeps, where, and how to
+  remove all of it.
+- **[FAQ and troubleshooting](faq.md)**: quick answers when something doesn't look right.
+
+## I want to…
+
+| I want to… | Go to |
+|---|---|
+| Start SkyDock automatically when I log in | [Getting started → Launch at login](getting-started.md#4-launch-skydock-at-login) |
+| Open SkyDock even though macOS says it can't be checked | [Getting started → Open it the first time](getting-started.md#2-open-skydock-for-the-first-time) |
+| Join my next video call faster | [Home → Meetings](home.md#meetings) |
+| Keep files handy while I work | [Shelf](shelf.md) |
+| Find something I copied an hour ago | [Clipboard](clipboard.md) |
+| Stay focused with Pomodoro | [Timers → Pomodoro](timers.md#pomodoro) |
+| Stop my Mac from sleeping during a download or a build | [Developer tools → Keep Awake](developer-tools.md#keep-awake) |
+| Know when my build or tests finish | [Automation → Long commands](automation.md#get-told-when-long-commands-finish) |
+| Know when Claude Code needs me | [AI coding agents](ai-agents.md) |
+| Use SkyDock on an external display | [The island → Other displays](the-island.md#macs-without-a-notch-and-external-displays) |
+| Remove SkyDock completely | [Privacy → Uninstall](privacy.md#uninstall-skydock) |
+
+---
+
+<sub>Pictures in this guide are SkyDock's own screens, rendered with sample data. Your island
+shows your music, calendar and files.</sub>

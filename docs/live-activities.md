@@ -1,0 +1,149 @@
+# Live activities and banners
+
+SkyDock tells you what's going on without getting in your way. **Live activities** sit
+quietly beside the camera for as long as something is happening. **Banners** slide out when
+something just happened, then go away by themselves.
+
+Hover over either to see more. Click to act on it or to jump to its tab. Click **✕** to dismiss
+a banner.
+
+## Now Playing
+
+<p align="center"><img src="images/activity-now-playing-hover.png" width="520" alt="Album artwork left of the notch, audio bars to the right, track name below"></p>
+
+Album artwork on one side, live audio bars on the other, tinted to match the artwork. Hover
+to see the track, or click to open Home and its controls. It works with Apple Music, Spotify,
+Podcasts, web browsers and any app that shows up in the macOS Now Playing controls.
+
+When you pause, it goes away after a few seconds. To keep it, turn on **Keep showing media
+while paused** in **Settings → Live Activities**.
+
+## Volume and brightness
+
+<p align="center">
+  <img src="images/hud-volume.png" width="520" alt="Volume level shown in the notch">
+  <img src="images/hud-brightness.png" width="520" alt="Brightness level shown in the notch">
+</p>
+
+Change the volume and the level appears right in the notch, next to the usual macOS display.
+
+Want SkyDock's display **instead of** the macOS one, for brightness too? Turn on **Replace
+the system HUD** in **Settings → Live Activities**. It needs [Accessibility](permissions.md).
+SkyDock then handles the volume and brightness keys itself; hold <kbd>⌥⇧</kbd> while pressing
+them for finer steps. Brightness works on the built-in display.
+
+## Meetings
+
+<p align="center">
+  <img src="images/activity-meeting.png" width="520" alt="A meeting countdown: video icon, 'in 4m', the meeting name and Zoom">
+  <img src="images/banner-meeting.png" width="520" alt="A Design review banner saying Starting now, with a Join button">
+</p>
+
+A few minutes before a meeting (5 by default), a countdown appears with the meeting's name and
+service. When it starts, a banner pops up with **Join**, and one click takes you into the call.
+This needs [Calendars](permissions.md).
+
+It recognises Zoom, Google Meet, Microsoft Teams, Webex, FaceTime, Slack huddles, Whereby,
+Around, Jitsi, Amazon Chime, GoTo Meeting, BlueJeans and Discord. Change the heads-up time in
+**Settings → Live Activities → Announce meetings**.
+
+## Timers and Pomodoro
+
+<p align="center">
+  <img src="images/activity-timer.png" width="520" alt="A countdown beside the notch">
+  <img src="images/activity-pomodoro.png" width="520" alt="A Pomodoro focus session counting down">
+</p>
+
+Your countdown ticks beside the camera. Pomodoro shows a brain for focus and a cup for breaks.
+When time's up, a banner offers **+5 min**. [More about timers →](timers.md)
+
+## Battery and charging
+
+<p align="center">
+  <img src="images/activity-charging.png" width="520" alt="Charging, with the battery percentage">
+  <img src="images/banner-low-battery.png" width="520" alt="A Low battery banner with the time left">
+</p>
+
+Plug in and you see **Charging** with the percentage. Unplug and you see **On Battery**. On
+battery, SkyDock warns you at 20% (you can choose 5–50%) and again at 10%. This is for
+MacBooks only.
+
+## Downloads
+
+<p align="center"><img src="images/banner-download.png" width="520" alt="A Downloaded banner with an Add to Shelf button"></p>
+
+While Safari, Chrome, Firefox or another browser downloads into your Downloads folder, a spinner
+shows the file's name. When it's done, a **Downloaded** banner offers **Add to Shelf**. Turn
+this off with **Show downloads** in **Settings → Live Activities**.
+
+## Keep Awake
+
+<p align="center"><img src="images/activity-keep-awake.png" width="520" alt="Keeping awake, with a countdown"></p>
+
+Shows while SkyDock keeps your Mac awake, with a countdown when you chose a time.
+[More about Keep Awake →](developer-tools.md#keep-awake)
+
+## AI coding agents
+
+<p align="center">
+  <img src="images/activity-agent.png" width="520" alt="An agent working, shown beside the notch">
+  <img src="images/banner-agent.png" width="520" alt="Claude Code needs you banner">
+</p>
+
+See when Claude Code, Codex or Gemini CLI is working, and get a banner the moment one needs
+you. [More about AI coding agents →](ai-agents.md)
+
+## Commands, tasks and progress
+
+<p align="center">
+  <img src="images/activity-task.png" width="520" alt="npm test running, with the elapsed time">
+  <img src="images/activity-progress.png" width="520" alt="Deploying api, step 3 of 5, with a progress ring">
+  <img src="images/banner-command-finished.png" width="520" alt="A banner saying a command finished, with its duration">
+</p>
+
+Follow a long command while it runs, watch a progress ring fill, and hear back the moment it's
+done. [More about automation →](automation.md)
+
+## New dev servers
+
+<p align="center"><img src="images/banner-dev-server.png" width="520" alt="Node.js on :5173 banner with an Open button"></p>
+
+Start a dev server and SkyDock offers to **Open** it in your browser.
+[More about developer tools →](developer-tools.md)
+
+## Notifications from your own scripts
+
+<p align="center">
+  <img src="images/banner-notify.png" width="520" alt="A success banner: Backup finished">
+  <img src="images/banner-notify-error.png" width="520" alt="An error banner: Tests failed">
+</p>
+
+Scripts, Shortcuts and automations can show their own banners.
+[More about automation →](automation.md)
+
+## Choose what appears
+
+<p align="center"><img src="images/settings-live-activities.png" width="680" alt="SkyDock Settings, Live Activities page"></p>
+
+In **Settings → Live Activities**:
+
+- **Show around the notch** has a switch for each kind. Turning one off only hides it from the
+  notch. The feature itself keeps working in its tab.
+- **Notifications** turns off banners, except for errors.
+- **Banner duration** sets how long banners stay (4 seconds by default). Hovering over a banner
+  keeps it open.
+
+**When several things happen at once**, SkyDock shows the most important one, in this order:
+volume and brightness, notifications, coding agents, commands and tasks, timers, meetings,
+battery, downloads, dev servers, now playing, then Keep Awake.
+
+**Sound and touch.** In **Settings → Appearance → Feedback**:
+
+- **Sound effects** plays a short sound when a timer ends, a command finishes, a meeting starts
+  or the battery is critically low.
+- **Haptic feedback** gives a light tap on Force Touch trackpads when the island opens, a
+  charger connects, a timer ends or an agent needs you.
+
+---
+
+← [The island](the-island.md) · [User Guide](README.md) · [Home](home.md) →

@@ -1,0 +1,359 @@
+import Foundation
+
+// MARK: - Preference value types
+
+public enum DisplayPlacement: String, Codable, CaseIterable, Identifiable {
+    /// The built-in (notched) display; falls back to the main display on desktops.
+    case builtIn
+    /// The display that currently has the menu bar.
+    case main
+    /// Every connected display.
+    case all
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .builtIn: return "Built-in display"
+        case .main: return "Main display"
+        case .all: return "All displays"
+        }
+    }
+}
+
+/// How the island behaves on displays without a hardware notch.
+public enum VirtualNotchStyle: String, Codable, CaseIterable, Identifiable {
+    /// Invisible until the pointer touches the top-center edge or an activity runs.
+    case revealOnHover
+    /// Always show a small black pill.
+    case alwaysVisible
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .revealOnHover: return "Reveal on hover"
+        case .alwaysVisible: return "Always visible"
+        }
+    }
+}
+
+public enum IslandSize: String, Codable, CaseIterable, Identifiable {
+    case compact, regular, large
+
+    public var id: String { rawValue }
+    public var title: String { rawValue.capitalized }
+
+    /// Expanded island size in points.
+    public var expandedSize: (width: Double, height: Double) {
+        switch self {
+        case .compact: return (580, 236)
+        case .regular: return (660, 262)
+        case .large: return (780, 312)
+        }
+    }
+}
+
+public enum AnimationStyle: String, Codable, CaseIterable, Identifiable {
+    case bouncy, smooth, snappy
+
+    public var id: String { rawValue }
+    public var title: String { rawValue.capitalized }
+}
+
+public enum AccentChoice: String, Codable, CaseIterable, Identifiable {
+    /// `system` follows the accent color chosen in System Settings; the others are fixed.
+    case system, sky, indigo, purple, pink, orange, green, mint, graphite
+
+    public var id: String { rawValue }
+    public var title: String { self == .system ? "System" : rawValue.capitalized }
+
+    /// sRGB components. For `system` the app reads the live system accent; this is the fallback.
+    public var rgb: (Double, Double, Double) {
+        switch self {
+        case .system, .sky: return (0.35, 0.73, 1.0)
+        case .indigo: return (0.40, 0.45, 1.0)
+        case .purple: return (0.70, 0.45, 1.0)
+        case .pink: return (1.0, 0.40, 0.65)
+        case .orange: return (1.0, 0.62, 0.25)
+        case .green: return (0.30, 0.85, 0.45)
+        case .mint: return (0.35, 0.90, 0.82)
+        case .graphite: return (0.75, 0.75, 0.78)
+        }
+    }
+}
+
+/// A global keyboard shortcut. `modifiers` uses Carbon flags so it can be passed to
+/// `RegisterEventHotKey` directly.
+public struct KeyCombo: Codable, Equatable, Hashable {
+    public var keyCode: UInt32
+    public var modifiers: UInt32
+
+    public static let command: UInt32 = 1 << 8
+    public static let shift: UInt32 = 1 << 9
+    public static let option: UInt32 = 1 << 11
+    public static let control: UInt32 = 1 << 12
+
+    public init(keyCode: UInt32, modifiers: UInt32) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+
+    /// A shortcut without ⌘, ⌥ or ⌃ would steal ordinary typing.
+    public var isValid: Bool {
+        modifiers & (KeyCombo.command | KeyCombo.option | KeyCombo.control) != 0
+    }
+
+    public var displayString: String {
+        var s = ""
+        if modifiers & KeyCombo.control != 0 { s += "⌃" }
+        if modifiers & KeyCombo.option != 0 { s += "⌥" }
+        if modifiers & KeyCombo.shift != 0 { s += "⇧" }
+        if modifiers & KeyCombo.command != 0 { s += "⌘" }
+        return s + KeyCombo.keyName(keyCode)
+    }
+
+    /// Names for ANSI virtual key codes (kVK_*).
+    public static func keyName(_ code: UInt32) -> String {
+        let names: [UInt32: String] = [
+            0: "A", 1: "S", 2: "D", 3: "F", 4: "H", 5: "G", 6: "Z", 7: "X", 8: "C", 9: "V", 11: "B", 12: "Q",
+            13: "W", 14: "E", 15: "R", 16: "Y", 17: "T", 18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5",
+            24: "=", 25: "9", 26: "7", 27: "-", 28: "8", 29: "0", 30: "]", 31: "O", 32: "U", 33: "[", 34: "I",
+            35: "P", 37: "L", 38: "J", 39: "'", 40: "K", 41: ";", 42: "\\", 43: ",", 44: "/", 45: "N", 46: "M",
+            47: ".", 50: "`", 36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 53: "⎋", 117: "⌦", 115: "↖", 119: "↘",
+            116: "⇞", 121: "⇟", 123: "←", 124: "→", 125: "↓", 126: "↑",
+            122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8", 101: "F9",
+            109: "F10", 103: "F11", 111: "F12",
+        ]
+        return names[code] ?? "Key\(code)"
+    }
+}
+
+public enum QuickActionKind: String, Codable, CaseIterable, Identifiable {
+    case openApp, openURL, openFolder, shell, shortcut
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .openApp: return "Open App"
+        case .openURL: return "Open URL"
+        case .openFolder: return "Open Folder"
+        case .shell: return "Run Shell Command"
+        case .shortcut: return "Run Shortcut"
+        }
+    }
+
+    public var valuePlaceholder: String {
+        switch self {
+        case .openApp: return "/Applications/Xcode.app or com.apple.Terminal"
+        case .openURL: return "https://github.com"
+        case .openFolder: return "~/Developer"
+        case .shell: return "brew upgrade"
+        case .shortcut: return "Shortcut name"
+        }
+    }
+}
+
+/// A user-defined button in the Actions tab.
+public struct QuickAction: Codable, Equatable, Identifiable, Hashable {
+    public var id: UUID
+    public var title: String
+    public var symbol: String
+    public var kind: QuickActionKind
+    public var value: String
+    /// For shell commands: show the output in the island when finished.
+    public var showOutput: Bool
+
+    public init(id: UUID = UUID(), title: String, symbol: String, kind: QuickActionKind, value: String, showOutput: Bool = true) {
+        self.id = id
+        self.title = title
+        self.symbol = symbol
+        self.kind = kind
+        self.value = value
+        self.showOutput = showOutput
+    }
+
+    public static let defaults: [QuickAction] = [
+        QuickAction(title: "Terminal", symbol: "terminal", kind: .openApp, value: "com.apple.Terminal"),
+        QuickAction(title: "Downloads", symbol: "arrow.down.circle", kind: .openFolder, value: "~/Downloads"),
+        QuickAction(title: "Screenshot", symbol: "camera.viewfinder", kind: .shell, value: "screencapture -i -c", showOutput: false),
+        QuickAction(title: "Sleep Display", symbol: "moon.zzz", kind: .shell, value: "pmset displaysleepnow", showOutput: false),
+        QuickAction(title: "Dark Mode", symbol: "circle.lefthalf.filled", kind: .shell,
+                    value: "osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode'",
+                    showOutput: false),
+        QuickAction(title: "Activity Monitor", symbol: "waveform.path.ecg", kind: .openApp, value: "com.apple.ActivityMonitor"),
+        QuickAction(title: "Color Meter", symbol: "eyedropper", kind: .openApp, value: "com.apple.DigitalColorMeter"),
+        QuickAction(title: "Flush Brew", symbol: "mug", kind: .shell, value: "brew update && brew upgrade && brew cleanup"),
+    ]
+}
+
+// MARK: - Preferences
+
+/// Every user setting, persisted as one JSON document. Missing or unreadable keys fall
+/// back to defaults individually, so upgrades never reset a user's configuration.
+public struct Preferences: Codable, Equatable {
+    // General
+    public var displayPlacement: DisplayPlacement = .builtIn
+    public var hideInFullscreen = true
+    public var virtualNotchStyle: VirtualNotchStyle = .revealOnHover
+    public var showMenuBarIcon = true
+    public var checkForUpdates = true
+    public var onboardingCompleted = false
+
+    // Island
+    public var openOnHover = true
+    public var hoverDelay: Double = 0.18
+    public var collapseDelay: Double = 0.35
+    public var hapticFeedback = true
+    public var islandSize: IslandSize = .regular
+    public var animationStyle: AnimationStyle = .bouncy
+    public var showShadow = true
+    public var accent: AccentChoice = .sky
+    public var tintFromArtwork = true
+
+    // Tabs
+    public var tabOrder: [DockTab] = DockTab.defaultOrder
+    public var hiddenTabs: [DockTab] = []
+    public var defaultTab: DockTab = .home
+    public var rememberLastTab = true
+
+    // Live activities
+    public var disabledActivities: [ActivityKind] = []
+    public var bannerDuration: Double = 4
+    public var showMediaWhenPaused = false
+    public var meetingLeadMinutes: Int = 5
+    public var lowBatteryThreshold: Int = 20
+    public var soundEffects = true
+    public var showVolumeHUD = true
+    public var showBrightnessHUD = true
+    public var replaceSystemHUD = false
+
+    // Clipboard
+    public var clipboardEnabled = true
+    public var clipboardLimit: Int = 200
+    public var clipboardIgnoreConcealed = true
+    public var clipboardExcludedApps: [String] = [
+        "com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
+        "org.keepassxc.keepassxc", "com.apple.keychainaccess", "com.apple.Passwords", "com.lastpass.LastPass",
+        "com.dashlane.dashlanephonefinal",
+    ]
+    public var clipboardPasteOnSelect = false
+
+    // Developer
+    public var showSystemPorts = false
+    public var notifyNewDevServers = true
+    public var commandNotifyOnlyWhenUnfocused = true
+
+    // Agents
+    public var agentNotifyOnWaiting = true
+    public var agentNotifyOnDone = true
+    public var agentSound = true
+
+    // Timers
+    public var pomodoro = PomodoroConfig()
+    public var timerPresets: [Int] = [1, 5, 10, 15, 25, 45, 60]
+
+    // Shelf & downloads
+    public var shelfRemoveAfterDragOut = false
+    public var watchDownloads = true
+
+    // Actions
+    public var quickActions: [QuickAction] = QuickAction.defaults
+
+    // Shortcuts
+    // (Stored as value + enabled flag rather than optionals: a nil would be omitted from
+    // the JSON and silently revert to the default during a key-by-key migration.)
+    public var toggleHotkey = KeyCombo(keyCode: 49, modifiers: KeyCombo.control | KeyCombo.option)
+    public var toggleHotkeyEnabled = true
+    public var clipboardHotkey = KeyCombo(keyCode: 9, modifiers: KeyCombo.control | KeyCombo.option)
+    public var clipboardHotkeyEnabled = true
+
+    // Keep awake
+    public var awakeKeepsDisplayOn = true
+
+    public init() {}
+
+    // MARK: Derived
+
+    /// Visible tabs in user order, guaranteeing at least one.
+    public var visibleTabs: [DockTab] {
+        var order = tabOrder.filter { DockTab.allCases.contains($0) }
+        for tab in DockTab.defaultOrder where !order.contains(tab) { order.append(tab) }
+        let visible = order.filter { !hiddenTabs.contains($0) }
+        return visible.isEmpty ? [.home] : visible
+    }
+
+    public func isActivityEnabled(_ kind: ActivityKind) -> Bool {
+        !disabledActivities.contains(kind)
+    }
+
+    /// Quick actions in `imported` that these preferences don't already have (same kind and
+    /// value). A settings file can come from anyone, and every quick action runs something when
+    /// clicked: a shell command, a Shortcut, an app, or a file or URL that macOS opens (a
+    /// `.command` file runs in Terminal). The app lists these and asks before importing.
+    public func quickActionsNeedingReview(in imported: Preferences) -> [QuickAction] {
+        let known = Set(quickActions.map { QuickActionKey(kind: $0.kind, value: $0.value) })
+        return imported.quickActions.filter { !known.contains(QuickActionKey(kind: $0.kind, value: $0.value)) }
+    }
+
+    private struct QuickActionKey: Hashable {
+        let kind: QuickActionKind
+        let value: String
+    }
+
+    // MARK: Persistence
+
+    public func encoded(pretty: Bool = false) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
+        return try encoder.encode(self)
+    }
+
+    /// Settings files larger than this are refused on import (a real one is a few kilobytes).
+    public static let maxImportBytes = 1_048_576
+
+    /// Decodes stored preferences, falling back to defaults key by key.
+    /// Decodes a settings file the user chose to import. Unlike `decode`, which falls back to
+    /// defaults so a damaged store never stops the app, this returns nil for anything that isn't
+    /// a SkyDock settings object (no recognised keys), so a stray JSON file can't silently reset
+    /// every setting.
+    public static func decodeForImport(_ data: Data) -> Preferences? {
+        guard data.count <= maxImportBytes,
+              let parsed = try? JSONParser.parse(String(decoding: data, as: UTF8.self)),
+              let pairs = parsed.objectValue,
+              let defaultsData = try? Preferences().encoded(),
+              let defaultsJSON = try? JSONParser.parse(String(decoding: defaultsData, as: UTF8.self)),
+              pairs.contains(where: { defaultsJSON[$0.key] != nil }) else { return nil }
+        return decode(data)
+    }
+
+    public static func decode(_ data: Data) -> Preferences {
+        let decoder = JSONDecoder()
+        if let direct = try? decoder.decode(Preferences.self, from: data) { return direct }
+        guard let stored = try? JSONParser.parse(String(decoding: data, as: UTF8.self)),
+              let storedPairs = stored.objectValue,
+              let defaultsData = try? Preferences().encoded(),
+              let defaultsJSON = try? JSONParser.parse(String(decoding: defaultsData, as: UTF8.self)) else {
+            return Preferences()
+        }
+        var merged = defaultsJSON
+        for (key, value) in storedPairs where defaultsJSON[key] != nil {
+            let candidate = merged.setting(key, to: deepMerge(base: defaultsJSON[key]!, overlay: value))
+            let candidateData = Data(JSONFormatter.string(from: candidate, style: .compact).utf8)
+            if (try? decoder.decode(Preferences.self, from: candidateData)) != nil {
+                merged = candidate
+            }
+        }
+        let mergedData = Data(JSONFormatter.string(from: merged, style: .compact).utf8)
+        return (try? decoder.decode(Preferences.self, from: mergedData)) ?? Preferences()
+    }
+
+    static func deepMerge(base: JSONValue, overlay: JSONValue) -> JSONValue {
+        guard case .object = base, let overlayPairs = overlay.objectValue else { return overlay }
+        var result = base
+        for (key, value) in overlayPairs {
+            if let existing = base[key] {
+                result = result.setting(key, to: deepMerge(base: existing, overlay: value))
+            }
+        }
+        return result
+    }
+}

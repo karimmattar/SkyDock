@@ -13,7 +13,11 @@
 # It launches the app on its own: quit any running SkyDock first. If this Mac has never run
 # SkyDock, the welcome tour is marked as done for the run and that setting is removed after.
 # The pointer measurement posts mouse-moved events; where this shell may not do that
-# (Accessibility), it is reported as n/a.
+# (Accessibility), it is reported as n/a. The clipboard measurement copies four large pictures
+# (made from a screenshot) to the clipboard, so SkyDock's clipboard history keeps them.
+#
+# With PROFILE_DIR set, it also records call-stack samples (`sample`) while switching tabs and
+# with the island open on a countdown, after the measurements, into that folder.
 set -euo pipefail
 
 APP="${1:?usage: measure-performance.sh <SkyDock.app> [results.json]}"
@@ -80,6 +84,16 @@ if swiftc -O "$ROOT/scripts/perf/pointer-sweep.swift" -o "$WORK/pointer-sweep" >
     SWEEP="$WORK/pointer-sweep"
 fi
 
+# Four different large pictures (12 megapixels, like an iPhone photo) for the clipboard.
+PICTURES=""
+if screencapture -x "$WORK/screen.png" 2>/dev/null && [ -s "$WORK/screen.png" ]; then
+    PICTURES="$WORK/photo1.png $WORK/photo2.png $WORK/photo3.png $WORK/photo4.png"
+    sips -z 3024 4032 "$WORK/screen.png" --out "$WORK/photo1.png" >/dev/null
+    sips --flip horizontal "$WORK/photo1.png" --out "$WORK/photo2.png" >/dev/null
+    sips --flip vertical "$WORK/photo1.png" --out "$WORK/photo3.png" >/dev/null
+    sips --rotate 180 "$WORK/photo2.png" --out "$WORK/photo4.png" >/dev/null || PICTURES=""
+fi
+
 T0=$(now)
 "$BIN" >/dev/null 2>&1 &
 PID=$!
@@ -120,8 +134,8 @@ open_close() {                              # the island's open and close animat
 ANIMATE=$(cpu_percent_during open_close)
 sleep 2
 
-tab_tour() {                                # every tab (except the camera), twice
-    for _ in 1 2; do
+tab_tour() {                                # every tab (except the camera), three times
+    for _ in 1 2 3; do
         for tab in $TABS; do "$CLI" open "$tab" >/dev/null; sleep 0.7; done
     done
 }
@@ -142,6 +156,42 @@ sleep 2
 FOOTPRINT=$(footprint_mb "Physical footprint:")
 PEAK=$(footprint_mb "Physical footprint (peak):")
 FOOTPRINT_IDLE=${FOOTPRINT_IDLE:-n/a}; FOOTPRINT=${FOOTPRINT:-n/a}; PEAK=${PEAK:-n/a}
+
+CLIPBOARD="n/a"                             # large pictures in the clipboard history, shown
+if [ -n "$PICTURES" ]; then
+    for picture in $PICTURES; do
+        osascript -e "set the clipboard to (read (POSIX file \"$picture\") as «class PNGf»)" >/dev/null 2>&1 || true
+        sleep 1.5
+    done
+    "$CLI" open clipboard >/dev/null
+    sleep 3
+    "$CLI" collapse >/dev/null
+    sleep 2
+    CLIPBOARD=$(footprint_mb "Physical footprint:")
+    CLIPBOARD=${CLIPBOARD:-n/a}
+fi
+
+if [ -n "${PROFILE_DIR:-}" ]; then
+    mkdir -p "$PROFILE_DIR"
+    SAMPLE=(sample)
+    if sudo -n true 2>/dev/null; then SAMPLE=(sudo -n sample); fi
+    profile() {                             # profile <name> <seconds> <command...>
+        local name=$1 seconds=$2; shift 2
+        "${SAMPLE[@]}" "$PID" "$seconds" -mayDie -file "$PROFILE_DIR/$name.txt" >/dev/null 2>&1 &
+        local sampler=$!
+        sleep 0.5
+        "$@"
+        wait "$sampler" || echo "sample failed for $name" >&2
+    }
+    tabs_once() { for tab in $TABS; do "$CLI" open "$tab" >/dev/null; sleep 0.7; done; }
+    profile tabs 8 tabs_once
+    "$CLI" timer 10m "Profile" >/dev/null
+    "$CLI" open timer >/dev/null
+    sleep 1
+    profile timer 10 sleep 10
+    "$CLI" timer stop >/dev/null
+    "$CLI" collapse >/dev/null
+fi
 RSS=$(ps -o rss= -p "$PID" | awk '{ printf "%.1f", $1 / 1024 }')
 SIZE=$(du -sk "$APP" | awk '{ printf "%.1f", $1 / 1024 }')
 ARCH=$(uname -m)
@@ -157,11 +207,12 @@ TABLE="### $VERSION performance ($ARCH)
 | CPU, island open on Home (15 s) | ${OPEN} % |
 | CPU, island open on Timer with a countdown (15 s) | ${OPEN_LIVE} % |
 | CPU, opening and closing the island (8 times) | ${ANIMATE} % |
-| CPU, switching tabs (18 switches) | ${TABSWITCH} % |
+| CPU, switching tabs (27 switches) | ${TABSWITCH} % |
 | CPU, pointer moving across the screen (10 s) | ${POINTER_CELL} |
 | Physical memory footprint, idle after launch | ${FOOTPRINT_IDLE} MB |
 | Physical memory footprint, after using the island | ${FOOTPRINT} MB |
 | Physical memory footprint, peak | ${PEAK} MB |
+| Physical memory footprint, 4 large pictures in the clipboard | $([ "$CLIPBOARD" = "n/a" ] && echo "n/a" || echo "$CLIPBOARD MB") |
 | Resident memory | ${RSS} MB |
 | App bundle size | ${SIZE} MB |
 "
@@ -170,6 +221,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$TABLE" >> "$GITHUB_STEP_SUMMAR
 num() { [ "$1" = "n/a" ] && echo null || echo "$1"; }
 if [ -n "$OUT" ]; then
     cat > "$OUT" <<JSON
-{"version":"$VERSION","arch":"$ARCH","launchSeconds":$LAUNCH,"cpuIdlePercent":$IDLE,"cpuCountdownPercent":$TIMER,"cpuOpenPercent":$OPEN,"cpuOpenLivePercent":$OPEN_LIVE,"cpuOpenClosePercent":$ANIMATE,"cpuTabSwitchPercent":$TABSWITCH,"cpuPointerPercent":$(num "$POINTER"),"footprintIdleMB":$(num "$FOOTPRINT_IDLE"),"footprintMB":$(num "$FOOTPRINT"),"footprintPeakMB":$(num "$PEAK"),"rssMB":$RSS,"bundleSizeMB":$SIZE}
+{"version":"$VERSION","arch":"$ARCH","launchSeconds":$LAUNCH,"cpuIdlePercent":$IDLE,"cpuCountdownPercent":$TIMER,"cpuOpenPercent":$OPEN,"cpuOpenLivePercent":$OPEN_LIVE,"cpuOpenClosePercent":$ANIMATE,"cpuTabSwitchPercent":$TABSWITCH,"cpuPointerPercent":$(num "$POINTER"),"footprintIdleMB":$(num "$FOOTPRINT_IDLE"),"footprintMB":$(num "$FOOTPRINT"),"footprintPeakMB":$(num "$PEAK"),"footprintClipboardMB":$(num "$CLIPBOARD"),"rssMB":$RSS,"bundleSizeMB":$SIZE}
 JSON
 fi

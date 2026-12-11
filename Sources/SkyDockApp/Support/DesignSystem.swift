@@ -64,12 +64,11 @@ enum DS {
         static let cardPadding: CGFloat = 12
     }
 
-    /// Liquid Glass. Controls float above content on glass; content sits on quieter panes.
-    /// On macOS 26 (when built with its SDK) controls use the system's Liquid Glass; elsewhere
-    /// the same look is drawn with a translucent fill, a top sheen and a specular rim.
+    /// Liquid Glass. The open island is a real blur of what's behind it; controls float above
+    /// content on glass, and content sits on quieter panes.
     enum Glass {
         /// How dark the island's glass body is over the blurred desktop (0 clear, 1 black).
-        static let islandDimming: Double = 0.42
+        static let islandDimming: Double = 0.32
         /// Height of the fade from the notch's solid black into the glass body.
         static let notchFade: CGFloat = 30
     }
@@ -211,14 +210,14 @@ enum GlassLevel {
     }
 }
 
-/// Glass behind a control or pane, shaped like `shape`.
+/// Glass behind a control or pane, shaped like `shape`: a translucent fill brighter at the top
+/// (the sheen) and a thin specular rim that catches light along the top edge. With a tint, the
+/// fill takes the tint's color, like tinted Liquid Glass.
 ///
-/// Controls (`level` other than `.pane`) use the system's Liquid Glass on macOS 26 when SkyDock
-/// is built with the macOS 26 SDK. Everywhere else, and for panes (Apple reserves Liquid Glass
-/// for the layer of controls above content), the look is drawn with plain shapes: a translucent
-/// fill brighter at the top (the sheen) and a thin specular rim that catches light along the top
-/// edge. That is cheap (two shape fills, no blur), so it can sit behind every row and button.
-/// With a tint, the fill takes the tint's color, like tinted Liquid Glass.
+/// Drawn with two shape layers and no blur, so it can sit behind every row and button: the
+/// island behind it is already a real blur. The system's `glassEffect` was measured here too
+/// and cost about five times the CPU on the Timer tab on macOS 26 for no visible difference on
+/// the dark island, so it isn't used.
 struct GlassShape<S: InsettableShape>: View {
     let shape: S
     var level: GlassLevel = .control
@@ -227,40 +226,29 @@ struct GlassShape<S: InsettableShape>: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), level != .pane, contrast != .increased {
-            systemGlass
-        } else {
-            drawnGlass
-        }
-        #else
         drawnGlass
-        #endif
     }
 
-    #if compiler(>=6.2)
-    @available(macOS 26.0, *)
-    private var systemGlass: some View {
-        let glass = tint.map { Glass.regular.tint($0.opacity(min(1, tintOpacity + 0.3))) } ?? Glass.regular
-        // Hover and press brighten the glass a little, as the drawn version does.
-        return shape.fill(Color.white.opacity(level == .pressed ? 0.08 : level == .hover ? 0.05 : 0))
-            .glassEffect(glass, in: shape)
-    }
-    #endif
-
+    /// Two layers: the fill (its sheen is the top of the gradient) and the rim.
     private var drawnGlass: some View {
         let increased = contrast == .increased
-        let base = tint.map { $0.opacity(tintOpacity + (level == .hover ? 0.08 : level == .pressed ? 0.16 : 0)) }
-            ?? Color.white.opacity(level.fill * (increased ? 1.8 : 1))
-        return ZStack {
-            shape.fill(base)
-            shape.fill(LinearGradient(colors: [Color.white.opacity(level.sheen), Color.white.opacity(0)],
-                                      startPoint: .top, endPoint: .center))
-            shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(level.rim.top * (increased ? 1.6 : 1)),
-                                                       Color.white.opacity(level.rim.bottom * (increased ? 2.5 : 1))],
-                                              startPoint: .top, endPoint: .bottom),
-                               lineWidth: increased ? 1 : 0.75)
+        let top: Color
+        let bottom: Color
+        if let tint {
+            let opacity = tintOpacity + (level == .hover ? 0.08 : level == .pressed ? 0.16 : 0)
+            top = tint.opacity(opacity + 0.06)
+            bottom = tint.opacity(opacity)
+        } else {
+            let opacity = level.fill * (increased ? 1.8 : 1)
+            top = Color.white.opacity(opacity + level.sheen)
+            bottom = Color.white.opacity(opacity)
         }
+        let rim = LinearGradient(colors: [Color.white.opacity(level.rim.top * (increased ? 1.6 : 1)),
+                                          Color.white.opacity(level.rim.bottom * (increased ? 2.5 : 1))],
+                                 startPoint: .top, endPoint: .bottom)
+        return shape
+            .fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .center))
+            .overlay(shape.strokeBorder(rim, lineWidth: increased ? 1 : 0.75))
     }
 }
 

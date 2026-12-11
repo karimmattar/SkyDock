@@ -25,14 +25,15 @@ struct TimerTab: View {
 
     // MARK: Running countdown
 
+    /// Only the ring and the time tick (once a second); the label and buttons around them
+    /// are not rebuilt on every tick.
     private func running(_ countdown: Countdown) -> some View {
-        TimelineView(.periodic(from: Date(), by: countdown.isPaused ? 3600 : 1)) { context in
-            let remaining = countdown.remaining(at: context.date)
-            HStack(spacing: 18) {
+        HStack(spacing: 18) {
+            TimelineView(.periodic(from: Date(), by: countdown.isPaused ? 3600 : 1)) { context in
                 ZStack {
                     ProgressRing(value: 1 - countdown.progress(at: context.date), color: ringColor, lineWidth: 7)
                     VStack(spacing: 0) {
-                        Text(Format.clock(remaining))
+                        Text(Format.clock(countdown.remaining(at: context.date)))
                             .font(.system(.largeTitle, design: .rounded).weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(Color.islandPrimary)
@@ -41,52 +42,48 @@ struct TimerTab: View {
                         }
                     }
                 }
-                .frame(width: 128, height: 128)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(countdown.label)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(Color.islandPrimary)
-                            .lineLimit(1)
-                        if let pomodoro = timers.pomodoro {
-                            Text("Session \(pomodoro.completedFocusSessions + (pomodoro.phase == .focus ? 1 : 0)) · ends \(endText(remaining, paused: countdown.isPaused))")
-                                .font(.subheadline)
-                                .foregroundStyle(Color.islandSecondary)
-                        } else {
-                            Text("Ends \(endText(remaining, paused: countdown.isPaused))")
-                                .font(.subheadline)
-                                .foregroundStyle(Color.islandSecondary)
-                        }
-                    }
-                    HStack(spacing: 6) {
-                        PillButton(title: countdown.isPaused ? "Resume" : "Pause",
-                                   symbol: countdown.isPaused ? "play.fill" : "pause.fill",
-                                   tint: settings.accent, prominent: true) { timers.togglePause() }
-                        PillButton(title: "+1 min") { timers.add(minutes: 1) }
-                        PillButton(title: "+5 min") { timers.add(minutes: 5) }
-                    }
-                    HStack(spacing: 6) {
-                        if timers.isPomodoro {
-                            PillButton(title: "Skip", symbol: "forward.end.fill") { timers.skipPhase() }
-                        }
-                        PillButton(title: "Stop", symbol: "stop.fill", tint: .failure, prominent: true) { timers.stop() }
-                    }
-                }
-                Spacer(minLength: 0)
             }
-            .frame(maxHeight: .infinity)
+            .frame(width: 128, height: 128)
+
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(countdown.label)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.islandPrimary)
+                        .lineLimit(1)
+                    Group {
+                        if let pomodoro = timers.pomodoro {
+                            Text("Session \(pomodoro.completedFocusSessions + (pomodoro.phase == .focus ? 1 : 0)) · ends \(endText(countdown))")
+                        } else {
+                            Text("Ends \(endText(countdown))")
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Color.islandSecondary)
+                }
+                HStack(spacing: 6) {
+                    PillButton(title: countdown.isPaused ? "Resume" : "Pause",
+                               symbol: countdown.isPaused ? "play.fill" : "pause.fill",
+                               tint: settings.accent, prominent: true) { timers.togglePause() }
+                    PillButton(title: "+1 min") { timers.add(minutes: 1) }
+                    PillButton(title: "+5 min") { timers.add(minutes: 5) }
+                }
+                HStack(spacing: 6) {
+                    if timers.isPomodoro {
+                        PillButton(title: "Skip", symbol: "forward.end.fill") { timers.skipPhase() }
+                    }
+                    PillButton(title: "Stop", symbol: "stop.fill", tint: .failure, prominent: true) { timers.stop() }
+                }
+            }
+            Spacer(minLength: 0)
         }
+        .frame(maxHeight: .infinity)
     }
 
-    private var ringColor: Color {
-        guard let pomodoro = timers.pomodoro else { return settings.accent }
-        return pomodoro.phase == .focus ? Color.failure : Color.success
-    }
-
-    private func endText(_ remaining: TimeInterval, paused: Bool) -> String {
-        if paused { return "when resumed" }
-        return Date().addingTimeInterval(remaining).formatted(date: .omitted, time: .shortened)
+    /// The end time doesn't move while the countdown runs, so it needs no ticking.
+    private func endText(_ countdown: Countdown) -> String {
+        if countdown.isPaused { return "when resumed" }
+        return (countdown.endDate ?? Date()).formatted(date: .omitted, time: .shortened)
     }
 
     // MARK: Picker

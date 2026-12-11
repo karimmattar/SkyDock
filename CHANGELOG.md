@@ -7,9 +7,9 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
 ### Changed
 - **Liquid Glass:** the open island and banners show a dark glass blur of what's behind
   them, black at the notch so the camera still disappears. Buttons, chips, fields and tabs
-  are glass too, using the system's Liquid Glass on macOS 26. Choose Black in Settings →
-  Appearance → Material to keep the island black; Reduce Transparency and Increase Contrast
-  do too.
+  are glass too. Choose Black in Settings → Appearance → Material to keep the island black;
+  Reduce Transparency and Increase Contrast do too. Settings and the welcome tour take the
+  system's Liquid Glass controls on macOS 26.
 - **A refined dock:** concentric corners, a 28 pt tab bar with a glass highlight for the
   selected tab, capsule controls, larger album artwork and media controls, and more even
   spacing on every tab.

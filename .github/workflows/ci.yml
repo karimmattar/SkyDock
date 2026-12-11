@@ -59,15 +59,15 @@ jobs:
           persist-credentials: false
       - name: Select Xcode
         run: |
-          # The newest Xcode 26 on the runner: its SDK builds the native Liquid Glass code
-          # (guarded by `#if compiler(>=6.2)` and `#available(macOS 26, *)`), so people on
-          # macOS 26 get the system glass. Older macOS versions keep running the same binary.
+          # The newest Xcode 26 on the runner: with its SDK, Settings and the welcome tour
+          # take the system's Liquid Glass controls on macOS 26. Older macOS versions run the
+          # same binary with the controls they always had.
           ls -d /Applications/Xcode*.app
           XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
           if [ -n "$XCODE" ]; then
             echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           else
-            echo "::warning::No Xcode 26 on this runner: building without the native Liquid Glass code"
+            echo "::warning::No Xcode 26 on this runner: building with the default Xcode"
           fi
       - name: Toolchain
         run: |
@@ -113,7 +113,7 @@ jobs:
             optional: true
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.optional == true }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -218,16 +218,26 @@ jobs:
       - name: Performance
         run: |
           OUT="snapshots/${{ matrix.arch }}"
-          # Fresh preferences so the welcome tour from the previous step doesn't skew the numbers.
-          defaults delete app.skydock.SkyDock 2>/dev/null || true
-          # The latest release on the same runner, then this build, so the two compare fairly.
-          if [ -n "${BASE_APP:-}" ]; then
-            scripts/measure-performance.sh "$BASE_APP" "$OUT/performance-release.json"
+          # The latest release and this build on the same runner, in turns, twice; the
+          # comparison uses the mean of the two runs of each. The last runs also record
+          # call-stack samples (profile/ and profile-release/). Fresh preferences before each
+          # run, so the welcome tour and the previous run don't skew the numbers.
+          RELEASE_RUNS=""; BUILD_RUNS=""
+          for run in 1 2; do
+            PROFILE=""; [ "$run" = 2 ] && PROFILE=1
+            if [ -n "${BASE_APP:-}" ]; then
+              defaults delete app.skydock.SkyDock 2>/dev/null || true
+              PROFILE_DIR=${PROFILE:+$OUT/profile-release} \
+                scripts/measure-performance.sh "$BASE_APP" "$OUT/performance-release-$run.json"
+              RELEASE_RUNS="$RELEASE_RUNS${RELEASE_RUNS:+,}$OUT/performance-release-$run.json"
+            fi
             defaults delete app.skydock.SkyDock 2>/dev/null || true
-          fi
-          scripts/measure-performance.sh "$APP" "$OUT/performance.json"
-          if [ -n "${BASE_APP:-}" ]; then
-            python3 scripts/perf/compare.py "$OUT/performance-release.json" "$OUT/performance.json" \
+            PROFILE_DIR=${PROFILE:+$OUT/profile} scripts/measure-performance.sh "$APP" "$OUT/performance-$run.json"
+            BUILD_RUNS="$BUILD_RUNS${BUILD_RUNS:+,}$OUT/performance-$run.json"
+          done
+          cp "$OUT/performance-2.json" "$OUT/performance.json"
+          if [ -n "$RELEASE_RUNS" ]; then
+            python3 scripts/perf/compare.py "$RELEASE_RUNS" "$BUILD_RUNS" \
               | tee "$OUT/performance-comparison.md" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Live screenshots

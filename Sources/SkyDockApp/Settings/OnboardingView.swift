@@ -139,9 +139,10 @@ struct OnboardingView: View {
             }
             Spacer(minLength: 0)
         }
+        // Room for two lines of description, so every card in the grid is the same height.
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .padding(.horizontal, DS.Space.m)
         .padding(.vertical, DS.Space.m - 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .tourPanel()
         .accessibilityElement(children: .combine)
     }

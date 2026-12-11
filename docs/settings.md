@@ -39,7 +39,6 @@ Changes apply immediately; there's nothing to save.
 - **Haptic feedback** and **Sound effects**.
 
 SkyDock Settings follows Light and Dark Mode. The island itself is always dark, like the notch.
-On macOS 26, its buttons and tabs use the system's Liquid Glass.
 
 <p align="center"><img src="images/settings-dark-mode.png" width="680" alt="SkyDock Settings in Dark Mode"></p>
 

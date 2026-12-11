@@ -153,7 +153,7 @@ struct IslandSurface: View {
                 // show through and turn the glass black.
                 shape.fill(Color.black)
                     .shadow(color: shadow.color, radius: shadow.radius, x: 0, y: shadow.y)
-                    .mask(OutsideMask(shape: shape))
+                    .mask(OutsideShape(shape: shape).fill(style: FillStyle(eoFill: true)))
                     .allowsHitTesting(false)
             }
             if glass {
@@ -182,16 +182,21 @@ struct IslandSurface: View {
     }
 }
 
-/// Everything except `shape`: opaque outside it, clear inside.
-private struct OutsideMask<S: Shape>: View {
-    let shape: S
+/// The area around `shape` (out to `outset`) without the shape itself, filled even-odd: the
+/// part of a shadow that may show. One path, so it masks the same way everywhere.
+private struct OutsideShape<S: Shape>: Shape {
+    var shape: S
+    var outset: CGFloat = 80
 
-    var body: some View {
-        ZStack {
-            Rectangle().padding(-80)
-            shape.fill(Color.black).blendMode(.destinationOut)
-        }
-        .compositingGroup()
+    var animatableData: S.AnimatableData {
+        get { shape.animatableData }
+        set { shape.animatableData = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect.insetBy(dx: -outset, dy: -outset))
+        path.addPath(shape.path(in: rect))
+        return path
     }
 }
 

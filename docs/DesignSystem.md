@@ -23,13 +23,17 @@ legible. SkyDock does the same:
 - **The open island** is a window-server blur (`IslandBlurView`, an `NSVisualEffectView`
   masked to the island's shape), so it costs nothing per frame. It is black down to the
   notch, fades over `DS.Glass.notchFade` (30 pt) and is dimmed by `DS.Glass.islandDimming`
-  (42 % black) so white text keeps its contrast on any wallpaper.
+  (32 % black) so white text keeps its contrast on any wallpaper.
 - **Controls** (buttons, chips, fields, tabs, selected rows) use `GlassShape` at the
-  `.control`, `.hover` or `.pressed` level. On macOS 26 that is the system's Liquid Glass
-  (`glassEffect`); elsewhere a drawn glass: a translucent fill, a sheen brighter at the top
-  and a thin specular rim. Prominent controls use tinted glass in the accent color.
-- **Panes** (cards, editors, stat tiles) use the quiet `.pane` level (`.glassPane()`), never
-  the system glass, so content stays in front.
+  `.control`, `.hover` or `.pressed` level: a drawn glass with a translucent fill, a sheen
+  brighter at the top and a thin specular rim. Prominent controls use tinted glass in the
+  accent color. It costs two shape layers and no blur, so every row can have it. (The
+  system's `glassEffect` cost about five times the CPU on the Timer tab on macOS 26, with no
+  visible gain on the dark island, so the island doesn't use it.)
+- **Panes** (cards, editors, stat tiles) use the quiet `.pane` level (`.glassPane()`), so
+  content stays in front.
+- **Windows** (Settings, the welcome tour) use standard controls, which take the system's
+  Liquid Glass on macOS 26.
 - **Black instead of glass** for the closed island, with Reduce Transparency or Increase
   Contrast, and when people choose Black in Settings → Appearance → Material.
 
@@ -109,7 +113,7 @@ from variables is never parsed as Markdown.
 | Component | Use |
 |---|---|
 | `Card` | Grouped content inside the island, on a glass pane |
-| `GlassShape`, `.glassPane()` | Glass behind controls (system Liquid Glass on macOS 26) and panes |
+| `GlassShape`, `.glassPane()` | Glass behind controls and panes |
 | `IslandBlurView` | The open island's behind-window blur, shaped like the island |
 | `PageIndicator` | The tour's page indicator: a longer accent capsule for the current page |
 | `SectionLabel` | Small title above a card's content |

@@ -109,7 +109,7 @@ struct TimerTab: View {
                         .foregroundStyle(Color.islandPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07)))
+                        .background(GlassShape(shape: RoundedRectangle.continuous(DS.Radius.row), level: .control))
                     }
                     .buttonStyle(.plain)
                 }
@@ -122,10 +122,10 @@ struct TimerTab: View {
                         .font(.callout)
                         .onSubmit(startCustom)
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(customError ? 0.14 : 0.08)))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(customError ? Color.failure : .clear, lineWidth: 1))
+                .padding(.horizontal, DS.Space.m - 1)
+                .frame(height: DS.Size.minHitTarget + 2)
+                .background(GlassShape(shape: Capsule(), level: customError ? .hover : .control))
+                .overlay(Capsule().stroke(customError ? Color.failure : .clear, lineWidth: 1))
                 PillButton(title: "Start", tint: settings.accent, prominent: true, action: startCustom)
                 PillButton(title: "Pomodoro", symbol: "leaf.fill", tint: .failure, prominent: true) { timers.startPomodoro() }
                     .help("\(Int(settings.prefs.pomodoro.focusMinutes)) min focus, \(Int(settings.prefs.pomodoro.shortBreakMinutes)) min break")

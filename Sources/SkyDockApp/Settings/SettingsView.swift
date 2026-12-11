@@ -333,7 +333,17 @@ struct AppearanceSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SettingsGroup(title: "Island") {
+            SettingsGroup(title: "Island",
+                          footer: "The part around the notch is always black, so the camera disappears into it. "
+                              + "With Reduce Transparency or Increase Contrast on, the island is black.") {
+                SettingRow(title: "Material", subtitle: "Liquid Glass shows a blur of what's behind the open island.") {
+                    Picker("", selection: $settings.prefs.islandMaterial) {
+                        ForEach(IslandMaterial.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 240)
+                }
                 SettingRow(title: "Expanded size") {
                     Picker("", selection: $settings.prefs.islandSize) {
                         ForEach(IslandSize.allCases) { Text($0.title).tag($0) }

@@ -69,7 +69,7 @@ struct QuickActionTile: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hovering ? Color.white.opacity(0.08) : Color.islandCard))
+            .background(GlassShape(shape: RoundedRectangle.continuous(DS.Radius.panel), level: hovering ? .hover : .pane))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -93,7 +93,7 @@ struct NotesTab: View {
                 .foregroundStyle(Color.islandPrimary)
                 .scrollContentBackground(.hidden)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.islandCard))
+                .glassPane(DS.Radius.panel)
                 .overlay(alignment: .topLeading) {
                     if notes.text.isEmpty {
                         Text("Scratchpad — jot down commands, snippets, TODOs. Saved automatically.")

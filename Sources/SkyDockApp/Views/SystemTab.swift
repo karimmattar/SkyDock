@@ -146,7 +146,7 @@ struct StatTile<Accessory: View>: View {
         }
         .padding(9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.islandCard))
+        .glassPane(DS.Radius.panel)
         .accessibilityElement(children: .combine)
     }
 }

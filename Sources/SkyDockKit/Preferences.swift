@@ -52,6 +52,23 @@ public enum IslandSize: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// What the expanded island and its banners are made of. The part around the notch is always
+/// black, so it blends with the camera housing.
+public enum IslandMaterial: String, Codable, CaseIterable, Identifiable {
+    /// Translucent dark glass that blurs the desktop behind it, fading into black at the notch.
+    case glass
+    /// Solid black, like the hardware notch.
+    case black
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .glass: return "Liquid Glass"
+        case .black: return "Black"
+        }
+    }
+}
+
 public enum AnimationStyle: String, Codable, CaseIterable, Identifiable {
     case bouncy, smooth, snappy
 
@@ -205,6 +222,7 @@ public struct Preferences: Codable, Equatable {
     public var hapticFeedback = true
     public var islandSize: IslandSize = .regular
     public var animationStyle: AnimationStyle = .bouncy
+    public var islandMaterial: IslandMaterial = .glass
     public var showShadow = true
     public var accent: AccentChoice = .sky
     public var tintFromArtwork = true

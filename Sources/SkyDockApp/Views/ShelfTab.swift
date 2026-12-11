@@ -29,11 +29,11 @@ struct ShelfTab: View {
     }
 
     private var dropZone: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(isDragging ? settings.accent : Color.white.opacity(0.18),
+        RoundedRectangle.continuous(DS.Radius.card)
+            .strokeBorder(isDragging ? settings.accent : Color.white.opacity(0.2),
                           style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isDragging ? settings.accent.opacity(0.12) : Color.islandCard))
+            .background(GlassShape(shape: RoundedRectangle.continuous(DS.Radius.card), level: .pane,
+                                   tint: isDragging ? settings.accent : nil, tintOpacity: 0.14))
             .overlay(
                 VStack(spacing: 6) {
                     Image(systemName: isDragging ? "tray.and.arrow.down.fill" : "tray")
@@ -93,7 +93,7 @@ struct ShelfTab: View {
             .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.islandCard))
+        .glassPane()
     }
 
     @ViewBuilder
@@ -188,8 +188,14 @@ struct ShelfTile: View {
         }
         .padding(6)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? settings.accent.opacity(0.3) : (hovering ? Color.white.opacity(0.08) : .clear))
+            Group {
+                if selected {
+                    GlassShape(shape: RoundedRectangle.continuous(DS.Radius.panel), level: .pressed, tint: settings.accent,
+                               tintOpacity: 0.3)
+                } else if hovering {
+                    GlassShape(shape: RoundedRectangle.continuous(DS.Radius.panel), level: .hover)
+                }
+            }
         )
         .onHover { hovering = $0 }
         .help(item.path)
@@ -204,8 +210,8 @@ struct AirDropDropZone: View {
     @State private var targeted = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(targeted ? tint.opacity(0.28) : Color.islandCard)
+        GlassShape(shape: RoundedRectangle.continuous(DS.Radius.card), level: targeted ? .pressed : .pane,
+                   tint: targeted ? tint : nil, tintOpacity: 0.28)
             .overlay(
                 VStack(spacing: 6) {
                     Image(systemName: "airplayaudio")

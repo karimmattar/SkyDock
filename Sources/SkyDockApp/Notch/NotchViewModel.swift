@@ -158,7 +158,7 @@ final class NotchViewModel: ObservableObject {
 
     var bottomRadius: CGFloat {
         switch mode {
-        case .expanded: return 30
+        case .expanded: return DS.Island.bottomRadius
         case .banner: return 22
         case .compact, .peek: return 12
         case .idle, .hidden: return geometry.hasHardwareNotch ? 10 : 12

@@ -47,6 +47,8 @@ final class NowPlayingService: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     static let activityID = "media"
+    /// Artwork is shown at up to 96 points; 256 pixels covers that on Retina with room to spare.
+    static let artworkPixelSize = 256
 
     init(activities: ActivityCenter, settings: SettingsStore) {
         self.activities = activities
@@ -129,7 +131,8 @@ final class NowPlayingService: ObservableObject {
 
         var artwork = info?.artwork
         let artworkID = message["artworkId"] as? String
-        if let base64 = message["artwork"] as? String, let data = Data(base64Encoded: base64), let image = NSImage(data: data) {
+        if let base64 = message["artwork"] as? String, let data = Data(base64Encoded: base64),
+           let image = NSImage.downsampled(from: data, maxPixelSize: Self.artworkPixelSize) {
             artwork = image
         } else if artworkID == nil || artworkID != info?.artworkID {
             artwork = artworkID == nil ? nil : artwork
@@ -230,7 +233,7 @@ final class NowPlayingService: ObservableObject {
                 return
             }
             URLSession.shared.dataTask(with: url) { data, _, _ in
-                let image = data.flatMap { NSImage(data: $0) }
+                let image = data.flatMap { NSImage.downsampled(from: $0, maxPixelSize: NowPlayingService.artworkPixelSize) }
                 DispatchQueue.main.async { completion(image) }
             }.resume()
         }

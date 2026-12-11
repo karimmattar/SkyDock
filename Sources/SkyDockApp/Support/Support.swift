@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import os.log
 import SkyDockKit
@@ -263,15 +264,78 @@ extension NSImage {
     }
 }
 
-extension NSWorkspace {
-    func appIcon(bundleID: String?) -> NSImage? {
-        guard let bundleID, let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return icon(forFile: url.path)
+extension NSImage {
+    /// Decodes image data at no more than `maxPixelSize` pixels on its longer side, straight
+    /// from the compressed data (JPEG is decoded at a reduced scale), shown at half that size
+    /// in points for Retina. Album art arrives at up to 3000 × 3000: decoded in full that is
+    /// 36 MB, to fill a 96-point square.
+    static func downsampled(from data: Data, maxPixelSize: Int) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: CGFloat(image.width) / 2, height: CGFloat(image.height) / 2))
+    }
+}
+
+/// App icons and names by bundle identifier, looked up once. Rows that show an app's icon
+/// render again on every hover; asking Launch Services each time is wasted work, and each
+/// lookup makes a new image. Main thread only.
+final class AppInfoCache {
+    static let shared = AppInfoCache()
+
+    private let icons: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+    private var names: [String: String] = [:]
+    /// Bundle identifiers with no app on this Mac (sources of clipboard items, mostly).
+    private var unknown: Set<String> = []
+
+    private func url(for bundleID: String) -> URL? {
+        guard !unknown.contains(bundleID) else { return nil }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            if unknown.count < 256 { unknown.insert(bundleID) }
+            return nil
+        }
+        return url
     }
 
+    func icon(bundleID: String?) -> NSImage? {
+        guard let bundleID else { return nil }
+        if let cached = icons.object(forKey: bundleID as NSString) { return cached }
+        guard let url = url(for: bundleID) else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        icons.setObject(icon, forKey: bundleID as NSString)
+        return icon
+    }
+
+    func name(bundleID: String?) -> String? {
+        guard let bundleID else { return nil }
+        if let cached = names[bundleID] { return cached }
+        guard let url = url(for: bundleID) else { return nil }
+        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        if names.count < 256 { names[bundleID] = name }
+        return name
+    }
+}
+
+extension NSWorkspace {
+    /// The app's icon, cached (see `AppInfoCache`). Call on the main thread.
+    func appIcon(bundleID: String?) -> NSImage? {
+        AppInfoCache.shared.icon(bundleID: bundleID)
+    }
+
+    /// The app's name, cached (see `AppInfoCache`). Call on the main thread.
     func appName(bundleID: String?) -> String? {
-        guard let bundleID, let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        AppInfoCache.shared.name(bundleID: bundleID)
     }
 }
 

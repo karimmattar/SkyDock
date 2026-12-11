@@ -37,7 +37,7 @@ struct DevTab: View {
                             Text(settings.prefs.showSystemPorts ? "All" : "Dev")
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.white.opacity(0.1)))
+                                .background(GlassShape(shape: Capsule(), level: .pane))
                         }
                         .buttonStyle(.plain)
                         .help(settings.prefs.showSystemPorts ? "Showing all listeners — click to show dev servers only" : "Showing dev servers — click to include system services")
@@ -226,6 +226,6 @@ struct AwakeCard: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.islandCard))
+        .glassPane()
     }
 }

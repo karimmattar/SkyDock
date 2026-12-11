@@ -12,19 +12,24 @@ struct IslandRootView: View {
     @EnvironmentObject var dock: DockController
     @EnvironmentObject var services: AppServices
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let size = model.islandSize
+        let shape = NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
+                // The surface and its shadow are a layer of their own: content that changes every
+                // second (a countdown, the scrubber) then never makes the shadow redraw.
+                IslandSurface(topRadius: model.topRadius, bottomRadius: model.bottomRadius,
+                              notchHeight: model.notchHeight, glass: usesGlass, shadow: shadow)
                 content
                     .frame(width: size.width, height: size.height, alignment: .top)
+                    .clipShape(shape)
             }
             .frame(width: size.width, height: size.height, alignment: .top)
-            .background(Color.islandBackground)
-            .clipShape(NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius))
             .overlay(dropHighlight)
-            .shadow(color: shadowColor, radius: model.mode == .expanded ? 18 : 10, x: 0, y: model.mode == .expanded ? 8 : 2)
             .opacity(model.mode == .hidden ? 0 : 1)
             .onDrop(of: [UTType.fileURL], isTargeted: $model.isDropTargeted, perform: handleDrop)
             Spacer(minLength: 0)
@@ -34,6 +39,13 @@ struct IslandRootView: View {
         .animation(settings.animation, value: size)
         .animation(settings.animation, value: dock.selectedTab)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Glass for the states that reach below the notch. Compact activities stay black so they
+    /// read as part of the camera housing. Reduce Transparency and Increase Contrast get black.
+    private var usesGlass: Bool {
+        guard settings.prefs.islandMaterial == .glass, !reduceTransparency, contrast != .increased else { return false }
+        return model.mode == .expanded || model.mode == .banner
     }
 
     @ViewBuilder
@@ -57,20 +69,25 @@ struct IslandRootView: View {
                     .id(banner.id)
             }
         case .expanded:
+            // Laid out once at the final size and revealed as the island grows, instead of
+            // being laid out again at every frame of the opening animation.
+            let expanded = model.expandedSize
             ExpandedIslandView(model: model)
+                .frame(width: expanded.width, height: expanded.height, alignment: .top)
                 .transition(DS.Motion.appear(scale: 0.96, reduceMotion: reduceMotion))
         }
     }
 
-    private var shadowColor: Color {
+    private var shadow: IslandSurface.Shadow? {
         switch model.mode {
         case .expanded, .banner:
-            return settings.prefs.showShadow ? Color.black.opacity(0.55) : .clear
+            guard settings.prefs.showShadow else { return nil }
+            return IslandSurface.Shadow(color: Color.black.opacity(usesGlass ? 0.4 : 0.55),
+                                        radius: model.mode == .expanded ? 18 : 12, y: model.mode == .expanded ? 8 : 4)
         case .compact:
-            if let glow = activities.current?.glow { return glow.opacity(0.55) }
-            return .clear
+            return activities.current?.glow.map { IslandSurface.Shadow(color: $0.opacity(0.55), radius: 10, y: 2) }
         default:
-            return .clear
+            return nil
         }
     }
 
@@ -107,6 +124,74 @@ struct IslandRootView: View {
             if !dock.isExpanded { dock.expand(tab: .shelf, screen: model.displayID) } else { dock.select(.shelf) }
         }
         return true
+    }
+}
+
+// MARK: - Surface
+
+/// What the island is made of: solid black, or (expanded and banners) Liquid Glass that blurs
+/// the desktop behind it and fades into solid black at the notch, so the camera housing still
+/// disappears into it. Drawn behind the content, with its own shadow.
+struct IslandSurface: View {
+    struct Shadow: Equatable {
+        var color: Color
+        var radius: CGFloat
+        var y: CGFloat
+    }
+
+    let topRadius: CGFloat
+    let bottomRadius: CGFloat
+    let notchHeight: CGFloat
+    let glass: Bool
+    let shadow: Shadow?
+
+    var body: some View {
+        let shape = NotchShape(topRadius: topRadius, bottomRadius: bottomRadius)
+        ZStack(alignment: .top) {
+            if let shadow {
+                // Only the shadow outside the island: under glass, a filled shadow shape would
+                // show through and turn the glass black.
+                shape.fill(Color.black)
+                    .shadow(color: shadow.color, radius: shadow.radius, x: 0, y: shadow.y)
+                    .mask(OutsideMask(shape: shape))
+                    .allowsHitTesting(false)
+            }
+            if glass {
+                ZStack(alignment: .top) {
+                    IslandBlurView(topRadius: topRadius, bottomRadius: bottomRadius)
+                    VStack(spacing: 0) {
+                        Color.black.frame(height: notchHeight)
+                        LinearGradient(colors: [.black, .black.opacity(DS.Glass.islandDimming)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: DS.Glass.notchFade)
+                        Color.black.opacity(DS.Glass.islandDimming)
+                    }
+                    // The rim: light caught along the glass's lower edge, none at the notch.
+                    shape.stroke(LinearGradient(stops: [.init(color: .white.opacity(0), location: 0),
+                                                        .init(color: .white.opacity(0), location: 0.3),
+                                                        .init(color: .white.opacity(0.2), location: 1)],
+                                                startPoint: .top, endPoint: .bottom),
+                                 lineWidth: 1)
+                }
+                .clipShape(shape)
+                .transition(.opacity)
+            } else {
+                shape.fill(Color.islandBackground)
+            }
+        }
+    }
+}
+
+/// Everything except `shape`: opaque outside it, clear inside.
+private struct OutsideMask<S: Shape>: View {
+    let shape: S
+
+    var body: some View {
+        ZStack {
+            Rectangle().padding(-80)
+            shape.fill(Color.black).blendMode(.destinationOut)
+        }
+        .compositingGroup()
     }
 }
 
@@ -250,9 +335,9 @@ struct ExpandedIslandView: View {
             DockHeader(model: model, agents: services.agents, timers: services.timers, shelf: services.shelf)
                 .frame(height: model.notchHeight)
             tabContent
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 14)
+                .padding(.horizontal, DS.Island.inset)
+                .padding(.top, DS.Space.s)
+                .padding(.bottom, DS.Island.inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
@@ -289,47 +374,50 @@ struct DockHeader: View {
     @ObservedObject var shelf: ShelfStore
     @Namespace private var selection
 
+    /// Space between the island's edge and the outermost tab: the island's top corners curve in.
+    private static let edgeInset: CGFloat = 18
+
     var body: some View {
         let tabs = settings.prefs.visibleTabs
-        let width = model.islandSize.width
+        let width = model.expandedSize.width
         let gap = model.cameraGap
-        let side = max(0, (width - gap) / 2 - 18)
+        let side = max(0, (width - gap) / 2 - Self.edgeInset)
         let leftCount = gap > 0 ? Int((Double(tabs.count) / 2).rounded(.up)) : tabs.count
         let leftTabs = Array(tabs.prefix(leftCount))
         let rightTabs = Array(tabs.dropFirst(leftCount))
         let controls = 2
         let maxPerSide = max(leftTabs.count, rightTabs.count + controls)
-        let iconWidth = gap > 0 ? min(28, side / CGFloat(max(maxPerSide, 1))) : 28
+        let iconWidth = gap > 0 ? min(32, side / CGFloat(max(maxPerSide, 1))) : 32
 
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(leftTabs, id: \.self) { tab in tabButton(tab, width: iconWidth) }
             }
             .frame(width: gap > 0 ? side : nil, alignment: .leading)
-            .padding(.leading, 18)
+            .padding(.leading, Self.edgeInset)
 
             if gap > 0 {
                 Spacer(minLength: gap)
             } else {
-                Spacer(minLength: 8)
+                Spacer(minLength: DS.Space.s)
             }
 
             HStack(spacing: 0) {
                 ForEach(rightTabs, id: \.self) { tab in tabButton(tab, width: iconWidth) }
                 if !rightTabs.isEmpty {
-                    Rectangle().fill(Color.islandSeparator).frame(width: 1, height: 14).padding(.horizontal, 3)
+                    Capsule().fill(Color.islandSeparator).frame(width: 1, height: 14).padding(.horizontal, 3)
                 }
-                controlButton(symbol: dock.isPinned ? "pin.fill" : "pin", width: iconWidth,
-                              tint: dock.isPinned ? settings.accent : .islandSecondary,
-                              help: dock.isPinned ? "Unpin (island closes when the pointer leaves)" : "Pin open") {
+                DockHeaderButton(symbol: dock.isPinned ? "pin.fill" : "pin", width: iconWidth,
+                                 tint: dock.isPinned ? settings.accent : .islandSecondary,
+                                 help: dock.isPinned ? "Unpin (island closes when the pointer leaves)" : "Pin open") {
                     dock.isPinned.toggle()
                 }
-                controlButton(symbol: "gearshape.fill", width: iconWidth, tint: .islandSecondary, help: "Settings (⌘,)") {
+                DockHeaderButton(symbol: "gearshape.fill", width: iconWidth, tint: .islandSecondary, help: "Settings (⌘,)") {
                     services.openSettings()
                 }
             }
             .frame(width: gap > 0 ? side : nil, alignment: .trailing)
-            .padding(.trailing, 18)
+            .padding(.trailing, Self.edgeInset)
         }
         .frame(maxWidth: .infinity)
     }
@@ -339,19 +427,6 @@ struct DockHeader: View {
                       accent: settings.accent, selection: selection) {
             dock.select(tab)
         }
-    }
-
-    private func controlButton(symbol: String, width: CGFloat, tint: Color, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: width - 4, height: 22)
-        }
-        .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: DS.Radius.control - 1))
-        .frame(width: width, height: 24)
-        .help(help)
-        .accessibilityLabel(help)
     }
 
     /// Small attention dots on tab icons (agents waiting, timer running, shelf not empty).
@@ -371,7 +446,11 @@ struct DockHeader: View {
     }
 }
 
-/// One tab in the dock header. The selected tab's highlight slides between tabs
+/// The symbol size of tab icons and header controls: SF Symbols at 15 pt, medium weight, as in
+/// a macOS toolbar.
+private let dockSymbolFont = Font.system(size: 15, weight: .medium)
+
+/// One tab in the dock header. The selected tab sits on tinted glass that slides between tabs
 /// (`matchedGeometryEffect`); others brighten on hover.
 private struct DockTabButton: View {
     let tab: DockTab
@@ -387,23 +466,25 @@ private struct DockTabButton: View {
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: tab.symbolName)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(selected ? Color.islandPrimary : (hovering ? Color.islandSecondary : Color.islandTertiary))
-                    .frame(width: width - 4, height: 22)
+                    .font(dockSymbolFont)
+                    .foregroundStyle(selected || hovering ? Color.islandPrimary : Color.islandSecondary)
+                    .frame(width: width - 2, height: DS.Size.tabHeight - 2)
                     .background {
                         if selected {
-                            RoundedRectangle.continuous(DS.Radius.control - 1)
-                                .fill(accent.opacity(0.3))
+                            GlassShape(shape: Capsule(), level: .pressed, tint: accent, tintOpacity: 0.34)
                                 .matchedGeometryEffect(id: "selected-tab", in: selection)
                         } else if hovering {
-                            RoundedRectangle.continuous(DS.Radius.control - 1).fill(Color.islandFill)
+                            GlassShape(shape: Capsule(), level: .control)
                         }
                     }
                 if let badge {
-                    Circle().fill(badge).frame(width: 6, height: 6).offset(x: -1, y: 2)
+                    Circle().fill(badge)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(Color.black.opacity(0.8), lineWidth: 1.5))
+                        .offset(x: -2, y: 2)
                 }
             }
-            .frame(width: width, height: 24)
+            .frame(width: width, height: DS.Size.tabHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -413,5 +494,34 @@ private struct DockTabButton: View {
         .accessibilityLabel(tab.title)
         .accessibilityValue(badge == nil ? "" : "Has updates")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Pin and Settings, styled like the tabs next to them.
+private struct DockHeaderButton: View {
+    let symbol: String
+    let width: CGFloat
+    let tint: Color
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(dockSymbolFont)
+                .foregroundStyle(hovering ? Color.islandPrimary : tint)
+                .frame(width: width - 2, height: DS.Size.tabHeight - 2)
+                .background {
+                    if hovering { GlassShape(shape: Capsule(), level: .control) }
+                }
+                .frame(width: width, height: DS.Size.tabHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(DS.Motion.hover, value: hovering)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

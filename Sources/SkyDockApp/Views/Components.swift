@@ -309,16 +309,20 @@ struct Sparkline: View {
 
 // MARK: - Buttons & containers
 
-/// Plain island button with a soft hover highlight.
+/// Island button: plain until the pointer is over it, then it rises onto glass. Prominent
+/// buttons always sit on glass tinted with `tint`. A `cornerRadius` of `DS.Radius.capsule`
+/// makes a capsule, the shape of Apple's standalone buttons.
 struct IslandButtonStyle: ButtonStyle {
     var padding: CGFloat = 6
     var cornerRadius: CGFloat = DS.Radius.control
     var prominent = false
     var tint: Color = .white
+    /// Show the (untinted) glass at rest too, not only under the pointer.
+    var glassAtRest = false
 
     func makeBody(configuration: Configuration) -> some View {
         IslandButtonBody(configuration: configuration, padding: padding, cornerRadius: cornerRadius,
-                         prominent: prominent, tint: tint)
+                         prominent: prominent, tint: tint, glassAtRest: glassAtRest)
     }
 
     private struct IslandButtonBody: View {
@@ -327,18 +331,22 @@ struct IslandButtonStyle: ButtonStyle {
         let cornerRadius: CGFloat
         let prominent: Bool
         let tint: Color
+        let glassAtRest: Bool
         @State private var hovering = false
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
+            let level: GlassLevel = configuration.isPressed ? .pressed : (hovering ? .hover : .control)
             configuration.label
                 .padding(padding)
-                .background(
-                    RoundedRectangle.continuous(cornerRadius)
-                        .fill(prominent ? tint.opacity(configuration.isPressed ? 0.42 : (hovering ? 0.34 : 0.24))
-                              : Color.white.opacity(configuration.isPressed ? 0.18 : (hovering ? 0.1 : 0)))
-                )
+                .background {
+                    if prominent {
+                        GlassShape(shape: RoundedRectangle.continuous(cornerRadius), level: level, tint: tint, tintOpacity: 0.24)
+                    } else if glassAtRest || hovering || configuration.isPressed {
+                        GlassShape(shape: RoundedRectangle.continuous(cornerRadius), level: level)
+                    }
+                }
                 .contentShape(RoundedRectangle.continuous(cornerRadius))
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
@@ -361,15 +369,15 @@ struct IconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: size + 8, height: size + 8)
+                .frame(width: max(size + 10, DS.Size.minHitTarget - 4), height: max(size + 10, DS.Size.minHitTarget - 4))
         }
-        .buttonStyle(IslandButtonStyle(padding: 3, cornerRadius: DS.Radius.control - 1))
+        .buttonStyle(IslandButtonStyle(padding: 2, cornerRadius: DS.Radius.capsule))
         .help(help ?? "")
         .accessibilityLabel(help ?? symbol)
     }
 }
 
-/// A pill-shaped labelled button.
+/// A capsule button with a title and an optional symbol.
 struct PillButton: View {
     let title: String
     var symbol: String? = nil
@@ -379,26 +387,68 @@ struct PillButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: DS.Space.xs) {
+            HStack(spacing: DS.Space.xs + 1) {
                 if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)) }
                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
             .foregroundStyle(prominent ? tint : Color.islandPrimary)
-            .padding(.horizontal, DS.Space.xs)
+            .padding(.horizontal, DS.Space.s + 2)
+            .padding(.vertical, DS.Space.xs + 1)
         }
-        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: DS.Radius.control + 1, prominent: true, tint: prominent ? tint : .white))
+        .buttonStyle(PillStyle(prominent: prominent, tint: tint))
+    }
+
+    /// Always on glass (tinted when prominent), so a pill reads as a button at rest.
+    private struct PillStyle: ButtonStyle {
+        let prominent: Bool
+        let tint: Color
+
+        func makeBody(configuration: Configuration) -> some View {
+            PillBody(configuration: configuration, prominent: prominent, tint: tint)
+        }
+    }
+
+    private struct PillBody: View {
+        let configuration: ButtonStyleConfiguration
+        let prominent: Bool
+        let tint: Color
+        @State private var hovering = false
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            let level: GlassLevel = configuration.isPressed ? .pressed : (hovering ? .hover : .control)
+            configuration.label
+                .frame(minHeight: DS.Size.minHitTarget)
+                .background(GlassShape(shape: Capsule(), level: level, tint: prominent ? tint : nil, tintOpacity: 0.24))
+                .contentShape(Capsule())
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+                .opacity(isEnabled ? 1 : 0.4)
+                .animation(DS.Motion.hover, value: hovering)
+                .animation(DS.Motion.press, value: configuration.isPressed)
+                .onHover { hovering = isEnabled && $0 }
+        }
     }
 }
 
+/// Grouped content inside the island, on a quiet glass pane whose corners are concentric with
+/// the island's.
 struct Card<Content: View>: View {
-    var padding: CGFloat = 10
+    var padding: CGFloat = DS.Island.cardPadding
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         content()
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle.continuous(DS.Radius.card).fill(Color.islandCard))
+            .glassPane()
+    }
+}
+
+extension View {
+    /// A quiet glass pane behind the view: cards, drop zones, tiles.
+    func glassPane(_ radius: CGFloat = DS.Radius.card) -> some View {
+        background(GlassShape(shape: RoundedRectangle.continuous(radius), level: .pane))
     }
 }
 
@@ -408,7 +458,7 @@ struct SectionLabel: View {
     var trailing: AnyView? = nil
 
     var body: some View {
-        HStack(spacing: DS.Space.xs) {
+        HStack(spacing: DS.Space.xs + 1) {
             if let symbol { Image(systemName: symbol).font(.caption.weight(.semibold)) }
             Text(title).font(.caption.weight(.semibold))
             Spacer(minLength: 0)
@@ -428,35 +478,39 @@ struct EmptyStateView: View {
     var action: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: DS.Space.s - 2) {
             Image(systemName: symbol)
-                .font(.title)
-                .foregroundStyle(Color.islandTertiary)
-            Text(title).font(.body.weight(.semibold)).foregroundStyle(Color.islandSecondary)
+                .font(.system(size: 26, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(Color.islandSecondary)
+                .frame(width: 48, height: 48)
+                .background(GlassShape(shape: Circle(), level: .pane))
+                .padding(.bottom, DS.Space.xxs)
+            Text(title).font(.body.weight(.semibold)).foregroundStyle(Color.islandPrimary)
             if let message {
                 Text(message)
                     .font(.subheadline)
-                    .foregroundStyle(Color.islandTertiary)
+                    .foregroundStyle(Color.islandSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 320)
             }
             if let actionTitle, let action {
-                PillButton(title: actionTitle, prominent: true, action: action).padding(.top, 2)
+                PillButton(title: actionTitle, prominent: true, action: action).padding(.top, DS.Space.xs)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// Search field styled for the dark island.
+/// Search field on a glass capsule.
 struct IslandSearchField: View {
     let placeholder: String
     @Binding var text: String
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.subheadline.weight(.semibold)).foregroundStyle(Color.islandTertiary)
+        HStack(spacing: DS.Space.s - 2) {
+            Image(systemName: "magnifyingglass").font(.subheadline.weight(.semibold)).foregroundStyle(Color.islandSecondary)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.callout)
@@ -466,11 +520,12 @@ struct IslandSearchField: View {
                     Image(systemName: "xmark.circle.fill").font(.subheadline).foregroundStyle(Color.islandTertiary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(RoundedRectangle.continuous(DS.Radius.control).fill(Color.islandFill))
+        .padding(.horizontal, DS.Space.m - 1)
+        .frame(height: 28)
+        .background(GlassShape(shape: Capsule(), level: .control))
     }
 }
 

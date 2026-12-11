@@ -118,7 +118,9 @@ struct ClipboardRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.white.opacity(0.09) : .clear))
+        .background {
+            if selected { GlassShape(shape: RoundedRectangle.continuous(DS.Radius.control), level: .control) }
+        }
         .contentShape(Rectangle())
     }
 
@@ -156,7 +158,7 @@ struct ClipboardRow: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.islandSecondary)
             .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.07)))
+            .background(GlassShape(shape: RoundedRectangle.continuous(DS.Radius.small), level: .pane))
     }
 }
 
@@ -218,7 +220,7 @@ struct ClipboardDetail: View {
         } else {
             switch item.content {
             case .image:
-                if let image = clipboard.thumbnail(for: item, maxPixelSize: 720) {
+                if let image = clipboard.thumbnail(for: item, maxPixelSize: 480) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -301,11 +303,10 @@ struct ClipboardDetail: View {
                                 Text(transform.title).font(.caption.weight(.medium))
                             }
                             .foregroundStyle(Color.islandPrimary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                            .padding(.horizontal, DS.Space.s)
+                            .padding(.vertical, DS.Space.xs + 1)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: DS.Radius.capsule, glassAtRest: true))
                     }
                 }
             }

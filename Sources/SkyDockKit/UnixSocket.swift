@@ -158,7 +158,16 @@ public enum UnixSocket {
         }
         guard result == 0 else { throw UnixSocketError.connectFailed(errno) }
 
-        try writeAll(fd, try request.encodedLine())
+        do {
+            try writeAll(fd, try request.encodedLine())
+        } catch UnixSocketError.writeFailed(let code) where code == EPIPE {
+            // A busy server answers and closes without reading the request, so the write can
+            // fail while its answer is already waiting to be read.
+            guard let line = try? readLine(fd), !line.isEmpty, let response = try? IPCResponse.decode(line: line) else {
+                throw UnixSocketError.writeFailed(code)
+            }
+            return response
+        }
         let line = try readLine(fd)
         guard !line.isEmpty else { throw UnixSocketError.closedWithoutResponse }
         return try IPCResponse.decode(line: line)

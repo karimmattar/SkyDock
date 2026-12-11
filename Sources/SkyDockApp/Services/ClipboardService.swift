@@ -31,9 +31,10 @@ struct ClipboardItem: Identifiable, Equatable, Codable {
     var preview: String {
         switch content {
         case let .text(s):
-            let line = s.trimmingCharacters(in: .whitespacesAndNewlines)
-                .components(separatedBy: .newlines).first ?? ""
-            return String(line.prefix(200))
+            // Reads only the start: rows render often, and splitting a 2 MB paste into lines
+            // each time used to copy all of it.
+            let line = s.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline }).prefix(200)
+            return String(line).trimmingCharacters(in: .whitespaces)
         case let .image(_, w, h): return "Image \(w)×\(h)"
         case let .files(paths):
             let names = paths.map { ($0 as NSString).lastPathComponent }
@@ -56,8 +57,13 @@ struct ClipboardItem: Identifiable, Equatable, Codable {
 /// low frequency; reading changeCount is a cheap integer read, content is only read when
 /// it changes. Respects password-manager conventions (concealed/transient types).
 final class ClipboardService: ObservableObject {
-    @Published private(set) var items: [ClipboardItem] = []
+    @Published private(set) var items: [ClipboardItem] = [] { didSet { revision &+= 1 } }
     @Published var isPaused = false
+
+    /// Bumped on every change to `items`; keys the search cache.
+    private var revision = 0
+    /// The last search: the list asks again on every hover, with the same query.
+    private var lastSearch: (query: String, revision: Int, results: [ClipboardItem])?
 
     private let settings: SettingsStore
     private let activities: ActivityCenter
@@ -255,7 +261,7 @@ final class ClipboardService: ObservableObject {
 
     private let thumbnails: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
-        cache.totalCostLimit = 24 * 1024 * 1024
+        cache.totalCostLimit = 16 * 1024 * 1024
         return cache
     }()
 
@@ -323,14 +329,24 @@ final class ClipboardService: ObservableObject {
         }
     }
 
+    /// Pinned items first, then the rest; with a query, the best fuzzy matches first.
+    /// Repeated calls with the same query and unchanged items return the cached result.
     func search(_ query: String) -> [ClipboardItem] {
+        if let last = lastSearch, last.query == query, last.revision == revision { return last.results }
+        let results = Self.search(query, in: items)
+        lastSearch = (query, revision, results)
+        return results
+    }
+
+    private static func search(_ query: String, in items: [ClipboardItem]) -> [ClipboardItem] {
         let q = query.trimmingCharacters(in: .whitespaces)
         let sorted = items.filter(\.pinned) + items.filter { !$0.pinned }
         guard !q.isEmpty else { return sorted }
         return sorted
             .compactMap { item -> (ClipboardItem, Int)? in
-                let haystack = (item.text ?? item.preview) + " " + item.kind.label
-                guard let score = FuzzyMatcher.score(q, in: String(haystack.prefix(2000))) else { return nil }
+                // Cut before joining, so a large item isn't copied just to be searched.
+                let haystack = String((item.text ?? item.preview).prefix(2000)) + " " + item.kind.label
+                guard let score = FuzzyMatcher.score(q, in: haystack) else { return nil }
                 return (item, score)
             }
             .sorted { $0.1 > $1.1 }

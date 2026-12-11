@@ -57,13 +57,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Select Xcode
+        run: |
+          # The newest Xcode 26 on the runner: its SDK builds the native Liquid Glass code
+          # (guarded by `#if compiler(>=6.2)` and `#available(macOS 26, *)`), so people on
+          # macOS 26 get the system glass. Older macOS versions keep running the same binary.
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XCODE" ]; then
+            echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No Xcode 26 on this runner: building without the native Liquid Glass code"
+          fi
       - name: Toolchain
         run: |
           sw_vers
           xcodebuild -version
           swift --version
           uname -m
-          ls -d /Applications/Xcode*.app
       - name: Compile (debug, fail fast)
         run: swift build
       - name: Unit tests (arm64)
@@ -94,7 +105,14 @@ jobs:
           - name: Intel
             runner: macos-15-intel
             arch: x86_64
+          # The system Liquid Glass only draws on macOS 26: screenshots and numbers from it.
+          - name: Apple silicon, macOS 26
+            runner: macos-26
+            arch: arm64
+            artifact: arm64-macos26
+            optional: true
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.optional == true }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -287,7 +305,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: snapshots-${{ matrix.arch }}
+          name: snapshots-${{ matrix.artifact || matrix.arch }}
           path: snapshots/
           retention-days: 14
 

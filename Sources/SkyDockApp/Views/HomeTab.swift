@@ -8,7 +8,7 @@ struct HomeTab: View {
     @ObservedObject var battery: BatteryMonitor
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: DS.Island.gutter) {
             MediaCard(nowPlaying: nowPlaying)
                 .frame(maxWidth: .infinity)
             // Bounded so the media card can't squeeze the agenda into an unreadable column.
@@ -25,13 +25,21 @@ struct MediaCard: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        Card(padding: 12) {
+        Card {
             if let info = nowPlaying.info {
                 player(info)
             } else {
                 EmptyStateView(symbol: "music.note",
                                title: "Nothing playing",
                                message: "Play something in Music, Spotify, a browser or any media app.")
+            }
+        }
+        // The artwork's color lights the glass from behind, like Now Playing on the Lock Screen.
+        .background {
+            if nowPlaying.info != nil {
+                RadialGradient(colors: [tint.opacity(0.26), tint.opacity(0)], center: .leading, startRadius: 0, endRadius: 300)
+                    .clipShape(RoundedRectangle.continuous(DS.Radius.card))
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -41,9 +49,9 @@ struct MediaCard: View {
     }
 
     private func player(_ info: NowPlayingInfo) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: DS.Space.l - 2) {
             artwork(info)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: DS.Space.s - 2) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(info.title)
                         .font(.body.weight(.semibold))
@@ -57,10 +65,11 @@ struct MediaCard: View {
                 if info.hasTimeline {
                     Scrubber(info: info, tint: tint) { nowPlaying.seek(to: $0) }
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: DS.Space.m) {
                     Spacer(minLength: 0)
                     controlButton("backward.fill", size: 15, help: "Previous") { nowPlaying.send(.previous) }
-                    controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: 21, help: info.isPlaying ? "Pause" : "Play") {
+                    controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: 19, prominent: true,
+                                  help: info.isPlaying ? "Pause" : "Play") {
                         nowPlaying.send(.togglePlayPause)
                     }
                     controlButton("forward.fill", size: 15, help: "Next") { nowPlaying.send(.next) }
@@ -83,13 +92,14 @@ struct MediaCard: View {
                     }
                 }
             }
-            .frame(width: 92, height: 92)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(width: 96, height: 96)
+            .clipShape(RoundedRectangle.continuous(DS.Radius.row + 2))
+            .overlay(RoundedRectangle.continuous(DS.Radius.row + 2).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
             .shadow(color: tint.opacity(0.35), radius: 10, y: 3)
             .scaleEffect(info.isPlaying ? 1 : 0.93)
             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: info.isPlaying)
 
-            if let icon = NSWorkspace.shared.appIcon(bundleID: info.bundleID) {
+            if let icon = AppInfoCache.shared.icon(bundleID: info.bundleID) {
                 Image(nsImage: icon)
                     .resizable()
                     .frame(width: 24, height: 24)
@@ -98,17 +108,19 @@ struct MediaCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { nowPlaying.openPlayerApp() }
-        .help("Open \(NSWorkspace.shared.appName(bundleID: info.bundleID) ?? "player")")
+        .help("Open \(AppInfoCache.shared.name(bundleID: info.bundleID) ?? "player")")
     }
 
-    private func controlButton(_ symbol: String, size: CGFloat, help: String, action: @escaping () -> Void) -> some View {
+    /// Transport controls on glass circles; play/pause rests on glass, the others rise on hover.
+    private func controlButton(_ symbol: String, size: CGFloat, prominent: Bool = false, help: String,
+                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(Color.islandPrimary)
-                .frame(width: size + 14, height: size + 12)
+                .frame(width: size + (prominent ? 20 : 15), height: size + (prominent ? 20 : 15))
         }
-        .buttonStyle(IslandButtonStyle(padding: 2, cornerRadius: 10))
+        .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: DS.Radius.capsule, glassAtRest: prominent))
         .help(help)
         .accessibilityLabel(help)
     }
@@ -171,8 +183,8 @@ struct UpNextCard: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        Card(padding: 12) {
-            VStack(alignment: .leading, spacing: 8) {
+        Card {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Date(), format: .dateTime.weekday(.wide))
@@ -241,7 +253,7 @@ struct EventRow: View {
     var body: some View {
         let now = Date()
         HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 2).fill(event.color).frame(width: 3, height: 28)
+            Capsule().fill(event.color).frame(width: 3.5, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.title)
                     .font(.callout.weight(.semibold))
@@ -262,10 +274,16 @@ struct EventRow: View {
         .onTapGesture { calendar.open(event) }
     }
 
-    private func timeText(now: Date) -> String {
+    /// Made once: a DateFormatter is expensive to create, and rows render often.
+    private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.timeStyle = .short
         formatter.dateStyle = .none
+        return formatter
+    }()
+
+    private func timeText(now: Date) -> String {
+        let formatter = Self.formatter
         let range = "\(formatter.string(from: event.start)) – \(formatter.string(from: event.end))"
         if event.isHappening(at: now) { return "Now · ends \(Format.relative(from: now, to: event.end))" }
         if !Calendar.current.isDateInToday(event.start) { return "Tomorrow · \(range)" }

@@ -164,7 +164,7 @@ enum SnapshotRenderer {
                     appearance: sheet.dark ? .darkAqua : .aqua)
         }
         // The welcome tour, every page, plus the first page in Dark Mode.
-        let tourSize = CGSize(width: 640, height: 520)
+        let tourSize = OnboardingView.size
         var tourCount = 0
         for page in 0..<OnboardingView.pages {
             for dark in page == 0 ? [false, true] : [false] {

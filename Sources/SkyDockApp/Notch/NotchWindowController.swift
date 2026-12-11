@@ -91,9 +91,11 @@ final class NotchWindowController {
 
     // MARK: Pointer handling (driven by ScreenCoordinator's event monitors)
 
+    /// Called for every pointer movement anywhere on screen, so it does as little as possible:
+    /// the window server is only told when the island starts or stops taking clicks.
     func mouseMoved(to point: NSPoint) {
         let inside = notchContains(model.interactiveRect, point)
-        panel.ignoresMouseEvents = !inside
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         guard inside != isMouseInside else { return }
         isMouseInside = inside
         inside ? mouseEntered() : mouseExited()

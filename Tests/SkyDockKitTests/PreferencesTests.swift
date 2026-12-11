@@ -21,6 +21,15 @@ import Testing
         #expect(Preferences.decode(Data(#"{"accent":"mint"}"#.utf8)).accent == .mint)
     }
 
+    @Test func islandMaterial() {
+        // Settings saved before the option existed get the new glass look; a choice sticks.
+        #expect(Preferences().islandMaterial == .glass)
+        #expect(Preferences.decode(Data(#"{"hoverDelay":0.4}"#.utf8)).islandMaterial == .glass)
+        #expect(Preferences.decode(Data(#"{"islandMaterial":"black"}"#.utf8)).islandMaterial == .black)
+        #expect(Preferences.decode(Data(#"{"islandMaterial":"chrome"}"#.utf8)).islandMaterial == .glass)
+        #expect(IslandMaterial.glass.title == "Liquid Glass")
+    }
+
     @Test func missingKeysUseDefaults() {
         let stored = #"{"hoverDelay":0.9,"pomodoro":{"focusMinutes":50}}"#
         let p = Preferences.decode(Data(stored.utf8))

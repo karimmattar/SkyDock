@@ -80,6 +80,11 @@ struct TimerTab: View {
         .frame(maxHeight: .infinity)
     }
 
+    private var ringColor: Color {
+        guard let pomodoro = timers.pomodoro else { return settings.accent }
+        return pomodoro.phase == .focus ? Color.failure : Color.success
+    }
+
     /// The end time doesn't move while the countdown runs, so it needs no ticking.
     private func endText(_ countdown: Countdown) -> String {
         if countdown.isPaused { return "when resumed" }

@@ -63,6 +63,7 @@ jobs:
           xcodebuild -version
           swift --version
           uname -m
+          ls -d /Applications/Xcode*.app
       - name: Compile (debug, fail fast)
         run: swift build
       - name: Unit tests (arm64)
@@ -186,11 +187,44 @@ jobs:
           kill $APP_PID
           wait $APP_PID || true
           ! "$CLI" ping 2>/dev/null
+      - name: Latest release (baseline for comparisons)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p baseline
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'SkyDock-*.zip' --dir baseline
+          ditto -x -k baseline/SkyDock-*.zip baseline
+          "$PWD/baseline/SkyDock.app/Contents/MacOS/SkyDock" --version
+          echo "BASE_APP=$PWD/baseline/SkyDock.app" >> "$GITHUB_ENV"
       - name: Performance
         run: |
+          OUT="snapshots/${{ matrix.arch }}"
           # Fresh preferences so the welcome tour from the previous step doesn't skew the numbers.
           defaults delete app.skydock.SkyDock 2>/dev/null || true
-          scripts/measure-performance.sh "$APP" "snapshots/${{ matrix.arch }}/performance.json"
+          # The latest release on the same runner, then this build, so the two compare fairly.
+          if [ -n "${BASE_APP:-}" ]; then
+            scripts/measure-performance.sh "$BASE_APP" "$OUT/performance-release.json"
+            defaults delete app.skydock.SkyDock 2>/dev/null || true
+          fi
+          scripts/measure-performance.sh "$APP" "$OUT/performance.json"
+          if [ -n "${BASE_APP:-}" ]; then
+            python3 scripts/perf/compare.py "$OUT/performance-release.json" "$OUT/performance.json" \
+              | tee "$OUT/performance-comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Live screenshots
+        continue-on-error: true
+        run: |
+          # A picture on the desktop, so translucent surfaces show what they do over real content.
+          WALL=$(find "/System/Library/Desktop Pictures" -maxdepth 1 -size +200k \
+                   \( -name '*.heic' -o -name '*.jpg' -o -name '*.png' \) 2>/dev/null | sort | head -1 || true)
+          if [ -n "$WALL" ]; then
+            osascript -e "tell application \"Finder\" to set desktop picture to POSIX file \"$WALL\"" || true
+          fi
+          scripts/perf/live-screenshots.sh "$APP" "snapshots/${{ matrix.arch }}/live"
+          if [ -n "${BASE_APP:-}" ]; then
+            scripts/perf/live-screenshots.sh "$BASE_APP" "snapshots/${{ matrix.arch }}/live-release"
+          fi
       - name: Installer window
         continue-on-error: true
         run: |

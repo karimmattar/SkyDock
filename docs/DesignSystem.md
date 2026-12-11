@@ -10,9 +10,28 @@ them instead of literal numbers. The brand (icon, glyph, colors) is documented i
 
 | Surface | Look | Why |
 |---|---|---|
-| The island | Always black, white text at fixed opacities | It extends the notch's hardware black, on any wallpaper and in Light or Dark Mode. |
+| The island, closed | Black, white text at fixed opacities | It extends the notch's hardware black, on any wallpaper and in Light or Dark Mode. |
+| The island, open (and banners) | Dark Liquid Glass: a blur of what's behind it, black at the notch | Depth without losing the notch: the camera still disappears into black. |
 | Settings | Standard window, sidebar with colored icon tiles, grouped rows | Matches System Settings, so it's familiar. |
 | Welcome tour, About | System window plus the brand sky | The only places the brand art appears inside the app. |
+
+### Liquid Glass
+
+Apple puts glass on the layer of controls that floats above content, and keeps content itself
+legible. SkyDock does the same:
+
+- **The open island** is a window-server blur (`IslandBlurView`, an `NSVisualEffectView`
+  masked to the island's shape), so it costs nothing per frame. It is black down to the
+  notch, fades over `DS.Glass.notchFade` (30 pt) and is dimmed by `DS.Glass.islandDimming`
+  (42 % black) so white text keeps its contrast on any wallpaper.
+- **Controls** (buttons, chips, fields, tabs, selected rows) use `GlassShape` at the
+  `.control`, `.hover` or `.pressed` level. On macOS 26 that is the system's Liquid Glass
+  (`glassEffect`); elsewhere a drawn glass: a translucent fill, a sheen brighter at the top
+  and a thin specular rim. Prominent controls use tinted glass in the accent color.
+- **Panes** (cards, editors, stat tiles) use the quiet `.pane` level (`.glassPane()`), never
+  the system glass, so content stays in front.
+- **Black instead of glass** for the closed island, with Reduce Transparency or Increase
+  Contrast, and when people choose Black in Settings → Appearance → Material.
 
 ## Type
 
@@ -54,8 +73,14 @@ from variables is never parsed as Markdown.
 
 - Spacing on a 4-point grid: `DS.Space.xxs` 2, `xs` 4, `s` 8, `m` 12, `l` 16, `xl` 20, `xxl` 24.
 - Corners are always continuous (`RoundedRectangle.continuous(_:)`): `DS.Radius.small` 6
-  (thumbnails), `control` 8 (buttons, fields, tab highlight), `group` 10 (Settings groups),
-  `card` 14 (island cards).
+  (thumbnails), `control` 8 (small buttons), `row` 10 (rows and tiles inside cards), `group`
+  10 (Settings groups), `panel` 14 (stat tiles, editors, tour cards), `card` 18 (island
+  cards), `capsule` (buttons, chips, fields, tabs, the tour's buttons).
+- Nested shapes are concentric: the open island's bottom corners are 32 pt
+  (`DS.Island.bottomRadius`), cards sit 14 pt in (`DS.Island.inset`) with 18 pt corners, and
+  rows sit 12 pt inside a card (`DS.Island.cardPadding`) with 10 pt corners. Cards are 10 pt
+  apart (`DS.Island.gutter`).
+- The tab bar is 28 pt tall (`DS.Size.tabHeight`); tab symbols are 15 pt medium.
 - Click targets in the island are at least 24 pt tall.
 
 ## Motion
@@ -72,7 +97,9 @@ from variables is never parsed as Markdown.
 
 - Every icon-only control has an accessibility label and a tooltip.
 - Section labels and group titles carry the header trait; selected tabs carry the selected
-  trait; the tour's page dots read as "Page 1 of 3".
+  trait; the tour's page indicator reads as "Page 1 of 3".
+- Reduce Transparency and Increase Contrast turn the island's glass back to black; the
+  drawn glass gets a stronger fill and rim with Increase Contrast.
 - Increase Contrast raises the island's secondary text, fills and separators.
 - Status shown in color also gets a symbol or text where there is room (checkmark, warning,
   cross); tab badges also expose "Has updates" to VoiceOver.
@@ -81,7 +108,10 @@ from variables is never parsed as Markdown.
 
 | Component | Use |
 |---|---|
-| `Card` | Grouped content inside the island |
+| `Card` | Grouped content inside the island, on a glass pane |
+| `GlassShape`, `.glassPane()` | Glass behind controls (system Liquid Glass on macOS 26) and panes |
+| `IslandBlurView` | The open island's behind-window blur, shaped like the island |
+| `PageIndicator` | The tour's page indicator: a longer accent capsule for the current page |
 | `SectionLabel` | Small title above a card's content |
 | `IslandButtonStyle`, `IconButton`, `PillButton` | Buttons in the island, with hover and press states |
 | `IslandSearchField` | Search in Clipboard and other lists |

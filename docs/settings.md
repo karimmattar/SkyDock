@@ -28,6 +28,9 @@ Changes apply immediately; there's nothing to save.
 
 <p align="center"><img src="images/settings-appearance.png" width="680" alt="SkyDock Settings, Appearance page"></p>
 
+- **Material**: Liquid Glass (the default) shows a blur of what's behind the open island, in
+  dark glass; Black keeps the whole island black. The part around the notch is black either
+  way, and the island is black with Reduce Transparency or Increase Contrast on.
 - **Expanded size**: Compact, Regular or Large.
 - **Animation**: Bouncy, Smooth or Snappy.
 - **Drop shadow**.
@@ -36,6 +39,7 @@ Changes apply immediately; there's nothing to save.
 - **Haptic feedback** and **Sound effects**.
 
 SkyDock Settings follows Light and Dark Mode. The island itself is always dark, like the notch.
+On macOS 26, its buttons and tabs use the system's Liquid Glass.
 
 <p align="center"><img src="images/settings-dark-mode.png" width="680" alt="SkyDock Settings in Dark Mode"></p>
 

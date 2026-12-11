@@ -2,6 +2,32 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- **Liquid Glass:** the open island and banners show a dark glass blur of what's behind
+  them, black at the notch so the camera still disappears. Buttons, chips, fields and tabs
+  are glass too, using the system's Liquid Glass on macOS 26. Choose Black in Settings →
+  Appearance → Material to keep the island black; Reduce Transparency and Increase Contrast
+  do too.
+- **A refined dock:** concentric corners, a 28 pt tab bar with a glass highlight for the
+  selected tab, capsule controls, larger album artwork and media controls, and more even
+  spacing on every tab.
+- **A new welcome tour:** larger window and titles, grouped cards like System Settings, a
+  capsule page indicator and buttons, Launch at Login as a switch, and a "Try it" card that
+  copies the example commands.
+
+### Performance
+- The island no longer redraws its shadow when its content changes, and lays out its
+  content once while opening instead of on every frame of the animation.
+- Album artwork is kept at display size (256 px) instead of full size, app icons and names
+  are cached, clipboard previews and search no longer read whole items, and the clipboard
+  thumbnail cache is smaller.
+
+### Fixed
+- The `skydock` command reports "busy" reliably when SkyDock is handling too many requests,
+  instead of failing with "Broken pipe".
+
 ## [1.0.0] - 2026-12-09
 
 The first public release. SkyDock turns the MacBook notch into a live island: activities
@@ -84,4 +110,5 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
+[Unreleased]: https://github.com/karimmattar/SkyDock/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v1.0.0

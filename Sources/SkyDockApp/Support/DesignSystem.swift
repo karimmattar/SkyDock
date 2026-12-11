@@ -78,6 +78,8 @@ enum DS {
         static let press = Animation.easeOut(duration: 0.08)
         static let content = Animation.easeInOut(duration: 0.2)
         static let selection = Animation.spring(response: 0.3, dampingFraction: 0.86)
+        /// Switching tabs: the content cross-fades and the selected tab's glass slides across.
+        static let tab = Animation.easeInOut(duration: 0.22)
 
         /// True when the user turned on Reduce Motion (System Settings → Accessibility → Display).
         static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }

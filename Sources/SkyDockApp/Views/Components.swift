@@ -253,7 +253,10 @@ struct ProgressRing: View {
                 .trim(from: 0, to: max(0.001, min(value, 1)))
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.3), value: value)
+                // Eases only steps of a whole percent or more (+1 min, a task's progress). A
+                // countdown's once-a-second step is a fraction of a degree: animating it cost
+                // a fifth of a second of frames every second for nothing anyone could see.
+                .animation(.easeOut(duration: 0.3), value: Int(value * 100))
         }
     }
 }

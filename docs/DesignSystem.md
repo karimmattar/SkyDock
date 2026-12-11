@@ -93,7 +93,11 @@ from variables is never parsed as Markdown.
   picked (Bouncy, Smooth or Snappy).
 - `DS.Motion.hover` (0.12 s) and `DS.Motion.press` (0.08 s) for feedback; buttons scale to
   96 % while pressed.
-- The selected tab's highlight slides to the new tab (`matchedGeometryEffect`).
+- Switching tabs cross-fades the content and slides the selected tab's glass to the new tab
+  (`matchedGeometryEffect`) with `DS.Motion.tab` (0.22 s ease in and out), not the island's
+  spring: a spring keeps drawing frames until it settles, and a tab change resizes nothing.
+- Progress rings ease steps of a whole percent or more; a countdown's once-a-second step
+  isn't animated (it's a fraction of a degree, and animating it drew frames all the time).
 - **Reduce Motion:** the island cross-fades instead of springing and scaling, pressed buttons
   don't scale, the attention dot stops pulsing and the tour's pages fade instead of sliding.
 

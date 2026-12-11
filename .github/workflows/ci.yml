@@ -91,6 +91,24 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+      - name: Build with the runner's default Xcode (for comparison on macOS 26)
+        continue-on-error: true
+        run: |
+          # The same code with the macOS 15 SDK, like the latest release: the macOS 26 smoke
+          # test measures it too, to tell the SDK's share of any difference from the code's.
+          mv dist dist-main
+          rm -rf .build
+          env -u DEVELOPER_DIR scripts/build-app.sh
+          mv dist dist-default-xcode
+          mv dist-main dist
+      - name: Upload the default-Xcode build
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SkyDock-app-default-xcode
+          path: dist-default-xcode/*.zip
+          if-no-files-found: ignore
+          retention-days: 7
 
   smoke:
     name: Smoke test (${{ matrix.name }})
@@ -136,6 +154,17 @@ jobs:
           echo "CLI=$APP/Contents/Helpers/skydock" >> "$GITHUB_ENV"
           lipo -archs "$APP/Contents/MacOS/SkyDock"
           codesign --verify --deep --strict --verbose=2 "$APP"
+      - name: Display settings
+        run: |
+          # Runner images may turn on Reduce Transparency, where the island is black instead of
+          # glass. Turn it off so snapshots, screenshots and measurements show what most people
+          # see (with it on, SkyDock's own tests of the black island still apply).
+          echo "Reduce Transparency before: $(defaults read com.apple.universalaccess reduceTransparency 2>/dev/null || echo unset)"
+          echo "Increase Contrast before: $(defaults read com.apple.universalaccess increaseContrast 2>/dev/null || echo unset)"
+          defaults write com.apple.universalaccess reduceTransparency -bool false \
+            || echo "::warning::Could not turn off Reduce Transparency: the island will be black in screenshots"
+          defaults write com.apple.universalaccess increaseContrast -bool false || true
+          echo "Reduce Transparency now: $(defaults read com.apple.universalaccess reduceTransparency 2>/dev/null || echo unset)"
       - name: Unit tests (${{ matrix.arch }})
         if: matrix.arch == 'x86_64'
         run: swift test
@@ -240,6 +269,25 @@ jobs:
             python3 scripts/perf/compare.py "$RELEASE_RUNS" "$BUILD_RUNS" \
               | tee "$OUT/performance-comparison.md" >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Download the default-Xcode build
+        if: matrix.optional == true
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SkyDock-app-default-xcode
+          path: dist-default-xcode
+      - name: Performance of the default-Xcode build
+        if: matrix.optional == true
+        continue-on-error: true
+        run: |
+          OUT="snapshots/${{ matrix.arch }}"
+          cd dist-default-xcode && ditto -x -k SkyDock-*.zip . && cd ..
+          defaults delete app.skydock.SkyDock 2>/dev/null || true
+          PROFILE_DIR="$OUT/profile-default-xcode" \
+            scripts/measure-performance.sh "$PWD/dist-default-xcode/SkyDock.app" "$OUT/performance-default-xcode.json"
+          python3 scripts/perf/compare.py "$OUT/performance-release-1.json,$OUT/performance-release-2.json" \
+            "$OUT/performance-default-xcode.json" | sed 's/This build/This code, macOS 15 SDK/' \
+            | tee "$OUT/performance-comparison-default-xcode.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Live screenshots
         continue-on-error: true
         run: |

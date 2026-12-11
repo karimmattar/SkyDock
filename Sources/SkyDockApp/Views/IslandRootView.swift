@@ -37,7 +37,9 @@ struct IslandRootView: View {
         .frame(width: model.windowSize.width, height: model.windowSize.height, alignment: .top)
         .animation(settings.animation, value: model.mode)
         .animation(settings.animation, value: size)
-        .animation(settings.animation, value: dock.selectedTab)
+        // Tabs cross-fade quickly instead of using the island's spring: a spring keeps
+        // drawing frames until it settles, and a tab change resizes nothing.
+        .animation(reduceMotion ? .easeInOut(duration: 0.18) : DS.Motion.tab, value: dock.selectedTab)
         .environment(\.colorScheme, .dark)
     }
 

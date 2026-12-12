@@ -37,8 +37,8 @@ struct IslandRootView: View {
         .frame(width: model.windowSize.width, height: model.windowSize.height, alignment: .top)
         .animation(settings.animation, value: model.mode)
         .animation(settings.animation, value: size)
-        // Tabs cross-fade quickly instead of using the island's spring: a spring keeps
-        // drawing frames until it settles, and a tab change resizes nothing.
+        // A short ease instead of the island's spring: a spring keeps drawing frames until it
+        // settles, and a tab change resizes nothing.
         .animation(reduceMotion ? .easeInOut(duration: 0.18) : DS.Motion.tab, value: dock.selectedTab)
         .environment(\.colorScheme, .dark)
     }
@@ -366,7 +366,9 @@ struct ExpandedIslandView: View {
             }
         }
         .id(dock.selectedTab)
-        .transition(.opacity)
+        // Tab content switches at once, as in macOS's own tab views; only the selected tab's
+        // glass slides. Cross-fading two whole tabs drew both on every frame of the fade.
+        .transition(.identity)
     }
 }
 

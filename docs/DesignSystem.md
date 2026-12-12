@@ -32,8 +32,10 @@ legible. SkyDock does the same:
   visible gain on the dark island, so the island doesn't use it.)
 - **Panes** (cards, editors, stat tiles) use the quiet `.pane` level (`.glassPane()`), so
   content stays in front.
-- **Windows** (Settings, the welcome tour) use standard controls, which take the system's
-  Liquid Glass on macOS 26.
+- **Windows** (Settings, the welcome tour) use standard controls. SkyDock is built with the
+  macOS 15 SDK: built with the macOS 26 SDK, those controls would take the system's Liquid
+  Glass on macOS 26, but on macOS 26 the island then used about 50 % more CPU switching tabs
+  and 4.5 MB more memory (measured in CI, December 2026).
 - **Black instead of glass** for the closed island, with Reduce Transparency or Increase
   Contrast, and when people choose Black in Settings → Appearance → Material.
 
@@ -93,9 +95,10 @@ from variables is never parsed as Markdown.
   picked (Bouncy, Smooth or Snappy).
 - `DS.Motion.hover` (0.12 s) and `DS.Motion.press` (0.08 s) for feedback; buttons scale to
   96 % while pressed.
-- Switching tabs cross-fades the content and slides the selected tab's glass to the new tab
-  (`matchedGeometryEffect`) with `DS.Motion.tab` (0.22 s ease in and out), not the island's
-  spring: a spring keeps drawing frames until it settles, and a tab change resizes nothing.
+- Switching tabs shows the new tab at once, as macOS's own tab views do, and slides the
+  selected tab's glass to it (`matchedGeometryEffect`) with `DS.Motion.tab` (0.22 s ease in
+  and out), not the island's spring: a spring keeps drawing frames until it settles, and
+  cross-fading two whole tabs drew both on every frame.
 - Progress rings ease steps of a whole percent or more; a countdown's once-a-second step
   isn't animated (it's a fraction of a degree, and animating it drew frames all the time).
 - **Reduce Motion:** the island cross-fades instead of springing and scaling, pressed buttons

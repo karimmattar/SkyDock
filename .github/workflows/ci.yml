@@ -57,18 +57,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select Xcode
-        run: |
-          # The newest Xcode 26 on the runner: with its SDK, Settings and the welcome tour
-          # take the system's Liquid Glass controls on macOS 26. Older macOS versions run the
-          # same binary with the controls they always had.
-          ls -d /Applications/Xcode*.app
-          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
-          if [ -n "$XCODE" ]; then
-            echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No Xcode 26 on this runner: building with the default Xcode"
-          fi
       - name: Toolchain
         run: |
           sw_vers
@@ -91,24 +79,6 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-      - name: Build with the runner's default Xcode (for comparison on macOS 26)
-        continue-on-error: true
-        run: |
-          # The same code with the macOS 15 SDK, like the latest release: the macOS 26 smoke
-          # test measures it too, to tell the SDK's share of any difference from the code's.
-          mv dist dist-main
-          rm -rf .build
-          env -u DEVELOPER_DIR scripts/build-app.sh
-          mv dist dist-default-xcode
-          mv dist-main dist
-      - name: Upload the default-Xcode build
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: SkyDock-app-default-xcode
-          path: dist-default-xcode/*.zip
-          if-no-files-found: ignore
-          retention-days: 7
 
   smoke:
     name: Smoke test (${{ matrix.name }})
@@ -123,7 +93,7 @@ jobs:
           - name: Intel
             runner: macos-15-intel
             arch: x86_64
-          # The system Liquid Glass only draws on macOS 26: screenshots and numbers from it.
+          # The current macOS too: screenshots and numbers from it (optional while new).
           - name: Apple silicon, macOS 26
             runner: macos-26
             arch: arm64
@@ -269,25 +239,6 @@ jobs:
             python3 scripts/perf/compare.py "$RELEASE_RUNS" "$BUILD_RUNS" \
               | tee "$OUT/performance-comparison.md" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Download the default-Xcode build
-        if: matrix.optional == true
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: SkyDock-app-default-xcode
-          path: dist-default-xcode
-      - name: Performance of the default-Xcode build
-        if: matrix.optional == true
-        continue-on-error: true
-        run: |
-          OUT="snapshots/${{ matrix.arch }}"
-          cd dist-default-xcode && ditto -x -k SkyDock-*.zip . && cd ..
-          defaults delete app.skydock.SkyDock 2>/dev/null || true
-          PROFILE_DIR="$OUT/profile-default-xcode" \
-            scripts/measure-performance.sh "$PWD/dist-default-xcode/SkyDock.app" "$OUT/performance-default-xcode.json"
-          python3 scripts/perf/compare.py "$OUT/performance-release-1.json,$OUT/performance-release-2.json" \
-            "$OUT/performance-default-xcode.json" | sed 's/This build/This code, macOS 15 SDK/' \
-            | tee "$OUT/performance-comparison-default-xcode.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Live screenshots
         continue-on-error: true
         run: |

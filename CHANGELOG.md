@@ -8,8 +8,7 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
 - **Liquid Glass:** the open island and banners show a dark glass blur of what's behind
   them, black at the notch so the camera still disappears. Buttons, chips, fields and tabs
   are glass too. Choose Black in Settings → Appearance → Material to keep the island black;
-  Reduce Transparency and Increase Contrast do too. Settings and the welcome tour take the
-  system's Liquid Glass controls on macOS 26.
+  Reduce Transparency and Increase Contrast do too.
 - **A refined dock:** concentric corners, a 28 pt tab bar with a glass highlight for the
   selected tab, capsule controls, larger album artwork and media controls, and more even
   spacing on every tab.
@@ -20,6 +19,9 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
 ### Performance
 - The island no longer redraws its shadow when its content changes, and lays out its
   content once while opening instead of on every frame of the animation.
+- A countdown's ring no longer animates its once-a-second step, so the Timer tab uses about
+  65 % less CPU. Tabs switch at once (only the selected tab's glass slides) instead of
+  cross-fading on the island's spring.
 - Album artwork is kept at display size (256 px) instead of full size, app icons and names
   are cached, clipboard previews and search no longer read whole items, and the clipboard
   thumbnail cache is smaller.

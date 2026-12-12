@@ -78,7 +78,7 @@ enum DS {
         static let press = Animation.easeOut(duration: 0.08)
         static let content = Animation.easeInOut(duration: 0.2)
         static let selection = Animation.spring(response: 0.3, dampingFraction: 0.86)
-        /// Switching tabs: the content cross-fades and the selected tab's glass slides across.
+        /// Switching tabs: the selected tab's glass slides across (the content switches at once).
         static let tab = Animation.easeInOut(duration: 0.22)
 
         /// True when the user turned on Reduce Motion (System Settings → Accessibility → Display).

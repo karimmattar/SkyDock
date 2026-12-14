@@ -21,6 +21,7 @@ final class AppServices: ObservableObject {
     let ssh = SSHService()
     let awake: KeepAwakeService
     let agents: AgentService
+    let usage: UsageService
     let hud: HUDService
     let camera = CameraService()
     let quickActions: QuickActionsService
@@ -29,8 +30,11 @@ final class AppServices: ObservableObject {
     let updates = UpdateChecker()
     let hotkeys = HotkeyManager()
     let uninstaller = UninstallService()
+    let systemActions: SystemActions
+    let systemAlerts: SystemAlerts
 
     lazy var router = CommandRouter(services: self)
+    lazy var commandBar = CommandBarController(services: self)
     private(set) var coordinator: ScreenCoordinator?
     private var ipcServer: UnixSocketServer?
     private var cancellables = Set<AnyCancellable>()
@@ -55,10 +59,14 @@ final class AppServices: ObservableObject {
         ports = PortsService(activities: activities, settings: settings)
         awake = KeepAwakeService(activities: activities, settings: settings)
         agents = AgentService(activities: activities, settings: settings)
+        usage = UsageService(settings: settings, activities: activities)
+        systemActions = SystemActions(activities: activities, settings: settings, permissions: permissions)
+        systemAlerts = SystemAlerts(activities: activities, settings: settings)
         hud = HUDService(activities: activities, settings: settings)
         quickActions = QuickActionsService(activities: activities, settings: settings)
         applyActivitySettings(settings.prefs)
         activities.actionHandler = { [weak self] action in self?.perform(action) }
+        agents.onTurnFinished = { [weak usage] in usage?.agentFinishedTurn() }
     }
 
     /// Starts all background services and the notch windows.
@@ -71,6 +79,7 @@ final class AppServices: ObservableObject {
         ports.start()
         agents.start()
         hud.start()
+        systemAlerts.start()
         ssh.reload()
         permissions.refresh()
         DispatchQueue.global(qos: .utility).async { CLIInstaller.repairStaleLinks() }
@@ -95,6 +104,8 @@ final class AppServices: ObservableObject {
             switch action {
             case .toggle: self.dock.toggle(keyboard: true)
             case .clipboard: self.dock.toggle(tab: .clipboard, keyboard: true)
+            case .commandBar: self.showCommandBar()
+            case .plainPaste: self.clipboard.pasteAsPlainText()
             }
         }
         registerHotkeys(settings.prefs)
@@ -163,7 +174,9 @@ final class AppServices: ObservableObject {
     private func settingsChanged(from old: Preferences, to new: Preferences) {
         applyActivitySettings(new)
         if old.toggleHotkey != new.toggleHotkey || old.toggleHotkeyEnabled != new.toggleHotkeyEnabled
-            || old.clipboardHotkey != new.clipboardHotkey || old.clipboardHotkeyEnabled != new.clipboardHotkeyEnabled {
+            || old.clipboardHotkey != new.clipboardHotkey || old.clipboardHotkeyEnabled != new.clipboardHotkeyEnabled
+            || old.commandBarHotkey != new.commandBarHotkey || old.commandBarHotkeyEnabled != new.commandBarHotkeyEnabled
+            || old.plainPasteHotkey != new.plainPasteHotkey || old.plainPasteHotkeyEnabled != new.plainPasteHotkeyEnabled {
             registerHotkeys(new)
         }
         if old.replaceSystemHUD != new.replaceSystemHUD || old.showVolumeHUD != new.showVolumeHUD
@@ -173,11 +186,14 @@ final class AppServices: ObservableObject {
         if old.showSystemPorts != new.showSystemPorts || old.notifyNewDevServers != new.notifyNewDevServers {
             ports.settingsChanged()
         }
-        if old.clipboardEnabled != new.clipboardEnabled {
-            new.clipboardEnabled ? clipboard.start() : clipboard.stop()
+        if old.clipboardEnabled != new.clipboardEnabled || old.clipboardAutoClearMinutes != new.clipboardAutoClearMinutes {
+            clipboard.updateRunning()
         }
         if old.watchDownloads != new.watchDownloads {
             new.watchDownloads ? downloads.start() : downloads.stop()
+        }
+        if old.agentUsageEnabled != new.agentUsageEnabled {
+            usage.settingsChanged()
         }
         if old.meetingLeadMinutes != new.meetingLeadMinutes {
             calendar.reload()
@@ -197,6 +213,19 @@ final class AppServices: ObservableObject {
     private func registerHotkeys(_ prefs: Preferences) {
         hotkeys.register(.toggle, combo: prefs.toggleHotkeyEnabled ? prefs.toggleHotkey : nil)
         hotkeys.register(.clipboard, combo: prefs.clipboardHotkeyEnabled ? prefs.clipboardHotkey : nil)
+        hotkeys.register(.commandBar, combo: prefs.commandBarHotkeyEnabled ? prefs.commandBarHotkey : nil)
+        hotkeys.register(.plainPaste, combo: prefs.plainPasteHotkeyEnabled ? prefs.plainPasteHotkey : nil)
+    }
+
+    /// Opens the Command Bar (closing the island first, so the two never compete for keys).
+    /// Pressing the shortcut again closes it.
+    func showCommandBar(query: String? = nil) {
+        if commandBar.isVisible && query == nil {
+            commandBar.hide()
+            return
+        }
+        dock.collapse()
+        commandBar.show(query: query)
     }
 
     private func observeMenus() {

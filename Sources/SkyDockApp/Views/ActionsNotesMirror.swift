@@ -11,6 +11,14 @@ struct ActionsTab: View {
     @EnvironmentObject var services: AppServices
 
     var body: some View {
+        VStack(spacing: 8) {
+            SystemToolsRow()
+            quickActionsGrid
+        }
+    }
+
+    @ViewBuilder
+    private var quickActionsGrid: some View {
         let actions = settings.prefs.quickActions
         if actions.isEmpty {
             EmptyStateView(symbol: "bolt", title: "No quick actions",
@@ -36,6 +44,56 @@ struct ActionsTab: View {
                     PillButton(title: "Edit", symbol: "slider.horizontal.3") { services.openSettings(.actions) }
                 }
             }
+        }
+    }
+}
+
+/// Built-in tools: screen text, QR codes, color picker and system toggles, one click each.
+struct SystemToolsRow: View {
+    @EnvironmentObject var services: AppServices
+    @EnvironmentObject var settings: SettingsStore
+
+    private struct Tool: Identifiable {
+        let id: String
+        let symbol: String
+        let title: String
+        /// Screen tools need the island out of the way first.
+        var collapsesIsland = false
+        let run: (AppServices) -> Void
+    }
+
+    private static let tools: [Tool] = [
+        Tool(id: "text", symbol: "text.viewfinder", title: "Copy Text from Screen", collapsesIsland: true) { $0.systemActions.readFromScreen(.text) },
+        Tool(id: "qr", symbol: "qrcode.viewfinder", title: "Scan QR Code on Screen", collapsesIsland: true) { $0.systemActions.readFromScreen(.qrCode) },
+        Tool(id: "color", symbol: "eyedropper.halffull", title: "Pick a Color", collapsesIsland: true) { $0.systemActions.pickColor() },
+        Tool(id: "lock", symbol: "lock.fill", title: "Lock Screen", collapsesIsland: true) { $0.systemActions.lockScreen() },
+        Tool(id: "sleep", symbol: "moon.zzz.fill", title: "Sleep Displays", collapsesIsland: true) { $0.systemActions.sleepDisplays() },
+        Tool(id: "dark", symbol: "circle.lefthalf.filled", title: "Toggle Dark Mode") { $0.systemActions.toggleDarkMode() },
+        Tool(id: "eject", symbol: "eject.fill", title: "Eject All Disks") { $0.systemActions.ejectAll() },
+        Tool(id: "mic", symbol: "mic.slash.fill", title: "Mute or Unmute the Microphone") { $0.systemActions.toggleMicrophone() },
+    ]
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Self.tools) { tool in
+                IconButton(symbol: tool.symbol, size: 13, help: tool.title) {
+                    if tool.collapsesIsland {
+                        services.dock.collapse()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { tool.run(services) }
+                    } else {
+                        tool.run(services)
+                    }
+                }
+                .frame(width: 30, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.islandCard))
+                .accessibilityLabel(tool.title)
+            }
+            Spacer(minLength: 4)
+            PillButton(title: settings.prefs.commandBarHotkeyEnabled ? "Command Bar \(settings.prefs.commandBarHotkey.displayString)" : "Command Bar",
+                       symbol: "magnifyingglass") {
+                services.showCommandBar()
+            }
+            .help("Search apps, actions and clipboard from anywhere")
         }
     }
 }

@@ -41,7 +41,8 @@ too.
 | ⏱ | [Timers](timers.md) | Countdowns, Pomodoro and a stopwatch, ticking beside the camera. |
 | 📝 | [Notes](notes.md) | A scratchpad that saves itself. |
 | 🪞 | [Mirror](mirror.md) | Check how you look before a call. |
-| ⚡️ | [Quick Actions](quick-actions.md) | Launch apps, folders, websites, Shortcuts and scripts in one click. |
+| ⚡️ | [Quick Actions](quick-actions.md) | Launch apps, folders, websites, Shortcuts and scripts in one click, plus everyday Mac tools. |
+| 🔍 | [Command Bar](command-bar.md) | One shortcut for apps, Mac commands, text from the screen, sums and conversions. |
 | 📟 | [System monitor](system.md) | CPU, memory, network, disk and battery, and what's using them. |
 
 ## For developers
@@ -49,7 +50,7 @@ too.
 | | Feature | What it does for you |
 |---|---|---|
 | 🖥 | [Developer tools](developer-tools.md) | Every running dev server and port, SSH hosts, and Keep Awake. |
-| 🤖 | [AI coding agents](ai-agents.md) | See what Claude Code, Codex and Gemini CLI are doing, and know when one needs you. |
+| 🤖 | [AI coding agents](ai-agents.md) | See what Claude Code, Codex and Gemini CLI are doing, know when one needs you, and track usage and limits. |
 | ⌨️ | [Automation](automation.md) | The `skydock` command, `skydock://` links, and alerts when long commands finish. |
 
 ## Make it yours, and get help
@@ -72,6 +73,11 @@ too.
 | Stop my Mac from sleeping during a download or a build | [Developer tools → Keep Awake](developer-tools.md#keep-awake) |
 | Know when my build or tests finish | [Automation → Long commands](automation.md#get-told-when-long-commands-finish) |
 | Know when Claude Code needs me | [AI coding agents](ai-agents.md) |
+| See how much of my Claude or Codex plan I've used | [AI coding agents → Usage and limits](ai-agents.md#usage-and-limits) |
+| Open apps and run Mac commands from the keyboard | [Command Bar](command-bar.md) |
+| Copy text out of a picture or a video call | [Command Bar → Screen tools](command-bar.md#screen-tools) |
+| Paste without the formatting | [Clipboard → Paste as plain text](clipboard.md#paste-as-plain-text) |
+| Stop sites tracking the links I share | [Clipboard → Privacy](clipboard.md#privacy) |
 | Use SkyDock on an external display | [The island → Other displays](the-island.md#macs-without-a-notch-and-external-displays) |
 | Remove SkyDock completely | [Privacy → Uninstall](privacy.md#uninstall-skydock) |
 

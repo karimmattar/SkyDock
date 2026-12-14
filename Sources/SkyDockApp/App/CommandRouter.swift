@@ -143,6 +143,10 @@ final class CommandRouter {
             services.dock.collapse()
             return .success()
 
+        case IPCCommand.commandBar:
+            services.showCommandBar(query: trusted ? p["query"] : nil)
+            return .success()
+
         case IPCCommand.shelfAdd:
             let urls = (p["paths"] ?? "")
                 .split(separator: "\n")

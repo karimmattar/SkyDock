@@ -244,6 +244,47 @@ struct SettingRow<Trailing: View>: View {
     }
 }
 
+/// A pop-up menu for a settings row. The User Guide's offscreen renders can't capture AppKit's
+/// pop-up button (it comes out as an empty box), so while rendering it draws a lookalike that
+/// shows the selected value.
+struct MenuPicker<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
+    var width: CGFloat = 180
+
+    var body: some View {
+        if MenuPickerRendering.standIn {
+            HStack(spacing: 6) {
+                Text(options.first { $0.value == selection }?.title ?? "").lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 9)
+            .frame(width: width, height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color(nsColor: .controlColor))
+                    .shadow(color: .black.opacity(0.12), radius: 0.5, y: 0.5)
+            )
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        } else {
+            Picker("", selection: $selection) {
+                ForEach(options.indices, id: \.self) { Text(options[$0].title).tag(options[$0].value) }
+            }
+            .labelsHidden()
+            .frame(width: width)
+        }
+    }
+}
+
+enum MenuPickerRendering {
+    /// Set by SnapshotRenderer before it renders; never in normal use.
+    static var standIn = false
+}
+
 struct ToggleRow: View {
     let title: String
     var subtitle: String? = nil
@@ -282,18 +323,12 @@ struct GeneralSettings: View {
             }
             SettingsGroup(title: "Displays") {
                 SettingRow(title: "Show the island on") {
-                    Picker("", selection: $settings.prefs.displayPlacement) {
-                        ForEach(DisplayPlacement.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 180)
+                    MenuPicker(selection: $settings.prefs.displayPlacement,
+                               options: DisplayPlacement.allCases.map { ($0, $0.title) })
                 }
                 SettingRow(title: "On displays without a notch", subtitle: "External monitors and older MacBooks get a virtual notch.") {
-                    Picker("", selection: $settings.prefs.virtualNotchStyle) {
-                        ForEach(VirtualNotchStyle.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 180)
+                    MenuPicker(selection: $settings.prefs.virtualNotchStyle,
+                               options: VirtualNotchStyle.allCases.map { ($0, $0.title) })
                 }
                 ToggleRow(title: "Hide while an app is full screen", subtitle: "Videos, games and presentations stay distraction-free. The shortcut still opens the island.",
                           isOn: $settings.prefs.hideInFullscreen)
@@ -424,11 +459,8 @@ struct BehaviorSettings: View {
             }
             SettingsGroup(title: "Tabs") {
                 SettingRow(title: "Open to") {
-                    Picker("", selection: $settings.prefs.defaultTab) {
-                        ForEach(settings.prefs.visibleTabs, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 180)
+                    MenuPicker(selection: $settings.prefs.defaultTab,
+                               options: settings.prefs.visibleTabs.map { ($0, $0.title) })
                 }
                 ToggleRow(title: "Remember the last tab", isOn: $settings.prefs.rememberLastTab)
             }
@@ -508,9 +540,11 @@ struct ActivitiesSettings: View {
                 }
                 ToggleRow(title: "Show downloads", subtitle: "Progress for files arriving in ~/Downloads, with Add to Shelf.",
                           isOn: $settings.prefs.watchDownloads)
+                ToggleRow(title: "System alerts", subtitle: "Warn when memory runs low, the Mac runs hot or the disk is nearly full.",
+                          isOn: $settings.prefs.systemAlerts)
             }
             SettingsGroup(title: "Volume & brightness",
-                          footer: "Replacing the system HUD intercepts the volume/brightness keys (requires Accessibility). Without it, SkyDock shows volume changes alongside the macOS HUD; brightness needs this option.") {
+                          footer: "SkyDock shows volume and brightness changes next to the macOS HUD. To show only SkyDock's, replace the system HUD: it handles the volume and brightness keys itself and needs Accessibility. Brightness is for the built-in display.") {
                 ToggleRow(title: "Show volume changes", isOn: $settings.prefs.showVolumeHUD)
                 ToggleRow(title: "Show brightness changes", isOn: $settings.prefs.showBrightnessHUD)
                 ToggleRow(title: "Replace the system HUD", isOn: Binding(get: { settings.prefs.replaceSystemHUD }, set: { on in
@@ -544,6 +578,18 @@ struct ClipboardSettings: View {
                         settings.prefs.clipboardPasteOnSelect = on
                         if on && !AXIsProcessTrusted() { services.permissions.requestAccessibility() }
                     }))
+            }
+            SettingsGroup(title: "Privacy", footer: "Clearing empties the system clipboard only; your saved history stays until you clear it in the Clipboard tab.") {
+                ToggleRow(title: "Remove tracking from copied links",
+                          subtitle: "Strips utm_, fbclid, gclid and similar parameters as you copy a link.",
+                          isOn: $settings.prefs.clipboardCleanLinks)
+                SettingRow(title: "Clear the clipboard after",
+                           subtitle: "Useful after copying a password or a one-time code.") {
+                    MenuPicker(selection: $settings.prefs.clipboardAutoClearMinutes,
+                               options: [(0, "Never"), (1, "1 minute"), (5, "5 minutes"), (15, "15 minutes"), (60, "1 hour")],
+                               width: 130)
+                }
+                ToggleRow(title: "Clear the clipboard when the screen locks", isOn: $settings.prefs.clipboardClearOnLock)
             }
             SettingsGroup(title: "Never record from these apps", footer: "Bundle identifiers, e.g. com.1password.1password") {
                 ForEach(settings.prefs.clipboardExcludedApps, id: \.self) { bundle in
@@ -699,6 +745,16 @@ struct AgentSettings: View {
                 ToggleRow(title: "When an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
                 ToggleRow(title: "When an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
                 ToggleRow(title: "Play a sound", isOn: $settings.prefs.agentSound)
+            }
+            SettingsGroup(title: "Usage & Limits",
+                          footer: "Read only on this Mac, from ~/.claude/projects and ~/.codex/sessions; nothing is sent anywhere. The dollar figure is what the same tokens would cost at public API prices, not what your plan charges. Also in Terminal: skydock usage") {
+                ToggleRow(title: "Show token usage and plan limits",
+                          subtitle: "Today's tokens and API value, the last 7 days, Claude's 5-hour window and Codex's limits, in the Agents tab.",
+                          isOn: $settings.prefs.agentUsageEnabled)
+                ToggleRow(title: "Warn when a Codex limit is almost used up",
+                          subtitle: "A banner at \(Int(UsageService.warningPercent))%, with the time it resets.",
+                          isOn: $settings.prefs.agentLimitWarnings)
+                    .disabled(!settings.prefs.agentUsageEnabled)
             }
         }
         .onAppear { agents.refreshInstallState() }
@@ -862,11 +918,12 @@ struct QuickActionEditor: View {
 
 struct ShortcutSettings: View {
     @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var services: AppServices
     private static let islandKeys = [["⌘1 … ⌘9", "Switch tabs"], ["Esc", "Close the island"], ["⌘W", "Close the island"], ["⌘,", "Settings"]]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            SettingsGroup(title: "Global shortcuts", footer: "Shortcuts work everywhere and need no special permission. Click a shortcut, then press the new key combination (it must include ⌘, ⌥ or ⌃; ⇧ is optional).") {
+            SettingsGroup(title: "Global shortcuts", footer: "Shortcuts work everywhere. Only plain-text paste needs a permission (Accessibility). Click a shortcut, then press the new key combination (it must include ⌘, ⌥ or ⌃; ⇧ is optional).") {
                 SettingRow(title: "Open / close the island") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.toggleHotkey)
@@ -877,6 +934,21 @@ struct ShortcutSettings: View {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.clipboardHotkey)
                         Toggle("", isOn: $settings.prefs.clipboardHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                    }
+                }
+                SettingRow(title: "Open the Command Bar", subtitle: "Search apps, SkyDock, system actions, clipboard history, sums and unit conversions.") {
+                    HStack {
+                        KeyRecorder(combo: $settings.prefs.commandBarHotkey)
+                        Toggle("", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                    }
+                }
+                SettingRow(title: "Paste as plain text", subtitle: "Pastes without formatting and keeps the original on the clipboard. Needs Accessibility.") {
+                    HStack {
+                        KeyRecorder(combo: $settings.prefs.plainPasteHotkey)
+                        Toggle("", isOn: Binding(get: { settings.prefs.plainPasteHotkeyEnabled }, set: { on in
+                            settings.prefs.plainPasteHotkeyEnabled = on
+                            if on && !AXIsProcessTrusted() { services.permissions.requestAccessibility() }
+                        })).toggleStyle(.switch).labelsHidden()
                     }
                 }
             }
@@ -963,18 +1035,38 @@ struct KeyCaptureView: NSViewRepresentable {
 struct PermissionsSettings: View {
     @ObservedObject var permissions: PermissionsCenter
     @EnvironmentObject var services: AppServices
+    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        SettingsGroup(title: "Permissions", footer: "Every permission is optional. SkyDock works without them; each one unlocks the feature described.") {
+        SettingsGroup(title: "Permissions", footer: "Every permission is optional. SkyDock works without them; each one unlocks the feature described. To take one back, turn SkyDock off in System Settings → Privacy & Security.") {
             ForEach(PermissionKind.allCases) { kind in
+                let uses = kind.uses(settings.prefs)
+                let active = uses.filter(\.active).map(\.feature)
+                let unused = permissions.granted[kind] == true && active.isEmpty
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: kind.symbol).font(.title3).frame(width: 26).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(kind.title)
                         Text(kind.purpose).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if unused {
+                            Label("Nothing you have turned on uses this any more. You can switch it off in System Settings.",
+                                  systemImage: "exclamationmark.circle")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else if !active.isEmpty, kind != .automation {
+                            Text("Used by: " + active.joined(separator: ", "))
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer()
-                    status(kind)
+                    if unused {
+                        Button("Open Settings") { permissions.openSettings(kind) }
+                    } else {
+                        status(kind)
+                    }
                 }
             }
             Button("Refresh") { permissions.refresh() }
@@ -998,6 +1090,8 @@ struct PermissionsSettings: View {
                 case .calendar: services.calendar.requestCalendarAccess()
                 case .reminders: services.calendar.requestRemindersAccess()
                 case .camera: services.camera.requestAccess { _ in permissions.refresh() }
+                case .screenRecording:
+                    if !CGRequestScreenCaptureAccess() { permissions.openSettings(kind) }
                 case .automation: permissions.openSettings(kind)
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { permissions.refresh() }

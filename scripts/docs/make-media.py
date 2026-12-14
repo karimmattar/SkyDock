@@ -75,6 +75,9 @@ ISLAND_IMAGES = {
     "84-compact-awake": "activity-keep-awake",
     "85-compact-pomodoro": "activity-pomodoro",
     "86-expanded-shelf-drop": "shelf-drop",
+    "88-banner-memory": "banner-memory",
+    "89-banner-disk": "banner-disk-full",
+    "90-banner-usage-limit": "banner-usage-limit",
 }
 WINDOW_IMAGES = {
     "40-settings-general": "settings-general",
@@ -97,6 +100,9 @@ WINDOW_IMAGES = {
     "60-tour-1": "tour-welcome",
     "61-tour-2": "tour-permissions",
     "62-tour-3": "tour-developers",
+    "65-command-bar": "command-bar",
+    "66-command-bar-search": "command-bar-search",
+    "67-command-bar-convert-dark": "command-bar-convert",
 }
 
 
@@ -169,23 +175,23 @@ STORY: list[Shot] = [
     Shot("01-idle", 2.0, INTRO, zoom=1.0, cursor=(1180, 620), logo=True),
     Shot("70-peek-media", 1.6, ("Music in the notch", "Artwork, live audio bars and the track at a glance"), zoom=1.33, cursor=(905, 52)),
     Shot("10-expanded-home", 2.0, ("Hover to open", "Controls, today's meetings and reminders in one place"), cursor=(1392, 238)),
-    Shot("71-hud-volume", 1.0, ("Volume and brightness, right where you look", "A clean HUD in the notch"), zoom=1.33),
-    Shot("72-hud-brightness", 1.0, ("Volume and brightness, right where you look", "A clean HUD in the notch"), zoom=1.33),
+    Shot("71-hud-volume", 1.2, ("Volume and brightness, right where you look", "A clean HUD in the notch"), zoom=1.33),
     Shot("76-banner-meeting", 1.6, ("Never miss a meeting", "A heads-up when it starts, with a one-click Join"), zoom=1.33, cursor=(1090, 118)),
     Shot("86-expanded-shelf-drop", 1.3, ("A shelf for your files", "Drop files on the notch, drag them out anywhere, AirDrop in one move"), cursor=(800, 330), dragging_file=True),
     Shot("11-expanded-shelf", 1.5, ("A shelf for your files", "Drop files on the notch, drag them out anywhere, AirDrop in one move"), cursor=(790, 320)),
-    Shot("12-expanded-clipboard", 1.8, ("Clipboard history", "Search everything you copied. Passwords are skipped."), cursor=(640, 205)),
+    Shot("12-expanded-clipboard", 1.6, ("Clipboard history", "Search everything you copied. Passwords are skipped."), cursor=(640, 205)),
     Shot("85-compact-pomodoro", 1.2, ("Focus timers", "Countdowns and Pomodoro tick beside the camera"), zoom=1.33),
     Shot("15-expanded-timer", 1.4, ("Focus timers", "Countdowns and Pomodoro tick beside the camera"), cursor=(700, 345)),
-    Shot("73-compact-charging", 1.3, ("Battery at a glance", "Charging, low battery and health"), zoom=1.33),
-    Shot("81-banner-agent", 1.5, ("Your AI agents, in sight", "Know when Claude Code, Codex or Gemini CLI needs you"), zoom=1.33),
-    Shot("14-expanded-agents", 1.6, ("Your AI agents, in sight", "Know when Claude Code, Codex or Gemini CLI needs you"), cursor=(720, 190)),
+    Shot("81-banner-agent", 1.5, ("Your AI agents, in sight", "Know when one needs you, and what today's work cost"), zoom=1.33),
+    Shot("14-expanded-agents", 1.6, ("Your AI agents, in sight", "Know when one needs you, and what today's work cost"), cursor=(720, 190)),
     Shot("04-banner-command", 1.5, ("Long commands report back", "Exit status and time, the moment your build finishes"), zoom=1.33),
     Shot("82-banner-dev-server", 1.3, ("Built for developers", "Dev servers, ports, SSH hosts and Keep Awake"), zoom=1.33, cursor=(1118, 118)),
     Shot("13-expanded-dev", 1.5, ("Built for developers", "Dev servers, ports, SSH hosts and Keep Awake"), cursor=(560, 230)),
     Shot("16-expanded-system", 1.4, ("Your Mac's vitals", "CPU, memory, network and battery, measured only while you look"), cursor=(1230, 260)),
     Shot("17-expanded-actions", 1.4, ("Quick Actions", "Apps, folders, links, Shortcuts and scripts, one click away"), cursor=(900, 280)),
-    Shot("01-idle", 2.1, ("Free and open source", "Apple silicon and Intel · macOS 13 or later"), zoom=1.0, cursor=None, logo=True),
+    Shot("68-command-bar-desktop", 1.4, ("One shortcut for everything", "⌃⌥K: apps, Mac commands, sums and conversions"), cursor=None),
+    Shot("69-command-bar-desktop-convert", 1.2, ("One shortcut for everything", "⌃⌥K: apps, Mac commands, sums and conversions"), cursor=None),
+    Shot("01-idle", 1.8, ("Free and open source", "Apple silicon and Intel · macOS 13 or later"), zoom=1.0, cursor=None, logo=True),
 ]
 
 

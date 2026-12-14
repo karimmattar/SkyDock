@@ -63,13 +63,15 @@ the background. **Restore Default Order** brings everything back.
 - Low battery warning level.
 - Download progress.
 - Volume and brightness HUD.
+- System alerts: low memory, a hot Mac or a nearly full disk.
 
 [More about live activities →](live-activities.md#choose-what-appears)
 
 ## Clipboard
 
-History on or off, how many items to keep, skipping passwords, paste-on-select, and apps to
-never record from. [More about Clipboard →](clipboard.md#settings)
+History on or off, how many items to keep, skipping passwords, paste-on-select, apps to never
+record from, and privacy: removing tracking from copied links, clearing the clipboard after a
+while or when the screen locks. [More about Clipboard →](clipboard.md#settings)
 
 ## Developer
 
@@ -85,8 +87,8 @@ never record from. [More about Clipboard →](clipboard.md#settings)
 
 ## AI Agents
 
-Hook switches for Claude Code, Codex and Gemini CLI, and when to notify you.
-[More about AI agents →](ai-agents.md)
+Hook switches for Claude Code, Codex and Gemini CLI, when to notify you, and the usage panel
+with its limit warning. [More about AI agents →](ai-agents.md)
 
 ## Timers
 
@@ -104,17 +106,21 @@ Add, edit, reorder and remove actions. [More about Quick Actions →](quick-acti
 |---|---|
 | Open / close the island | <kbd>⌃⌥Space</kbd> |
 | Open clipboard history | <kbd>⌃⌥V</kbd> |
+| Open the [Command Bar](command-bar.md) | <kbd>⌃⌥K</kbd> |
+| Paste as plain text | <kbd>⌃⌥⇧V</kbd>, off until you switch it on |
 
 To change one:
 1. Click it.
 2. Press the new keys. They must include <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd>;
    <kbd>⇧</kbd> is optional. Press <kbd>Esc</kbd> to cancel.
 
-Each shortcut has its own on/off switch. Shortcuts need no special permission.
+Each shortcut has its own on/off switch. Only **Paste as plain text** needs a permission
+(Accessibility), because it presses <kbd>⌘V</kbd> for you.
 
 ## Permissions
 
-The state of each optional permission, with **Grant…** buttons. [More about permissions →](permissions.md)
+The state of each optional permission, with **Grant…** buttons, and which of your features use
+it. [More about permissions →](permissions.md)
 
 ## Storage
 

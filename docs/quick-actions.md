@@ -1,9 +1,9 @@
 # Quick Actions
 
-<p align="center"><img src="images/tab-actions.png" width="720" alt="The Actions tab: tiles for Terminal, Downloads, Screenshot, Sleep Display, Dark Mode and more"></p>
+<p align="center"><img src="images/tab-actions.png" width="720" alt="The Actions tab: a row of Mac tools and a Command Bar button above tiles for Terminal, Downloads, Screenshot, Activity Monitor and Flush Brew"></p>
 
-A one-click launcher in your notch. Open apps, folders and websites, or run Shortcuts and
-scripts, from anywhere.
+A one-click launcher in your notch. Open apps, folders and websites, run Shortcuts and
+scripts, and reach everyday Mac tools, from anywhere.
 
 **Why you'll love it**: the things you do ten times a day become a single click, and they're
 always the same distance away.
@@ -15,6 +15,24 @@ always the same distance away.
 - Running a Shortcut.
 - Updating your tools.
 
+## Mac tools, built in
+
+The row at the top of the tab is always there, one click each:
+
+| Tool | What it does |
+|---|---|
+| **Copy Text from Screen** | Drag over any area; its text is copied. Read on your Mac, never uploaded |
+| **Scan QR Code on Screen** | Drag over a QR code or barcode; its contents are copied |
+| **Pick a Color** | Click anywhere on screen; the colour's hex value is copied |
+| **Lock Screen** | Locks your Mac right away |
+| **Sleep Displays** | Turns the screens off; your Mac keeps running |
+| **Toggle Dark Mode** | Switches between Light and Dark |
+| **Eject All Disks** | Safely ejects every external disk and disk image |
+| **Mute or Unmute the Microphone** | Mutes or unmutes your microphone, handy before a call |
+
+The **Command Bar** button opens the [Command Bar](command-bar.md), where these tools and many
+more are a few letters away.
+
 ## Ready to go
 
 SkyDock comes with these actions:
@@ -24,10 +42,7 @@ SkyDock comes with these actions:
 | **Terminal** | Opens Terminal |
 | **Downloads** | Opens your Downloads folder |
 | **Screenshot** | Select an area; the picture goes to your clipboard |
-| **Sleep Display** | Turns the screen off |
-| **Dark Mode** | Switches between Light and Dark. The first time, macOS asks to allow controlling System Events |
 | **Activity Monitor** | Opens Activity Monitor |
-| **Color Meter** | Opens Digital Color Meter |
 | **Flush Brew** | Updates and cleans up Homebrew |
 
 While an action runs, a small spinner shows beside the notch.
@@ -66,8 +81,9 @@ Reorder actions with **▲ ▼**, change one with **Edit** and delete one with t
 
 ## Permissions
 
-None. Actions that control other apps (like Dark Mode) may trigger a one-time macOS prompt.
+None for your own actions. Of the built-in tools, Copy Text and Scan QR Code need
+[Screen Recording](permissions.md), and Dark Mode asks once to control System Events.
 
 ---
 
-← [Mirror](mirror.md) · [User Guide](README.md) · [System monitor](system.md) →
+← [Mirror](mirror.md) · [User Guide](README.md) · [Command Bar](command-bar.md) →

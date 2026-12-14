@@ -171,16 +171,13 @@ public struct QuickAction: Codable, Equatable, Identifiable, Hashable {
         self.showOutput = showOutput
     }
 
+    /// Starting set for new installs. System toggles (sleep displays, dark mode, color picker,
+    /// lock screen…) are built in, in the Actions tab's tool row and the Command Bar.
     public static let defaults: [QuickAction] = [
         QuickAction(title: "Terminal", symbol: "terminal", kind: .openApp, value: "com.apple.Terminal"),
         QuickAction(title: "Downloads", symbol: "arrow.down.circle", kind: .openFolder, value: "~/Downloads"),
         QuickAction(title: "Screenshot", symbol: "camera.viewfinder", kind: .shell, value: "screencapture -i -c", showOutput: false),
-        QuickAction(title: "Sleep Display", symbol: "moon.zzz", kind: .shell, value: "pmset displaysleepnow", showOutput: false),
-        QuickAction(title: "Dark Mode", symbol: "circle.lefthalf.filled", kind: .shell,
-                    value: "osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode'",
-                    showOutput: false),
         QuickAction(title: "Activity Monitor", symbol: "waveform.path.ecg", kind: .openApp, value: "com.apple.ActivityMonitor"),
-        QuickAction(title: "Color Meter", symbol: "eyedropper", kind: .openApp, value: "com.apple.DigitalColorMeter"),
         QuickAction(title: "Flush Brew", symbol: "mug", kind: .shell, value: "brew update && brew upgrade && brew cleanup"),
     ]
 }
@@ -225,6 +222,8 @@ public struct Preferences: Codable, Equatable {
     public var showVolumeHUD = true
     public var showBrightnessHUD = true
     public var replaceSystemHUD = false
+    /// Warn about low memory, overheating and a nearly full disk.
+    public var systemAlerts = true
 
     // Clipboard
     public var clipboardEnabled = true
@@ -236,6 +235,12 @@ public struct Preferences: Codable, Equatable {
         "com.dashlane.dashlanephonefinal",
     ]
     public var clipboardPasteOnSelect = false
+    /// Remove tracking parameters (utm_*, fbclid, gclid…) from links as they are copied.
+    public var clipboardCleanLinks = false
+    /// Empty the system clipboard this many minutes after the last copy (0 = never). History is kept.
+    public var clipboardAutoClearMinutes: Int = 0
+    /// Empty the system clipboard when the screen locks. History is kept.
+    public var clipboardClearOnLock = false
 
     // Developer
     public var showSystemPorts = false
@@ -246,6 +251,10 @@ public struct Preferences: Codable, Equatable {
     public var agentNotifyOnWaiting = true
     public var agentNotifyOnDone = true
     public var agentSound = true
+    /// Read Claude Code's and Codex's local logs for token usage and plan limits.
+    public var agentUsageEnabled = true
+    /// Warn when a Codex plan limit is nearly used up.
+    public var agentLimitWarnings = true
 
     // Timers
     public var pomodoro = PomodoroConfig()
@@ -265,6 +274,11 @@ public struct Preferences: Codable, Equatable {
     public var toggleHotkeyEnabled = true
     public var clipboardHotkey = KeyCombo(keyCode: 9, modifiers: KeyCombo.control | KeyCombo.option)
     public var clipboardHotkeyEnabled = true
+    public var commandBarHotkey = KeyCombo(keyCode: 40, modifiers: KeyCombo.control | KeyCombo.option)
+    public var commandBarHotkeyEnabled = true
+    /// Pastes the clipboard as plain text into the front app (needs Accessibility).
+    public var plainPasteHotkey = KeyCombo(keyCode: 9, modifiers: KeyCombo.control | KeyCombo.option | KeyCombo.shift)
+    public var plainPasteHotkeyEnabled = false
 
     // Keep awake
     public var awakeKeepsDisplayOn = true

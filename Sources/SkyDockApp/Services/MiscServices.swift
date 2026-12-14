@@ -190,7 +190,7 @@ final class NotesStore: ObservableObject {
 // MARK: - Permissions
 
 enum PermissionKind: String, CaseIterable, Identifiable {
-    case accessibility, calendar, reminders, camera, automation
+    case accessibility, calendar, reminders, camera, screenRecording, automation
 
     var id: String { rawValue }
 
@@ -200,6 +200,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .calendar: return "Calendars"
         case .reminders: return "Reminders"
         case .camera: return "Camera"
+        case .screenRecording: return "Screen Recording"
         case .automation: return "Automation"
         }
     }
@@ -210,7 +211,8 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .calendar: return "Show today's meetings with one-click join buttons."
         case .reminders: return "Show and complete reminders due today."
         case .camera: return "Mirror tab (camera preview). Only while the tab is open."
-        case .automation: return "Control Music/Spotify when the media bridge is unavailable."
+        case .screenRecording: return "Copy text and QR codes from an area of the screen you select. Only when you ask."
+        case .automation: return "Control Music/Spotify when the media bridge is unavailable, switch dark mode and empty the Trash."
         }
     }
 
@@ -220,7 +222,30 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .reminders: return "checklist"
         case .camera: return "camera"
+        case .screenRecording: return "rectangle.dashed.badge.record"
         case .automation: return "gearshape.2"
+        }
+    }
+
+    /// The features that use this permission, and whether each is turned on, so Settings can
+    /// say what a permission is for and point out one that nothing uses any more.
+    func uses(_ prefs: Preferences) -> [(feature: String, active: Bool)] {
+        let tabs = prefs.visibleTabs
+        switch self {
+        case .accessibility:
+            return [("System HUD replacement", prefs.replaceSystemHUD),
+                    ("Paste clipboard items", prefs.clipboardPasteOnSelect),
+                    ("Paste as plain text", prefs.plainPasteHotkeyEnabled)]
+        case .calendar:
+            return [("Meetings on Home", tabs.contains(.home) || prefs.isActivityEnabled(.meeting))]
+        case .reminders:
+            return [("Reminders on Home", tabs.contains(.home))]
+        case .camera:
+            return [("Mirror tab", tabs.contains(.mirror))]
+        case .screenRecording:
+            return [("Text and QR codes from the screen", prefs.commandBarHotkeyEnabled || tabs.contains(.actions))]
+        case .automation:
+            return [("Media controls fallback", true), ("Dark mode and Empty Trash actions", true)]
         }
     }
 
@@ -231,6 +256,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .calendar: anchor = "Privacy_Calendars"
         case .reminders: anchor = "Privacy_Reminders"
         case .camera: anchor = "Privacy_Camera"
+        case .screenRecording: anchor = "Privacy_ScreenCapture"
         case .automation: anchor = "Privacy_Automation"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
@@ -247,6 +273,7 @@ final class PermissionsCenter: ObservableObject {
         granted[.calendar] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .event))
         granted[.reminders] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .reminder))
         granted[.camera] = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        granted[.screenRecording] = CGPreflightScreenCaptureAccess()
     }
 
     func requestAccessibility() {
@@ -314,6 +341,8 @@ final class HotkeyManager {
     enum Action: UInt32 {
         case toggle = 1
         case clipboard = 2
+        case commandBar = 3
+        case plainPaste = 4
     }
 
     var handler: ((Action) -> Void)?

@@ -42,4 +42,4 @@ None.
 
 ---
 
-← [Quick Actions](quick-actions.md) · [User Guide](README.md) · [Developer tools](developer-tools.md) →
+← [Command Bar](command-bar.md) · [User Guide](README.md) · [Developer tools](developer-tools.md) →

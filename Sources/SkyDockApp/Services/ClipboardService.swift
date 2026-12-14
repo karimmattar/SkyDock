@@ -87,18 +87,115 @@ final class ClipboardService: ObservableObject {
         load()
     }
 
+    /// Watches the pasteboard while history is on or auto-clear is set. Polling pauses while
+    /// the screen is locked.
     func start() {
-        timer?.invalidate()
-        let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in self?.poll() }
-        timer.tolerance = 0.3
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        installLockObservers()
+        updateRunning()
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        autoClearWork?.cancel()
         saveNow()
+    }
+
+    /// Starts or stops polling to match the settings (history, or auto-clear alone).
+    func updateRunning() {
+        let prefs = settings.prefs
+        let wanted = (prefs.clipboardEnabled || prefs.clipboardAutoClearMinutes > 0) && !screenLocked
+        if wanted, timer == nil {
+            lastChangeCount = NSPasteboard.general.changeCount
+            let timer = Timer(timeInterval: 0.6, repeats: true) { [weak self] _ in self?.poll() }
+            timer.tolerance = 0.3
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        } else if !wanted, let timer {
+            timer.invalidate()
+            self.timer = nil
+        }
+        if prefs.clipboardAutoClearMinutes <= 0 { autoClearWork?.cancel() }
+    }
+
+    // MARK: Privacy: auto-clear and lock
+
+    private var screenLocked = false
+    private var autoClearWork: DispatchWorkItem?
+    private var lockObservers: [NSObjectProtocol] = []
+
+    private func installLockObservers() {
+        guard lockObservers.isEmpty else { return }
+        let center = DistributedNotificationCenter.default()
+        lockObservers.append(center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.screenLocked = true
+            if self.settings.prefs.clipboardClearOnLock { self.clearSystemClipboard() }
+            self.updateRunning()
+        })
+        lockObservers.append(center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.screenLocked = false
+            self?.updateRunning()
+        })
+    }
+
+    /// Empties the system clipboard; saved history stays.
+    func clearSystemClipboard() {
+        let pasteboard = NSPasteboard.general
+        guard !(pasteboard.types ?? []).isEmpty else { return }
+        pasteboard.clearContents()
+        lastChangeCount = pasteboard.changeCount
+    }
+
+    /// Clears the clipboard `clipboardAutoClearMinutes` after this copy, unless something else
+    /// was copied in the meantime.
+    private func scheduleAutoClear(for changeCount: Int) {
+        autoClearWork?.cancel()
+        let minutes = settings.prefs.clipboardAutoClearMinutes
+        guard minutes > 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard NSPasteboard.general.changeCount == changeCount else { return }
+            self?.clearSystemClipboard()
+        }
+        autoClearWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(minutes * 60), execute: work)
+    }
+
+    // MARK: Paste as plain text
+
+    /// Pastes the clipboard's text without formatting into the front app, then puts the
+    /// original (formatted) content back. Needs Accessibility to press ⌘V.
+    func pasteAsPlainText() {
+        let pasteboard = NSPasteboard.general
+        guard AXIsProcessTrusted() else {
+            activities.post(Banner(key: "clipboard", leading: .symbol("accessibility", .warning), title: "Allow Accessibility",
+                                   body: "Paste as plain text presses ⌘V for you, which needs Accessibility.", style: .warning,
+                                   duration: 6, actionTitle: "Open Settings",
+                                   action: PermissionKind.accessibility.settingsURL.map { .openURL($0) }))
+            return
+        }
+        guard let text = pasteboard.string(forType: .string) else { return }
+        // Keep every representation of the original so it can be restored exactly.
+        let saved: [[NSPasteboard.PasteboardType: Data]] = (pasteboard.pasteboardItems ?? []).map { item in
+            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
+        }
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        ignoreNextChange = true
+        Self.simulatePaste()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            self.ignoreNextChange = false
+            guard pasteboard.string(forType: .string) == text else { return }
+            pasteboard.clearContents()
+            let restored = saved.map { representations -> NSPasteboardItem in
+                let item = NSPasteboardItem()
+                for (type, data) in representations { item.setData(data, forType: type) }
+                return item
+            }
+            pasteboard.writeObjects(restored)
+            self.lastChangeCount = pasteboard.changeCount
+        }
     }
 
     // MARK: Capture
@@ -108,6 +205,7 @@ final class ClipboardService: ObservableObject {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         lastChangeCount = count
+        scheduleAutoClear(for: count)
         if ignoreNextChange { ignoreNextChange = false; return }
         guard settings.prefs.clipboardEnabled, !isPaused else { return }
 
@@ -116,12 +214,27 @@ final class ClipboardService: ObservableObject {
         let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if let source, settings.prefs.clipboardExcludedApps.contains(source) { return }
 
-        if let content = readContent(pasteboard) {
+        if var content = readContent(pasteboard) {
+            if settings.prefs.clipboardCleanLinks, case let .text(text) = content,
+               let cleaned = cleanedLink(text) {
+                pasteboard.clearContents()
+                pasteboard.setString(cleaned, forType: .string)
+                lastChangeCount = pasteboard.changeCount
+                scheduleAutoClear(for: lastChangeCount)
+                content = .text(cleaned)
+            }
             insert(content, source: source)
         } else if !types.contains(.string), let image = readImageData(pasteboard) {
             // Only when there is no text: apps like Word also put an image of copied text on the pasteboard.
             storeImage(image.data, isPNG: image.isPNG, source: source)
         }
+    }
+
+    /// A copied web link without its tracking parameters, or nil if it has none.
+    private func cleanedLink(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count < 4000, ContentClassifier.isURL(trimmed) else { return nil }
+        return LinkCleaner.clean(trimmed)
     }
 
     private func readContent(_ pasteboard: NSPasteboard) -> ClipboardItem.Content? {
@@ -271,6 +384,7 @@ final class ClipboardService: ObservableObject {
             if let image = image(for: item) { pasteboard.writeObjects([image]) }
         }
         lastChangeCount = pasteboard.changeCount
+        scheduleAutoClear(for: lastChangeCount)
         // Bump to top.
         if let idx = items.firstIndex(where: { $0.id == item.id }) {
             var moved = items.remove(at: idx)

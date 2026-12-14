@@ -1,7 +1,7 @@
 import Foundation
 
 /// AI coding agents SkyDock knows how to track.
-public enum AgentKind: String, Codable, CaseIterable {
+public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case claude, codex, gemini, cursor, aider, opencode, copilot, generic
 
     public init(loose value: String) {

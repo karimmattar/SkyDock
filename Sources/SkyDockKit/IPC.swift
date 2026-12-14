@@ -48,10 +48,12 @@ public enum IPCCommand {
     /// removes anything by itself, and on purpose has no `skydock://` URL: only local tools
     /// that can reach the socket may ask.
     public static let uninstall = "uninstall"
+    /// Opens the Command Bar; from the socket, `query` pre-fills the search.
+    public static let commandBar = "commandbar"
 
     public static let all: Set<String> = [
         ping, status, notify, activityStart, activityUpdate, activityEnd, agent, commandFinished,
-        timerStart, timerStop, awake, open, toggle, collapse, shelfAdd, hud, uninstall,
+        timerStart, timerStop, awake, open, toggle, collapse, shelfAdd, hud, uninstall, commandBar,
     ]
 }
 

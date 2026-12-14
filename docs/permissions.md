@@ -13,13 +13,17 @@ grant any of them, or take them back, whenever you like.
 |---|---|---|
 | **Calendars** | Today's meetings on Home, one-click **Join**, a heads-up before meetings start | No meetings appear |
 | **Reminders** | Reminders due today on Home, ticked off from the notch | No reminders appear |
-| **Accessibility** | SkyDock's HUD instead of the macOS volume and brightness HUD; pasting a clipboard item as you pick it | Volume changes still show in the notch, next to the macOS HUD. Picking a clipboard item copies it, ready for <kbd>⌘V</kbd> |
+| **Accessibility** | SkyDock's HUD instead of the macOS volume and brightness HUD; pasting a clipboard item as you pick it; paste as plain text | Volume and brightness changes still show in the notch, next to the macOS HUD. Picking a clipboard item copies it, ready for <kbd>⌘V</kbd> |
 | **Camera** | The Mirror tab, a camera preview. The camera is on only while that tab is open | Mirror asks for access |
-| **Automation** | Controlling Music and Spotify in a rare fallback mode | Only needed if SkyDock can't use the normal media controls |
+| **Screen Recording** | **Copy Text from Screen** and **Scan QR Code on Screen**. SkyDock looks only at the area you select, only when you ask, and reads it on your Mac | Those two tools ask for access |
+| **Automation** | **Toggle Dark Mode** and **Empty Trash**; controlling Music and Spotify in a rare fallback mode | macOS asks the first time you use one |
 
-SkyDock never asks for Full Disk Access, Screen Recording, Microphone, Location, Contacts or
-Input Monitoring. It doesn't use Notification Center either: everything it tells you appears
-in the island.
+SkyDock never asks for Full Disk Access, Microphone, Location, Contacts or Input Monitoring. It
+doesn't use Notification Center either: everything it tells you appears in the island.
+
+**Know what each permission is for.** Under each permission, **Settings → Permissions** lists
+the features you have turned on that use it. If nothing you use needs a permission any more,
+SkyDock says so and offers to open System Settings, so you can switch it off.
 
 ## Grant a permission
 
@@ -31,7 +35,9 @@ You can do it any of these ways:
 
   <p align="center"><img src="images/tour-permissions.png" width="520" alt="The welcome tour's Optional permissions page"></p>
 - **When you use a feature**: opening the Mirror tab asks for the camera. Turning on **Replace
-  the system HUD** or **Paste when selecting an item** asks for Accessibility.
+  the system HUD** or **Paste when selecting an item** asks for Accessibility. **Copy Text from
+  Screen** asks for Screen Recording; after you allow it, macOS may ask you to quit and reopen
+  SkyDock.
 
 ### Accessibility, step by step
 
@@ -46,7 +52,7 @@ You can do it any of these ways:
 macOS asks only once. To change your mind, turn it on yourself:
 
 1. Open **System Settings → Privacy & Security**.
-2. Choose **Calendars**, **Reminders** or **Camera**.
+2. Choose **Calendars**, **Reminders**, **Camera** or **Screen & System Audio Recording**.
 3. Switch **SkyDock** on. For Calendars on macOS 14 and later, choose **Full Access** if
    asked.
 

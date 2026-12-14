@@ -31,6 +31,27 @@ import Testing
         #expect(p.quickActions == QuickAction.defaults)
     }
 
+    /// Settings saved by 1.0 have none of 1.1's keys: they keep their Quick Actions (including
+    /// ones 1.1 no longer ships) and pick up the new defaults.
+    @Test func settingsFromAnOlderVersionKeepTheirActions() throws {
+        var old = Preferences()
+        old.quickActions = [QuickAction(title: "Sleep Display", symbol: "moon", kind: .shell, value: "pmset displaysleepnow")]
+        old.hoverDelay = 0.7
+        let newKeys: Set<String> = ["agentUsageEnabled", "agentLimitWarnings", "clipboardCleanLinks",
+                                    "clipboardAutoClearMinutes", "clipboardClearOnLock", "systemAlerts",
+                                    "commandBarHotkey", "commandBarHotkeyEnabled", "plainPasteHotkey",
+                                    "plainPasteHotkeyEnabled"]
+        let json = try #require(try JSONSerialization.jsonObject(with: old.encoded()) as? [String: Any])
+        #expect(newKeys.isSubset(of: Set(json.keys)))
+        let stored = try JSONSerialization.data(withJSONObject: json.filter { !newKeys.contains($0.key) })
+
+        let p = Preferences.decode(stored)
+        #expect(p.quickActions.map(\.title) == ["Sleep Display"])
+        #expect(p.hoverDelay == 0.7)
+        #expect(p.commandBarHotkeyEnabled && p.agentUsageEnabled && p.systemAlerts)
+        #expect(!p.clipboardCleanLinks && !p.plainPasteHotkeyEnabled && p.clipboardAutoClearMinutes == 0)
+    }
+
     @Test func invalidValuesAreDroppedIndividually() {
         let stored = #"{"islandSize":"gigantic","hoverDelay":0.4,"tabOrder":["home","bogus"],"unknownKey":1}"#
         let p = Preferences.decode(Data(stored.utf8))

@@ -265,7 +265,7 @@ struct ExpandedIslandView: View {
             case .shelf: ShelfTab(shelf: services.shelf, model: model)
             case .clipboard: ClipboardTab(clipboard: services.clipboard)
             case .dev: DevTab(ports: services.ports, ssh: services.ssh, awake: services.awake)
-            case .agents: AgentsTab(agents: services.agents)
+            case .agents: AgentsTab(agents: services.agents, usage: services.usage)
             case .timer: TimerTab(timers: services.timers)
             case .system: SystemTab(system: services.system, battery: services.battery)
             case .actions: ActionsTab(quickActions: services.quickActions)

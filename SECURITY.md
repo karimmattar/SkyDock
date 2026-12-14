@@ -60,6 +60,11 @@ gh attestation verify SkyDock-<version>.dmg --repo karimmattar/SkyDock
   only after a maintainer approves the `release` environment. Published releases are immutable.
 - Workflows run with a read-only token. GitHub Actions are pinned to commit SHAs and updated
   by Dependabot. CodeQL scans the Swift code and the workflows.
+- When the maintainer has added a Developer ID certificate, the approved release job signs the
+  exact app the smoke tests ran, with hardened runtime, and has Apple notarize it. The
+  certificate and notary credentials are secrets of the `release` environment, so no other job
+  and no pull request can read them, and they live in a temporary keychain that is deleted when
+  the job ends. Check a notarized copy with `spctl -a -vv /Applications/SkyDock.app`.
 
 The rules live in [`.github/rulesets`](.github/rulesets) and are applied with
 [`scripts/setup-github.sh`](scripts/setup-github.sh).

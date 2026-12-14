@@ -154,7 +154,7 @@ import Glibc
         """
         let command = HookInstaller.hookCommand(cliPath: "/usr/local/bin/skydock", agent: .claude)
         let installed = HookInstaller.install(into: try JSONParser.parse(original), command: command,
-                                              events: HookInstaller.claudeEvents)
+                                              events: HookInstaller.claudeEvents, agent: .claude)
         let installedText = JSONFormatter.string(from: installed)
         let cleaned = try #require(Uninstaller.removingHooks(from: installedText, agent: .claude))
         #expect(try JSONParser.parse(cleaned) == JSONParser.parse(original))
@@ -200,7 +200,7 @@ import Glibc
         try write(claude, ".claude/settings.json.skydock-backup")
         let withHooks = HookInstaller.install(into: try JSONParser.parse(claude),
                                               command: HookInstaller.hookCommand(cliPath: "/usr/local/bin/skydock", agent: .claude),
-                                              events: HookInstaller.claudeEvents)
+                                              events: HookInstaller.claudeEvents, agent: .claude)
         try write(JSONFormatter.string(from: withHooks) + "\n", ".claude/settings.json", permissions: 0o600)
         try write("model = \"o3\"\n" + HookInstaller.codexNotifyLine(cliPath: "/usr/local/bin/skydock") + "\n", ".codex/config.toml")
         try write(#"{"theme":"dark"}"#, ".gemini/settings.json")

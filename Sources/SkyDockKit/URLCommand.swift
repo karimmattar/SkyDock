@@ -8,7 +8,7 @@ import Foundation
 ///   skydock://timer?duration=25m&label=Focus
 ///   skydock://timer/stop
 ///   skydock://awake?minutes=60     skydock://awake/2h      skydock://awake/off     skydock://awake/toggle
-///   skydock://open/clipboard       skydock://toggle
+///   skydock://open/clipboard       skydock://toggle          skydock://commandbar
 ///
 /// ## Trust
 /// Any web page can open a `skydock://` link, so URL requests are treated as untrusted:
@@ -80,6 +80,9 @@ public enum URLCommand {
             return IPCRequest(command: IPCCommand.open, params: params)
         case "toggle":
             return IPCRequest(command: IPCCommand.toggle, params: params)
+        case "commandbar", "command-bar", "bar", "launcher":
+            // Opens the bar only: a web page must not be able to type into it.
+            return IPCRequest(command: IPCCommand.commandBar, params: [:])
         case "collapse", "hide":
             return IPCRequest(command: IPCCommand.collapse, params: params)
         case "agent":

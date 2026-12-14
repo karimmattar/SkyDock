@@ -25,8 +25,10 @@ USAGE
   skydock awake [on|off|toggle|<duration>]          Keep the Mac awake (e.g. skydock awake 2h)
   skydock open [tab]                                home shelf clipboard dev agents timer system actions notes mirror
   skydock toggle | collapse
+  skydock bar [query]                               Open the Command Bar (optionally with a search)
   skydock shelf <files…>                            Put files on the notch shelf
   skydock status
+  skydock usage [--days N] [--json]                 AI agent tokens, API value and plan limits, from local logs
   skydock install-hooks <claude|codex|gemini|all> [--uninstall] [--dry-run]
   skydock shell-init <zsh|bash|fish>                Notify when long commands finish
   skydock uninstall [--erase]                       Open SkyDock's confirmation to uninstall it (or, with
@@ -270,18 +272,120 @@ func cmdStatus() {
     }
 }
 
+/// Reads Claude Code's and Codex's local logs directly (the app doesn't need to be running).
+func cmdUsage(_ rest: [String]) {
+    let a = Arguments(rest, booleanFlags: ["json"], aliases: ["d": "days"])
+    let dayCount = min(max(Int(a.options["days"] ?? "7") ?? 7, 1), 90)
+    let now = Date()
+    let scanner = UsageScanner(lookback: TimeInterval(dayCount + 1) * 86_400)
+    let scan = scanner.scan(now: now)
+    let report = UsageReport.build(records: scan.records, limits: scan.limits, dayCount: dayCount, now: now)
+
+    if a.flags.contains("json") {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(report) else { fail("could not encode the report") }
+        printOut(String(decoding: data, as: UTF8.self))
+        return
+    }
+    guard !report.isEmpty else {
+        printOut("No Claude Code or Codex usage in the last \(dayCount) day\(dayCount == 1 ? "" : "s").")
+        printOut("SkyDock reads ~/.claude/projects and ~/.codex/sessions (or $CLAUDE_CONFIG_DIR and $CODEX_HOME).")
+        return
+    }
+
+    func pad(_ text: String, _ width: Int, right: Bool = false) -> String {
+        let space = String(repeating: " ", count: max(0, width - text.count))
+        return right ? space + text : text + space
+    }
+    func cell(_ totals: UsageTotals) -> String {
+        guard totals.responses > 0 else { return pad("—", 18) }
+        return pad(pad(Format.tokens(totals.tokens.total), 6, right: true) + "  " + pad(Format.usd(totals.cost), 8, right: true), 18)
+    }
+    let dayFormat = DateFormatter()
+    dayFormat.setLocalizedDateFormatFromTemplate("EEE d MMM")
+    let timeFormat = DateFormatter()
+    timeFormat.timeStyle = .short
+    let weekdayTime = DateFormatter()
+    weekdayTime.setLocalizedDateFormatFromTemplate("EEE j:mm")
+
+    printOut("AI agent usage, last \(dayCount) day\(dayCount == 1 ? "" : "s")")
+    printOut("Tokens from local logs; $ is the estimated API list-price value, not a bill.\n")
+    printOut(pad("", 12) + pad("Claude Code", 20) + pad("Codex", 20) + "Total")
+    for day in report.days.reversed() where day.total.responses > 0 || day.start == report.today?.start {
+        let label = day.start == report.today?.start ? "Today" : dayFormat.string(from: day.start)
+        printOut(pad(label, 12) + cell(day.claude) + "  " + cell(day.codex) + "  " + cell(day.total))
+    }
+    let period = report.period
+    printOut(pad("All", 12) + pad("", 40) + cell(period))
+    if period.unpricedTokens > 0 {
+        printOut("(\(Format.tokens(period.unpricedTokens)) tokens are from models without a known price and aren't in $.)")
+    }
+
+    if !report.models.isEmpty {
+        printOut("\nModels")
+        for item in report.models {
+            printOut("  " + pad(item.name, 30) + cell(item.totals))
+        }
+    }
+    if !report.projects.isEmpty {
+        printOut("\nProjects")
+        for item in report.projects {
+            printOut("  " + pad(item.name, 30) + cell(item.totals))
+        }
+    }
+
+    var limitLines: [String] = []
+    if let window = report.claudeWindow {
+        limitLines.append("  Claude Code  5-hour window since \(timeFormat.string(from: window.start)), resets \(timeFormat.string(from: window.end))"
+                          + " · \(Format.tokens(window.totals.tokens.total)) tokens · \(Format.usd(window.totals.cost)) (estimated from the log)")
+    }
+    if let limits = report.codexLimits {
+        for window in limits.current(now: now) {
+            var line = "  Codex        \(window.title): \(Int(window.usedPercent.rounded()))% used"
+            if let resets = window.resetsAt {
+                line += ", resets " + (Calendar.current.isDate(resets, inSameDayAs: now) ? timeFormat : weekdayTime).string(from: resets)
+            }
+            limitLines.append(line)
+        }
+    }
+    if !limitLines.isEmpty {
+        printOut("\nLimits")
+        limitLines.forEach(printOut)
+    }
+}
+
 func cmdAgentHook(_ rest: [String]) -> Never {
     // Must never fail, block, or print: agents treat hook stdout/exit codes as signals.
     exitQuietlyAfter(seconds: 2)
     guard let agentName = rest.first else { exit(0) }
     let agent = AgentKind(loose: agentName)
-    var payload = rest.count > 1 ? rest[1...].joined(separator: " ") : ""
+    var extra = Array(rest.dropFirst())
+    if let flag = extra.firstIndex(of: HookInstaller.chainFlag) {
+        // Installed in front of another Codex notify program: it gets the event first, with the
+        // same arguments Codex would have given it, and runs on its own after we exit.
+        let chained = Array(extra[(flag + 1)...])
+        spawnDetached(chained)
+        let event = chained.count > 1 ? chained.last.flatMap { $0.hasPrefix("{") ? $0 : nil } : nil
+        extra = Array(extra[..<flag]) + (event.map { [$0] } ?? [])
+    }
+    var payload = extra.joined(separator: " ")
     if payload.isEmpty { payload = readStdinIfPiped() }
     let cwd = FileManager.default.currentDirectoryPath
     if let event = AgentHookParser.parse(agent: agent, payload: payload, fallbackCWD: cwd) {
         send(IPCCommand.agent, event.ipcParams, quiet: true, timeout: 1)
     }
     exit(0)
+}
+
+/// Starts `argv` (looked up on PATH like Codex does) without waiting for it.
+func spawnDetached(_ argv: [String]) {
+    guard let program = argv.first, !program.isEmpty else { return }
+    var cArgs: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
+    defer { cArgs.forEach { free($0) } }
+    var pid = pid_t()
+    _ = posix_spawnp(&pid, program, nil, nil, &cArgs, environ)
 }
 
 func cmdCommandFinished(_ rest: [String]) -> Never {
@@ -305,6 +409,12 @@ func cmdShellInit(_ rest: [String]) {
 }
 
 // MARK: install-hooks
+
+/// `path` with the home folder written as `~`, for messages.
+func tilde(_ path: String) -> String {
+    let home = home()
+    return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+}
 
 func writeAtomically(_ text: String, to path: String) throws {
     // Write through symlinks (dotfile managers often link these configs) so the link survives
@@ -335,13 +445,14 @@ func installJSONHooks(agent: AgentKind, path: String, events: [(event: String, m
     let command = HookInstaller.hookCommand(cliPath: invokedExecutablePath(), agent: agent)
     let updated = uninstall
         ? HookInstaller.uninstall(from: document, events: events)
-        : HookInstaller.install(into: document, command: command, events: events)
+        : HookInstaller.install(into: document, command: command, events: events, agent: agent)
     let text = JSONFormatter.string(from: updated) + "\n"
     if dryRun { printOut("# \(path)\n" + text); return }
-    if updated == document { printOut("\(agent.displayName): nothing to change (\(path))"); return }
+    if updated == document { printOut("\(agent.displayName): nothing to change (\(tilde(path)))"); return }
     do {
         try writeAtomically(text, to: path)
-        printOut("\(agent.displayName): hooks \(uninstall ? "removed from" : "installed in") \(path)")
+        printOut("\(agent.displayName): hooks \(uninstall ? "removed from" : "installed in") \(tilde(path))"
+                 + (agent == .gemini && !uninstall ? ", and Gemini's hooks switched on" : ""))
     } catch {
         fail("could not write \(path): \(error)")
     }
@@ -380,26 +491,34 @@ func cmdInstallHooks(_ rest: [String]) {
                 let updated = HookInstaller.uninstallCodex(config: existing)
                 if dryRun { printOut("# \(path)\n" + updated) }
                 else if updated != existing {
-                    do { try writeAtomically(updated, to: path); printOut("Codex: notify hook removed from \(path)") }
+                    do {
+                        try writeAtomically(updated, to: path)
+                        printOut("Codex: hook removed from \(tilde(path))"
+                                 + (HookInstaller.codexKeepsOtherProgram(config: existing)
+                                    ? ". Your other notify program is back as it was." : ""))
+                    }
                     catch { fail("could not write \(path): \(error)") }
-                } else { printOut("Codex: nothing to change (\(path))") }
+                } else { printOut("Codex: nothing to change (\(tilde(path)))") }
             } else {
                 switch HookInstaller.installCodex(config: existing, cliPath: invokedExecutablePath()) {
                 case let .updated(text):
+                    let keeps = HookInstaller.codexKeepsOtherProgram(config: text)
                     if dryRun { printOut("# \(path)\n" + text) }
-                    else if text == existing { printOut("Codex: nothing to change (\(path))") }
+                    else if text == existing { printOut("Codex: nothing to change (\(tilde(path)))") }
                     else {
-                        do { try writeAtomically(text, to: path); printOut("Codex: notify hook installed in \(path)") }
-                        catch { fail("could not write \(path): \(error)") }
+                        do {
+                            try writeAtomically(text, to: path)
+                            printOut("Codex: hook installed in \(tilde(path))"
+                                     + (keeps ? ". Your other notify program still runs after each turn." : ""))
+                        } catch { fail("could not write \(path): \(error)") }
                     }
                 case let .conflict(existingLine):
-                    FileHandle.standardError.write(Data("""
-                    skydock: Codex already has a notify program configured:
+                    fail("""
+                    Codex's notify setting in \(path) isn't a list SkyDock can read, so it was left alone:
                         \(existingLine)
-                      Not overwriting it. To chain SkyDock, call this from your notify script:
+                      Write it as notify = ["program", "argument"], or call this from your notify script:
                         \(HookInstaller.shellQuote(invokedExecutablePath())) agent-hook codex "$1"
-
-                    """.utf8))
+                    """)
                 }
             }
             didSomething = true
@@ -461,8 +580,11 @@ case "awake", "caffeinate": cmdAwake(rest)
 case "open", "show": cmdOpen(rest)
 case "toggle": requireOK(send(IPCCommand.toggle))
 case "collapse", "hide": requireOK(send(IPCCommand.collapse))
+case "bar", "commandbar", "launcher":
+    requireOK(send(IPCCommand.commandBar, rest.isEmpty ? [:] : ["query": rest.joined(separator: " ")]))
 case "shelf", "drop": cmdShelf(rest)
 case "status": cmdStatus()
+case "usage", "tokens", "cost": cmdUsage(rest)
 case "ping": requireOK(send(IPCCommand.ping))
 case "agent-hook": cmdAgentHook(rest)
 case "command-finished": cmdCommandFinished(rest)

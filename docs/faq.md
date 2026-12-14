@@ -90,6 +90,24 @@ automatically, turn on **Paste when selecting an item** and allow Accessibility.
 - Make sure its switch is on in the **Agents** tab.
 - Restart the agent, because hooks load when it starts.
 - Moved SkyDock to a different folder? Open it once and it repairs its hooks.
+- Gemini CLI with **folder trust** turned on runs hooks only in folders you trust.
+
+**The usage panel is empty.**
+It fills in once you've used Claude Code or Codex on this Mac: SkyDock reads the logs they keep
+in `~/.claude/projects` and `~/.codex/sessions`. Keep Claude Code's files somewhere else? Run
+`skydock usage` in Terminal: it follows your `CLAUDE_CONFIG_DIR` and `CODEX_HOME` settings.
+
+**Is the dollar figure what I'm paying?**
+No. It's what the same tokens would cost at public API prices. On a Pro, Max or ChatGPT plan
+you pay your plan's price; the figure shows the value you're getting from it.
+
+**Copy Text from Screen or Scan QR Code does nothing.**
+Allow **Screen Recording** in **Settings → Permissions**, then quit and reopen SkyDock, as macOS
+asks. Text in very small or blurry pictures may not be readable.
+
+**<kbd>⌃⌥K</kbd> doesn't open the Command Bar.**
+Another app may use the same shortcut. Pick a different one in **Settings → Shortcuts**, or
+open the bar from SkyDock's menu bar menu.
 
 **I don't get "command finished" banners.**
 - Check the line is in your shell's settings file ([how](automation.md#get-told-when-long-commands-finish)),

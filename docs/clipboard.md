@@ -30,6 +30,17 @@ in **Settings → Shortcuts**.
 - **Pause** with the **⏸** button. Recording resumes when you click it again or restart
   SkyDock.
 - **Clear** from the **…** menu, with **Clear History (Keep Pinned)** or **Clear Everything**.
+- **Find it from anywhere**: in the [Command Bar](command-bar.md) (<kbd>⌃⌥K</kbd>), type a few
+  letters of something you copied and press <kbd>↩</kbd> to copy it again.
+
+### Paste as plain text
+
+Copied text from a web page or a document often brings its fonts and colours with it. Press
+<kbd>⌃⌥⇧V</kbd> instead of <kbd>⌘V</kbd> to paste just the text. Your clipboard keeps the
+original, formatting included.
+
+Turn the shortcut on in **Settings → Shortcuts → Paste as plain text**. It needs
+[Accessibility](permissions.md).
 
 SkyDock keeps text, links, images, files and colours.
 
@@ -43,7 +54,7 @@ Hover over an item to preview it. You'll also see tools that fit what you copied
 | A JWT (sign-in token) | Decode header and claims, with a clear "expired" / "not expired" |
 | A timestamp or number | Convert to a date, in your time zone and UTC |
 | A colour | Hex, rgb() and hsl() values; click one to copy it |
-| A link | URL decode, URL encode, Base64 encode |
+| A link | Remove Tracking, URL decode, URL encode, Base64 encode |
 | Base64 text | Decode, SHA-256 |
 | A UUID | UPPERCASE, lowercase |
 | A line of text | Base64, URL encode, camelCase, snake_case, SHA-256, date to timestamp |
@@ -57,6 +68,13 @@ Click a tool to see the result. Then click **Copy Result** to copy it, or **Back
   mark as secret or temporary, including 1Password, Bitwarden, KeePassXC and Apple Passwords.
 - **Never record from these apps** lists apps whose copies are never kept. Password managers are
   already on it. Add any app with **Choose App…**.
+- **Remove tracking from copied links**: as you copy a link, SkyDock strips tracking tags such
+  as `utm_source`, `fbclid` and `gclid`. The page opens the same; it just stops reporting where
+  you found it.
+- **Clear the clipboard after** 1, 5 or 15 minutes, or an hour: handy after copying a password
+  or a one-time code. Only the system clipboard is emptied; your history stays.
+- **Clear the clipboard when the screen locks**, so nobody can paste what you copied while
+  you're away. SkyDock also stops watching the clipboard while the screen is locked.
 - History is stored **only on this Mac**, readable only by you. Nothing is uploaded.
 
 ## Settings
@@ -72,10 +90,13 @@ In **Settings → Clipboard**:
 | Skip passwords and secrets | On |
 | Paste when selecting an item | Off (needs Accessibility) |
 | Never record from these apps | Common password managers |
+| Remove tracking from copied links | Off |
+| Clear the clipboard after | Never |
+| Clear the clipboard when the screen locks | Off |
 
 ## Permissions
 
-None. Accessibility is needed only if you want items pasted for you.
+None. Accessibility is needed only if you want items pasted for you, or plain-text paste.
 
 ---
 

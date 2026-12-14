@@ -10,8 +10,11 @@
 #   BUILD_NUMBER     Build number (default: SkyDockInfo.build)
 #   SIGN_IDENTITY    Developer ID Application identity. Default "-" (ad-hoc signature).
 #   NOTARY_PROFILE   notarytool keychain profile; when set (with a Developer ID identity)
-#                    the DMG is notarized and stapled.
+#                    the DMG is notarized, and the DMG and the app are stapled.
+#   NOTARY_KEYCHAIN  Keychain that holds NOTARY_PROFILE (default: the login keychain).
 #   SKIP_DMG=1       Only build the .app and the ZIP.
+#   REPACKAGE=1      Don't compile: re-sign and repackage the existing dist/SkyDock.app. The
+#                    release job uses it to sign the exact app the smoke tests ran.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,21 +66,37 @@ end run
 APPLESCRIPT
 }
 
+if [ "${REPACKAGE:-0}" = "1" ]; then
+    [ -d "$APP" ] || { echo "error: REPACKAGE=1 needs an existing $APP" >&2; exit 66; }
+    APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$CONTENTS/Info.plist")"
+    [ "$APP_VERSION" = "$VERSION" ] || { echo "error: $APP is $APP_VERSION, expected $VERSION" >&2; exit 65; }
+    log "Repackaging SkyDock $VERSION"
+    rm -f "$DIST"/SkyDock-*.dmg "$DIST"/SkyDock-*.zip "$DIST/SHA256SUMS.txt" "$DIST/rw.dmg"
+else
 log "SkyDock $VERSION ($BUILD_NUMBER) for: $ARCHS"
 rm -rf "$DIST"
 mkdir -p "$DIST"
 
-# 1. Compile every product once per architecture.
+# 1. Compile every product once per architecture. Each architecture's products are copied out
+# before the next build: newer SwiftPM versions put every architecture in the same folder.
+STAGE="$DIST/arch"
 for arch in $ARCHS; do
     log "Building $arch"
     swift build -c release --arch "$arch" -Xswiftc -Osize
+    BIN_PATH="$(swift build -c release --arch "$arch" --show-bin-path)"
+    mkdir -p "$STAGE/$arch"
+    for product in SkyDockApp skydock libSkyDockMediaBridge.dylib; do
+        cp "$BIN_PATH/$product" "$STAGE/$arch/$product"
+        lipo "$STAGE/$arch/$product" -verify_arch "$arch" \
+            || { echo "error: $BIN_PATH/$product is not built for $arch" >&2; exit 70; }
+    done
 done
 
 # 2. Merge into universal binaries.
-lipo_merge() { # <relative product path> <destination>
+lipo_merge() { # <product> <destination>
     local inputs=()
     for arch in $ARCHS; do
-        inputs+=(".build/$arch-apple-macosx/release/$1")
+        inputs+=("$STAGE/$arch/$1")
     done
     mkdir -p "$(dirname "$2")"
     lipo -create "${inputs[@]}" -output "$2"
@@ -104,11 +123,12 @@ for size in 16 32 128 256 512; do
     sips -z $double $double Resources/AppIcon-1024.png --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
-rm -rf "$ICONSET"
+rm -rf "$ICONSET" "$STAGE"
 
 for binary in "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"; do
     log "$(basename "$binary"): $(lipo -archs "$binary")"
 done
+fi # REPACKAGE
 
 # 4. Code signing (inside-out). Ad-hoc unless a Developer ID identity is provided.
 log "Signing with identity: $SIGN_IDENTITY"
@@ -124,11 +144,7 @@ codesign "${SIGN_FLAGS[@]}" --identifier app.skydock.cli "$CONTENTS/Helpers/skyd
 codesign "${APP_FLAGS[@]}" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 
-# 5. Packages.
-ZIP="$DIST/SkyDock-$VERSION.zip"
-log "Creating $(basename "$ZIP")"
-ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
-
+# 5. Packages: the DMG first, so a notarized build's ZIP holds the stapled app.
 if [ "${SKIP_DMG:-0}" != "1" ]; then
     DMG="$DIST/SkyDock-$VERSION.dmg"
     log "Creating $(basename "$DMG")"
@@ -177,13 +193,22 @@ if [ "${SKIP_DMG:-0}" != "1" ]; then
     if [ "$SIGN_IDENTITY" != "-" ]; then
         codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
         if [ -n "${NOTARY_PROFILE:-}" ]; then
+            # One submission covers the DMG and the app inside it; both get a stapled ticket,
+            # so Gatekeeper accepts them offline too.
             log "Notarizing"
-            xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+            xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" \
+                ${NOTARY_KEYCHAIN:+--keychain "$NOTARY_KEYCHAIN"} --wait --timeout 30m
             xcrun stapler staple "$DMG"
             xcrun stapler staple "$APP"
+            xcrun stapler validate "$DMG"
+            spctl --assess --type execute --verbose=2 "$APP"
         fi
     fi
 fi
+
+ZIP="$DIST/SkyDock-$VERSION.zip"
+log "Creating $(basename "$ZIP")"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
 (cd "$DIST" && shasum -a 256 SkyDock-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
 log "Done: $APP"

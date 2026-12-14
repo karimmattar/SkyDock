@@ -263,8 +263,10 @@ jobs:
     # nobody move or delete them; the `release` environment then asks a maintainer to approve.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [core-linux, smoke]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # macOS, so a Developer ID build can be signed and notarized here, after the approval:
+    # the signing secrets live in the `release` environment and reach no other job.
+    runs-on: macos-15
+    timeout-minutes: 60
     environment:
       name: release
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
@@ -273,6 +275,9 @@ jobs:
       id-token: write        # sign the provenance attestation (Sigstore)
       attestations: write    # store the attestation
       artifact-metadata: write
+    env:
+      # "true" once the Developer ID secrets are set (README, "Signing and notarization").
+      SIGNING: ${{ secrets.DEVELOPER_ID_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -304,11 +309,81 @@ jobs:
             echo "::error::Release $TAG already exists"
             exit 1
           fi
-          (cd dist && sha256sum -c SHA256SUMS.txt)
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
           test -f "dist/SkyDock-$VERSION.dmg" && test -f "dist/SkyDock-$VERSION.zip"
+      - name: Sign and notarize (Developer ID)
+        if: env.SIGNING == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in CERTIFICATE_PASSWORD NOTARY_APPLE_ID NOTARY_TEAM_ID NOTARY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::DEVELOPER_ID_CERTIFICATE is set but the secret for $name is not: set all five or none"
+              exit 1
+            fi
+          done
+          # A throwaway keychain that only this job can unlock, removed in the last step.
+          KEYCHAIN="$RUNNER_TEMP/skydock-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          umask 077
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" \
+            -f pkcs12 -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # codesign looks identities up in the search list.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk '/"Developer ID Application: / { print $2; exit }')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::DEVELOPER_ID_CERTIFICATE holds no Developer ID Application identity"
+            exit 1
+          fi
+          xcrun notarytool store-credentials skydock-notary --keychain "$KEYCHAIN" \
+            --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD"
+          # The exact app the smoke tests ran, signed with hardened runtime: nothing is rebuilt.
+          VERSION="${TAG#v}"
+          ditto -x -k "dist/SkyDock-$VERSION.zip" dist
+          REPACKAGE=1 VERSION="$VERSION" SIGN_IDENTITY="$IDENTITY" \
+            NOTARY_PROFILE=skydock-notary NOTARY_KEYCHAIN="$KEYCHAIN" scripts/build-app.sh
+          codesign --display --verbose=2 dist/SkyDock.app 2>&1 | grep -E '^(Authority|TeamIdentifier|Runtime)'
+          rm -rf dist/SkyDock.app
+      - name: Remove the signing keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true
+      - name: Release notes and Homebrew cask
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+          NOTARIZED=0
+          [ "$SIGNING" = "true" ] && NOTARIZED=1
+          NOTARIZED=$NOTARIZED scripts/make-cask.sh "$VERSION" dist/SHA256SUMS.txt "$GITHUB_REPOSITORY" > dist/skydock.rb
           {
             cat notes.md
             echo
+            if [ "$NOTARIZED" != 1 ]; then
+              echo "### Opening it the first time"
+              echo
+              echo "This build is not notarized by Apple yet, so macOS stops it the first time you open it."
+              echo "Open **System Settings → Privacy & Security** and click **Open Anyway**."
+              echo "[Step-by-step guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/getting-started.md)"
+              echo
+            fi
             echo "### Verify your download"
             echo
             echo '```sh'

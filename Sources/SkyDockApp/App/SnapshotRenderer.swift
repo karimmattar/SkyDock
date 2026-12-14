@@ -33,6 +33,7 @@ enum SnapshotRenderer {
         let directory = URL(fileURLWithPath: (outputDirectory as NSString).expandingTildeInPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         useRepositoryIconIfUnbundled()
+        MenuPickerRendering.standIn = true   // AppKit pop-up buttons draw blank offscreen
 
         // Isolated settings so rendering never touches the user's preferences.
         let defaults = UserDefaults(suiteName: "app.skydock.snapshots") ?? .standard
@@ -52,6 +53,7 @@ enum SnapshotRenderer {
         services.ssh.loadDemo()
         services.system.loadDemo()
         services.battery.loadDemo()
+        services.usage.loadDemo()
 
         let displayID: CGDirectDisplayID = 9_999
         var scenarios: [Scenario] = []
@@ -177,7 +179,57 @@ enum SnapshotRenderer {
                 tourCount += 1
             }
         }
-        print("Rendered \(scenarios.count + SettingsSection.allCases.count + 1 + sheets.count + tourCount) snapshots to \(directory.path)")
+        // The Command Bar over a desktop: suggestions, a search, and a unit conversion in Dark Mode.
+        let barDefaults = UserDefaults(suiteName: "app.skydock.snapshots.commandbar") ?? .standard
+        barDefaults.removeObject(forKey: "SkyDock.commandBarRecents")
+        let bars: [(name: String, query: String, dark: Bool)] = [
+            ("65-command-bar", "", false), ("66-command-bar-search", "screen", false), ("67-command-bar-convert-dark", "10 km to mi", true),
+        ]
+        for bar in bars {
+            let model = CommandBarModel(services: services, defaults: barDefaults)
+            model.loadDemo(query: bar.query)
+            let rows = model.results.count
+            let size = CGSize(width: CommandBarView.width + 120, height: CommandBarView.height(rows: rows) + 100)
+            let view = ZStack {
+                LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                CommandBarView(model: model, blending: .withinWindow)
+                    .frame(height: CommandBarView.height(rows: rows))
+                    .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+            }
+            capture(view, size: size, to: directory.appendingPathComponent("\(bar.name).png"), appearance: bar.dark ? .darkAqua : .aqua)
+        }
+        // For the demo video: the bar where it opens, under the notch, in the same 16:9 desktop
+        // frame as the island renders.
+        var desktopBars = 0
+        if showcase {
+            services.dock.collapse()
+            let island = NotchViewModel(displayID: displayID, geometry: notched, dock: services.dock,
+                                        activities: services.activities, settings: services.settings)
+            let width = island.windowSize.width
+            let size = CGSize(width: width, height: (width * 9 / 16).rounded())
+            for (name, query) in [("68-command-bar-desktop", "text"), ("69-command-bar-desktop-convert", "10 km to mi")] {
+                let model = CommandBarModel(services: services, defaults: barDefaults)
+                model.loadDemo(query: query)
+                let view = SnapshotBackdrop {
+                    ZStack(alignment: .top) {
+                        IslandRootView(model: island)
+                            .environmentObject(services.settings)
+                            .environmentObject(services.dock)
+                            .environmentObject(services.activities)
+                            .environmentObject(services)
+                        CommandBarView(model: model, blending: .withinWindow)
+                            .frame(width: CommandBarView.width, height: CommandBarView.height(rows: model.results.count))
+                            .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+                            .padding(.top, (size.height * 0.2).rounded())
+                    }
+                }
+                .frame(width: size.width, height: size.height)
+                capture(view, size: size, to: directory.appendingPathComponent("\(name).png"))
+                desktopBars += 1
+            }
+        }
+        print("Rendered \(scenarios.count + SettingsSection.allCases.count + 1 + sheets.count + tourCount + bars.count + desktopBars) snapshots to \(directory.path)")
     }
 
     /// Every live activity and banner, driven through the same services and command router the
@@ -277,6 +329,20 @@ enum SnapshotRenderer {
             },
             Scenario("87-idle-hover", notched, hovering: true) {
                 reset()
+            },
+            Scenario("88-banner-memory", notched) {
+                reset()
+                services.activities.post(SystemAlerts.memoryBanner(critical: false))
+            },
+            Scenario("89-banner-disk", notched) {
+                reset()
+                services.activities.post(SystemAlerts.diskBanner(free: 6_800_000_000))
+            },
+            Scenario("90-banner-usage-limit", notched) {
+                reset()
+                let now = Date()
+                let window = RateLimitWindow(usedPercent: 92, windowMinutes: 300, resetsAt: now.addingTimeInterval(47 * 60))
+                services.activities.post(UsageService.limitBanner(window, now: now))
             },
         ]
     }

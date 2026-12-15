@@ -53,7 +53,7 @@ final class CommandRouter {
             taskStarts[id] = now
             services.activities.set(LiveActivity(id: "task:\(id)", kind: .task,
                                                  leading: leading(icon: p["icon"] ?? "terminal", style: .info, trusted: trusted),
-                                                 trailing: .elapsed(since: now, services.settings.accent),
+                                                 trailing: .elapsed(since: now, .brandSky),
                                                  title: text("title"), subtitle: text("subtitle"), tab: nil),
                                     lifetime: 6 * 3600)
             return .success()
@@ -63,11 +63,11 @@ final class CommandRouter {
             let key = "task:\(id)"
             var activity = services.activities.activity(id: key)
                 ?? LiveActivity(id: key, kind: .task, leading: leading(icon: p["icon"] ?? "gearshape.2", style: .info, trusted: trusted),
-                                trailing: .spinner(services.settings.accent), title: text("title"), subtitle: nil, tab: nil)
+                                trailing: .spinner(.brandSky), title: text("title"), subtitle: nil, tab: nil)
             if let title = text("title") { activity.title = title }
             if let subtitle = text("subtitle") { activity.subtitle = subtitle }
             if let progress = p["progress"].flatMap(Double.init) {
-                activity.trailing = .progress(min(max(progress, 0), 1), services.settings.accent)
+                activity.trailing = .progress(min(max(progress, 0), 1), .brandSky)
             }
             services.activities.set(activity, lifetime: 6 * 3600)
             return .success()
@@ -86,7 +86,7 @@ final class CommandRouter {
             if message == nil, let started { message = "Finished in \(Format.duration(Date().timeIntervalSince(started)))" }
             services.activities.post(Banner(key: key,
                                             leading: .symbol(style == .error ? "xmark.circle.fill" : (style == .warning ? "stop.circle.fill" : "checkmark.circle.fill"),
-                                                             Color.style(style, accent: services.settings.accent)),
+                                                             Color.style(style)),
                                             title: title, body: message, style: style,
                                             duration: style == .error ? 8 : 5))
             Feedback.sound(style == .error ? "Basso" : "Glass", enabled: services.settings.prefs.soundEffects)
@@ -180,7 +180,7 @@ final class CommandRouter {
     /// `icon` may be an SF Symbol name, an app bundle identifier or an absolute image path.
     /// Untrusted requests (from URLs) only get SF Symbols.
     private func leading(icon: String?, style: NotifyStyle, trusted: Bool) -> ActivityLeading {
-        let tint = Color.style(style, accent: services.settings.accent)
+        let tint = Color.style(style)
         guard let icon = icon?.trimmed, !icon.isEmpty else {
             switch style {
             case .success: return .symbol("checkmark.circle.fill", tint)

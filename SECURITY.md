@@ -18,13 +18,15 @@ security fixes. SkyDock checks for updates once a day (Settings → About).
 ## What counts
 
 SkyDock runs with your account's permissions and can be granted Accessibility, Calendars,
-Camera and Automation access, so these are in scope:
+Reminders, Camera, Screen Recording and Automation access, so these are in scope:
 
 - **The control socket** (`~/Library/Application Support/SkyDock/ipc.sock`): another user
   account connecting to it, or any process making SkyDock act beyond the documented commands.
-- **`skydock://` links**, which any web page can open: anything beyond showing a banner,
-  starting a timer, opening a tab or reporting agent status. Link requests can't use icons
-  from files or other apps, "Open" buttons, or sounds, and can't add files or uninstall.
+- **`skydock://` links**, which any web page can open: anything beyond showing a banner or a
+  live activity, starting a timer or Keep Awake, opening or closing the island or a tab,
+  opening the Command Bar (without typing into it) or reporting agent status. Link requests
+  can't use icons from files or other apps, "Open" buttons, or sounds, and can't add files or
+  uninstall.
 - **Agent hooks and shell integration**: SkyDock's edits to `~/.claude/settings.json`,
   `~/.codex/config.toml`, `~/.gemini/settings.json` and shell startup files changing anything
   other than its own entries, or a hook blocking or misleading the agent.

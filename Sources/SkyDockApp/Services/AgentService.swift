@@ -107,6 +107,8 @@ final class AgentService: ObservableObject {
         let isNewCompletion = reportsOnlyCompletions && session.state == .done
         guard previous != session.state || isNewCompletion else { return }
         let prefs = settings.prefs
+        // Switching off Coding Agents (or the AI Agents part) quiets its banners too.
+        guard prefs.isActivityEnabled(.agent) else { return }
         switch session.state {
         case .waiting where prefs.agentNotifyOnWaiting:
             activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),

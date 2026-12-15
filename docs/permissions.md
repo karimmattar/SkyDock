@@ -25,15 +25,17 @@ doesn't use Notification Center either: everything it tells you appears in the i
 the features you have turned on that use it. If nothing you use needs a permission any more,
 SkyDock says so and offers to open System Settings, so you can switch it off.
 
-## Grant a permission
+## Allow a permission
 
 You can do it any of these ways:
 
-- **Settings → Permissions**: click **Grant…** next to the permission. macOS shows its usual
-  prompt, or, for Accessibility, opens System Settings for you.
-- **The welcome tour**: click **Allow…** on the permissions page.
+- **Settings → Permissions**: click **Allow…** next to the permission. macOS shows its usual
+  prompt, or, for Accessibility, opens System Settings for you. Once it's on, the button turns
+  into a green checkmark and **Allowed**.
+- **The welcome tour**: the permissions step lists only what the features you chose need. Click
+  **Allow…** next to each one you want.
 
-  <p align="center"><img src="images/tour-permissions.png" width="520" alt="The welcome tour's Optional permissions page"></p>
+  <p align="center"><img src="images/tour-permissions.png" width="520" alt="The welcome tour's Permissions step, listing Calendars, Reminders and Camera with an Allow button for each"></p>
 - **When you use a feature**: opening the Mirror tab asks for the camera. Turning on **Replace
   the system HUD** or **Paste when selecting an item** asks for Accessibility. **Copy Text from
   Screen** asks for Screen Recording; after you allow it, macOS may ask you to quit and reopen
@@ -41,7 +43,7 @@ You can do it any of these ways:
 
 ### Accessibility, step by step
 
-1. Click **Grant…**, or turn on a feature that needs it. System Settings opens at **Privacy &
+1. Click **Allow…**, or turn on a feature that needs it. System Settings opens at **Privacy &
    Security → Accessibility**.
 2. Switch **SkyDock** on, and enter your password if macOS asks. Not in the list? Click **+**,
    choose **SkyDock** in Applications and click **Open**.
@@ -58,11 +60,33 @@ macOS asks only once. To change your mind, turn it on yourself:
 
 If you turned Calendars down, the Home tab also shows a **Connect Calendar** button.
 
+### Switched on, but SkyDock still asks?
+
+macOS remembers Accessibility, Screen Recording and Automation for the exact copy of SkyDock
+you allowed. After an update, it may treat the new copy as a different app: System Settings
+still shows SkyDock switched on, while **Settings → Permissions** shows **Allow…**.
+
+SkyDock clears its own old entries the first time it opens after an update, so you only need
+to allow them again:
+
+1. **Accessibility** and **Screen Recording**: click **Allow…** in **Settings → Permissions**,
+   then switch SkyDock on in System Settings.
+2. **Automation**: use the action again, for example **Empty Trash**. macOS asks, and you
+   click **Allow**.
+
+Still not working? In System Settings, select **SkyDock** in the list, click **–** to remove
+it, then click **Allow…** in SkyDock again. For Automation, which has no **–** button, run
+this in Terminal and use the action again:
+
+```sh
+tccutil reset AppleEvents app.skydock.SkyDock
+```
+
 ## Take a permission back
 
 Open **System Settings → Privacy & Security**, choose the permission and switch SkyDock off.
 SkyDock keeps working, and only the related feature goes quiet. **Settings → Permissions**
-shows the current state; click **Refresh** after a change.
+shows the current state, and updates as soon as you come back to SkyDock.
 
 Uninstalling SkyDock from its Settings resets all of its permissions for you
 ([see Uninstall](privacy.md#uninstall-skydock)).

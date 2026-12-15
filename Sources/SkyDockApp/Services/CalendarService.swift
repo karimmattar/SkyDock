@@ -82,11 +82,13 @@ final class CalendarService: ObservableObject {
         calendarStatusKnown = EKEventStore.authorizationStatus(for: .event) != .notDetermined
     }
 
-    func requestCalendarAccess() {
+    /// `completion` runs on the main thread once the person has answered.
+    func requestCalendarAccess(completion: (() -> Void)? = nil) {
         let done: (Bool, Error?) -> Void = { [weak self] _, _ in
             DispatchQueue.main.async {
                 self?.refreshAuthorization()
                 self?.reload()
+                completion?()
             }
         }
         if #available(macOS 14.0, *) {
@@ -96,11 +98,13 @@ final class CalendarService: ObservableObject {
         }
     }
 
-    func requestRemindersAccess() {
+    /// `completion` runs on the main thread once the person has answered.
+    func requestRemindersAccess(completion: (() -> Void)? = nil) {
         let done: (Bool, Error?) -> Void = { [weak self] _, _ in
             DispatchQueue.main.async {
                 self?.refreshAuthorization()
                 self?.reload()
+                completion?()
             }
         }
         if #available(macOS 14.0, *) {
@@ -229,7 +233,7 @@ final class CalendarService: ObservableObject {
                                     leading: .symbol(event.meeting == nil ? "calendar" : "video.fill", event.color),
                                     trailing: .text(text, event.color), title: event.title,
                                     subtitle: event.meeting?.service.displayName, tab: .home))
-        if startsIn <= 60, !announcedMeetings.contains(event.id) {
+        if startsIn <= 60, !announcedMeetings.contains(event.id), settings.prefs.isActivityEnabled(.meeting) {
             announcedMeetings.insert(event.id)
             activities.post(Banner(key: "meeting", leading: .symbol("video.fill", event.color), title: event.title,
                                    body: event.meeting.map { "Starting now · \($0.service.displayName)" } ?? "Starting now",

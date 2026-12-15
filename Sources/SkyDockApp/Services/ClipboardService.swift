@@ -392,7 +392,7 @@ final class ClipboardService: ObservableObject {
             items.insert(moved, at: 0)
             scheduleSave()
         }
-        activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", settings.accent),
+        activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", DockTab.clipboard.tint),
                                title: "Copied", body: item.preview, style: .info, duration: 1.6))
         if paste && (settings.prefs.clipboardPasteOnSelect) { Self.simulatePaste() }
     }
@@ -402,7 +402,7 @@ final class ClipboardService: ObservableObject {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         // Let the poller record it as a new item.
-        activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", settings.accent),
+        activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", DockTab.clipboard.tint),
                                title: announce, body: AgentHookParser.summarize(text, limit: 60), style: .info, duration: 1.6))
     }
 

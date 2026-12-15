@@ -34,6 +34,8 @@ enum SnapshotRenderer {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         useRepositoryIconIfUnbundled()
         MenuPickerRendering.standIn = true   // AppKit pop-up buttons draw blank offscreen
+        LiquidGlass.isSuppressed = true      // so does glass, which the window server draws
+        AgentAppIcons.isEnabled = false  // docs show SkyDock's symbols, never other companies' logos
 
         // Isolated settings so rendering never touches the user's preferences.
         let defaults = UserDefaults(suiteName: "app.skydock.snapshots") ?? .standard
@@ -54,6 +56,9 @@ enum SnapshotRenderer {
         services.system.loadDemo()
         services.battery.loadDemo()
         services.usage.loadDemo()
+        // Permissions as on a fresh Mac where Calendars was allowed: shows both states.
+        services.permissions.loadDemo([.accessibility: false, .calendar: true, .reminders: false,
+                                       .camera: false, .screenRecording: false])
 
         let displayID: CGDirectDisplayID = 9_999
         var scenarios: [Scenario] = []
@@ -125,7 +130,8 @@ enum SnapshotRenderer {
                     .environmentObject(services)
             }
             .frame(width: size.width, height: size.height)
-            capture(view, size: size, to: directory.appendingPathComponent("\(name).png"))
+            // The island's window is always dark (NotchWindowController), so render it that way.
+            capture(view, size: size, to: directory.appendingPathComponent("\(name).png"), appearance: .darkAqua)
         }
         // Every Settings page, at the window's default size.
         let settingsSize = CGSize(width: 820, height: 600)
@@ -166,7 +172,7 @@ enum SnapshotRenderer {
                     appearance: sheet.dark ? .darkAqua : .aqua)
         }
         // The welcome tour, every page, plus the first page in Dark Mode.
-        let tourSize = CGSize(width: 640, height: 520)
+        let tourSize = OnboardingView.size
         var tourCount = 0
         for page in 0..<OnboardingView.pages {
             for dark in page == 0 ? [false, true] : [false] {
@@ -229,7 +235,12 @@ enum SnapshotRenderer {
                 desktopBars += 1
             }
         }
-        print("Rendered \(scenarios.count + SettingsSection.allCases.count + 1 + sheets.count + tourCount + bars.count + desktopBars) snapshots to \(directory.path)")
+        // Added up in steps: as one long sum inside the string, it takes older Swift compilers
+        // too long to type-check, and the build fails.
+        var rendered: Int = scenarios.count + sheets.count + tourCount
+        rendered += SettingsSection.allCases.count + 1
+        rendered += bars.count + desktopBars
+        print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 
     /// Every live activity and banner, driven through the same services and command router the
@@ -290,7 +301,7 @@ enum SnapshotRenderer {
                 send(IPCCommand.activityStart, ["id": "tests", "title": "npm test", "subtitle": "web-dashboard"])
                 // Backdate the start so the elapsed clock reads like a real run, not 0:00.
                 if var task = services.activities.activity(id: "task:tests") {
-                    task.trailing = .elapsed(since: Date().addingTimeInterval(-102), services.settings.accent)
+                    task.trailing = .elapsed(since: Date().addingTimeInterval(-102), .brandSky)
                     services.activities.set(task, lifetime: 600)
                 }
             },

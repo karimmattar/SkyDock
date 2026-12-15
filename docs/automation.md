@@ -95,9 +95,10 @@ Use them from:
 - a launcher such as Raycast or Alfred;
 - `open "skydock://…"` in Terminal.
 
-**Links are safe by design.** Any web page could open one, so links can only show a banner,
-start a timer, open a tab or the Command Bar, or report agent status. They can't play sounds,
-add buttons, type into the Command Bar, or touch your files.
+**Links are safe by design.** Any web page could open one, so links can only show a banner or
+a live activity, start a timer or Keep Awake, open or close the island, a tab or the Command
+Bar, or report agent status. They can't play sounds, add buttons, type into the Command Bar,
+or touch your files.
 
 ## Coding agents from the terminal
 
@@ -118,11 +119,6 @@ skydock usage --json                   # for scripts and dashboards
 
 `skydock usage` reads Claude Code's and Codex's logs on this Mac directly, so it works even when
 SkyDock isn't running. [More about AI agents →](ai-agents.md#usage-and-limits)
-
-## Record a demo of your own
-
-`scripts/record-demo.sh`, in the SkyDock source, plays a 30-second tour of the real app so you
-can capture it with <kbd>⌘⇧5</kbd>.
 
 ---
 

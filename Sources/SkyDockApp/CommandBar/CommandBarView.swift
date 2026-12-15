@@ -14,6 +14,10 @@ struct CommandBarView: View {
     static let fieldHeight: CGFloat = 54
     static let rowHeight: CGFloat = 42
     static let footerHeight: CGFloat = 28
+    /// The panel's corners, and the inset of its result list. A selected row's corners are
+    /// concentric with the panel's: the panel radius minus the inset.
+    static let cornerRadius: CGFloat = 16
+    static let listInset: CGFloat = 6
 
     /// Window height for a number of rows (the window is resized to fit, so no empty glass
     /// area swallows clicks).
@@ -36,7 +40,7 @@ struct CommandBarView: View {
                                 .onTapGesture { model.selection = index; model.activate(item) }
                         }
                     }
-                    .padding(6)
+                    .padding(Self.listInset)
                     .onChange(of: model.selection) { index in
                         if model.results.indices.contains(index) { proxy.scrollTo(model.results[index].id) }
                     }
@@ -46,9 +50,10 @@ struct CommandBarView: View {
             footer
         }
         .frame(width: Self.width)
-        .background(VisualEffectBackground(blending: blending))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+        // Liquid Glass on macOS 26, like Spotlight; the popover material before.
+        .glassSurface(in: RoundedRectangle.continuous(Self.cornerRadius)) {
+            VisualEffectBackground(blending: blending)
+        }
         .onReceive(model.$focusRequest) { _ in
             DispatchQueue.main.async { fieldFocused = true }
         }
@@ -112,6 +117,12 @@ struct CommandRow: View {
     let selected: Bool
     let confirming: Bool
 
+    /// A command waiting for a second ↩ (Empty Trash, Quit All Apps) is a warning: its row
+    /// turns yellow, and yellow needs dark text.
+    private var warns: Bool { selected && confirming }
+    /// Text and icons on the selected row's fill.
+    private var onFill: Color { warns ? Color.black.opacity(0.85) : .white }
+
     var body: some View {
         HStack(spacing: 10) {
             icon.frame(width: 26, height: 26)
@@ -122,7 +133,7 @@ struct CommandRow: View {
                 if let subtitle = item.subtitle {
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+                        .foregroundStyle(selected ? onFill.opacity(0.8) : Color.secondary)
                         .lineLimit(1)
                 }
             }
@@ -130,19 +141,19 @@ struct CommandRow: View {
             if confirming, let confirmation = item.confirmation {
                 Text(confirmation)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(selected ? Color.white : Color.orange)
+                    .foregroundStyle(selected ? onFill : Color.primary)
             } else {
                 Text(item.kind)
                     .font(.caption)
                     .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary.opacity(0.8))
             }
         }
-        .foregroundStyle(selected ? Color.white : Color.primary)
+        .foregroundStyle(selected ? onFill : Color.primary)
         .padding(.horizontal, 10)
         .frame(height: CommandBarView.rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? (confirming ? Color.orange : Color.accentColor) : Color.clear)
+            RoundedRectangle.continuous(CommandBarView.cornerRadius - CommandBarView.listInset)
+                .fill(selected ? (confirming ? Color.warning : Color.accentColor) : Color.clear)
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -155,10 +166,10 @@ struct CommandRow: View {
         case .symbol(let name, let color):
             Image(systemName: name)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(selected ? Color.white : color)
+                .foregroundStyle(selected ? onFill : color)
                 .frame(width: 26, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? Color.white.opacity(0.2) : color.opacity(0.14)))
+                    .fill(selected ? onFill.opacity(warns ? 0.1 : 0.2) : color.opacity(0.14)))
         case .app(let path):
             Image(nsImage: AppIconCache.icon(for: path))
                 .resizable()

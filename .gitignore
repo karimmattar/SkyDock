@@ -13,3 +13,6 @@ dist/
 # Editor settings (generated per machine)
 .vscode/
 .idea/
+
+# Python bytecode (scripts/docs)
+__pycache__/

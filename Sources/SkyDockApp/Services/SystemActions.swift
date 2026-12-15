@@ -22,7 +22,7 @@ final class SystemActions {
 
     private func announce(_ title: String, body: String? = nil, symbol: String, style: NotifyStyle = .info,
                           action: BannerAction? = nil, actionTitle: String? = nil, duration: TimeInterval = 3) {
-        let color: Color = style == .error ? .failure : (style == .warning ? .warning : (style == .success ? .success : settings.accent))
+        let color: Color = style == .error ? .failure : (style == .warning ? .warning : (style == .success ? .success : DockTab.actions.tint))
         activities.post(Banner(key: "system-action", leading: .symbol(symbol, color), title: title, body: body,
                                style: style, duration: duration, actionTitle: actionTitle, action: action))
     }

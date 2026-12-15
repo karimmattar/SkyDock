@@ -47,10 +47,9 @@ telling you it's about to open.
   Notes** and **Mirror**. Click one to switch.
 - **When you opened the island with <kbd>⌃⌥Space</kbd>**, press <kbd>⌘1</kbd>…<kbd>⌘9</kbd> to
   switch tabs, <kbd>⌘,</kbd> for Settings and <kbd>Esc</kbd> or <kbd>⌘W</kbd> to close.
-- **A dot on a tab** means something is waiting: orange on Agents when an agent needs you, a
-  coloured dot on Timer while a timer runs, and a grey dot on Shelf while files are parked
+- **A dot on a tab** means something is waiting: yellow on Agents when an agent needs you, a
+  colored dot on Timer while a timer runs, and a gray dot on Shelf while files are parked
   there.
-- **The gear** opens Settings.
 
 Choose which tabs you see, and their order, in **Settings → Tabs**. Hidden tabs keep working
 in the background; for example, the clipboard keeps recording. Choose the tab the island
@@ -60,18 +59,25 @@ opens to in **Settings → Island Behavior**.
 
 Hover over a live activity to see more, such as the track name or a timer's label. Click it to
 jump to its tab. When several things are happening at once, SkyDock shows the most important
-one, and a small grey dot tells you there's more.
+one, and a small gray dot tells you there's more.
 
 [See every live activity and banner →](live-activities.md)
 
-## Size, colour and motion
+## Size, color and motion
 
 In **Settings → Appearance** you can choose:
 
 - **Expanded size**: Compact, Regular or Large.
 - **Animation**: Bouncy, Smooth or Snappy.
-- **Accent color**.
 - **Drop shadow**.
+
+Every part has its own color, so you can tell at a glance what's what: pink for Home, blue for
+the Shelf, teal for the Clipboard, mint for Developer tools, violet for AI agents, orange for
+Timers, purple for System, cyan for Quick Actions, brown for Notes and indigo for Mirror. Each
+tab, its buttons and its alerts use its color.
+
+Red, yellow and green always mean the same thing: red is an error, yellow a warning and green
+success. No part uses them as its own color, so they stand out when something needs you.
 
 If you've turned on **Reduce Motion** in macOS, the island fades instead of springing.
 
@@ -85,7 +91,7 @@ If you've turned on **Reduce Motion** in macOS, the island fades instead of spri
   <img src="images/virtual-notch-open.png" width="720" alt="The island open from a virtual notch on a display without a camera notch">
 </p>
 
-On displays without a notch, SkyDock draws a virtual one at the top centre of the screen.
+On displays without a notch, SkyDock draws a virtual one at the top center of the screen.
 Live activities appear there just as they do around a real notch.
 
 <p align="center">
@@ -98,7 +104,7 @@ In
 - **Show the island on**: **Built-in display** (the default), **Main display** or **All
   displays**. With the lid closed, SkyDock moves to your main display.
 - **On displays without a notch**: **Reveal on hover** (the default) keeps it invisible until
-  you move the pointer to the top centre or something happens. **Always visible** keeps it in
+  you move the pointer to the top center or something happens. **Always visible** keeps it in
   view.
 
 With **All displays**, live activities and banners appear on every screen, and the island

@@ -75,11 +75,12 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .behavior: return Color(nsColor: .systemPurple)
         case .tabs: return Color(nsColor: .systemIndigo)
         case .activities: return .brandSky
-        case .clipboard: return Color(nsColor: .systemTeal)
-        case .developer: return Color(white: 0.28)
-        case .agents: return Color(nsColor: .systemPink)
-        case .timers: return Color(nsColor: .systemOrange)
-        case .actions: return Color(nsColor: .systemYellow)
+        // A part's page wears the part's color.
+        case .clipboard: return FeatureArea.clipboard.tint
+        case .developer: return FeatureArea.dev.tint
+        case .agents: return FeatureArea.agents.tint
+        case .timers: return FeatureArea.timers.tint
+        case .actions: return FeatureArea.actions.tint
         case .shortcuts: return Color(nsColor: .systemGray)
         case .permissions: return Color(nsColor: .systemBlue)
         case .storage: return Color(nsColor: .systemGray)
@@ -114,28 +115,42 @@ struct SettingsView: View {
     @ObservedObject var navigation: SettingsNavigation
 
     var body: some View {
-        NavigationSplitView {
-            List(SettingsSection.allCases, selection: $navigation.section) { section in
-                Label {
-                    Text(section.title)
-                } icon: {
-                    SettingsTile(symbol: section.tileSymbol, color: section.tileColor)
+        Group {
+            if LiquidGlass.isSuppressed {
+                // The User Guide's offscreen renders can't capture macOS 26's floating glass
+                // sidebar, so they draw the same list as a plain column.
+                HStack(spacing: 0) {
+                    sidebar.listStyle(.sidebar).frame(width: 205)
+                    Divider()
+                    detailForm
                 }
-                .tag(section)
+            } else {
+                NavigationSplitView {
+                    sidebar.navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
+                } detail: {
+                    detailForm
+                }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { sidebarHeader }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
-        } detail: {
-            ScrollView {
-                detail
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: 620, alignment: .topLeading)
-                    .frame(maxWidth: .infinity, alignment: .top)
-            }
-            .navigationTitle(navigation.section?.title ?? "SkyDock")
         }
         .frame(minWidth: 760, minHeight: 520)
-        .tint(settings.accent)
+    }
+
+    private var sidebar: some View {
+        List(SettingsSection.allCases, selection: $navigation.section) { section in
+            Label {
+                Text(section.title)
+            } icon: {
+                SettingsTile(symbol: section.tileSymbol, color: section.tileColor)
+            }
+            .tag(section)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { sidebarHeader }
+    }
+
+    /// The selected page. Each page is its own `SettingsPage` form.
+    private var detailForm: some View {
+        detail
+            .navigationTitle(navigation.section?.title ?? "SkyDock")
     }
 
     /// App icon, name and version above the sidebar, like the account row in System Settings.
@@ -180,46 +195,40 @@ struct SettingsView: View {
 
 // MARK: - Building blocks
 
+/// A titled section of a Settings page. Pages are grouped forms, so the system draws the
+/// rows, separators and backgrounds, and they follow each macOS version's design.
+/// One Settings page: the system's grouped form (System Settings' layout on every macOS
+/// version, with macOS 26's sections and spacing there) around the page's sections.
+///
+/// Each page owns its form so that modifiers on the page (sheets, `onAppear`) attach once.
+/// On a `Group` or a `Section` they would be copied onto every section or row.
+struct SettingsPage<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Form { content() }
+            .formStyle(.grouped)
+    }
+}
+
 struct SettingsGroup<Content: View>: View {
     let title: String
     var footer: String? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s - 2) {
-            Text(title).font(.headline).padding(.leading, DS.Space.xs)
-                .accessibilityAddTraits(.isHeader)
-            _VariadicView.Tree(SettingsRowsLayout()) {
-                content()
-            }
-            .padding(.horizontal, DS.Space.m + 2)
-            .padding(.vertical, DS.Space.xs)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle.continuous(DS.Radius.group).stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
+        Section {
+            content()
+        } header: {
+            Text(title).accessibilityAddTraits(.isHeader)
+        } footer: {
             if let footer {
-                Text(footer).font(.caption).foregroundStyle(.secondary).padding(.horizontal, DS.Space.xs)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, DS.Space.xl)
-        .padding(.vertical, DS.Space.s - 2)
-    }
-}
-
-/// Lays out a group's rows as System Settings does: one per line, separated by hairlines.
-private struct SettingsRowsLayout: _VariadicView_UnaryViewRoot {
-    @ViewBuilder
-    func body(children: _VariadicView.Children) -> some View {
-        let lastID = children.last?.id
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(children) { child in
-                child
-                    .padding(.vertical, DS.Space.s - 1)
+                // Grouped forms put footers on the trailing side; explanations read better leading.
+                Text(footer).font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if child.id != lastID {
-                    Divider()
-                }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, DS.Space.s + 2)   // in line with the rows and the header
             }
         }
     }
@@ -308,14 +317,11 @@ struct GeneralSettings: View {
     @State private var cliPath = CLIInstaller.installedPath
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Startup", footer: loginError) {
                 ToggleRow(title: "Launch SkyDock at login", isOn: Binding(get: { launchAtLogin }, set: { value in
                     loginError = LaunchAtLogin.set(value)
                     launchAtLogin = LaunchAtLogin.isEnabled
-                    if LaunchAtLogin.requiresApproval {
-                        loginError = "Approve SkyDock in System Settings → General → Login Items."
-                    }
                 }))
                 ToggleRow(title: "Show menu bar icon", subtitle: "If hidden, reopen SkyDock from Finder or Spotlight to get back to Settings.",
                           isOn: $settings.prefs.showMenuBarIcon)
@@ -367,7 +373,7 @@ struct AppearanceSettings: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Island") {
                 SettingRow(title: "Expanded size") {
                     Picker("", selection: $settings.prefs.islandSize) {
@@ -387,25 +393,6 @@ struct AppearanceSettings: View {
                 }
                 ToggleRow(title: "Drop shadow", isOn: $settings.prefs.showShadow)
             }
-            SettingsGroup(title: "Color") {
-                SettingRow(title: "Accent color") {
-                    HStack(spacing: DS.Space.s) {
-                        ForEach(AccentChoice.allCases) { choice in
-                            let selected = settings.prefs.accent == choice
-                            Button {
-                                settings.prefs.accent = choice
-                            } label: {
-                                AccentSwatch(choice: choice, selected: selected)
-                            }
-                            .buttonStyle(.plain)
-                            .help(choice == .system ? "System (follows System Settings → Appearance)" : choice.title)
-                            .accessibilityLabel("\(choice.title) accent")
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-                        }
-                    }
-                }
-                ToggleRow(title: "Tint media controls from album artwork", isOn: $settings.prefs.tintFromArtwork)
-            }
             SettingsGroup(title: "Feedback") {
                 ToggleRow(title: "Haptic feedback", subtitle: "A light tap on Force Touch trackpads when the island opens.",
                           isOn: $settings.prefs.hapticFeedback)
@@ -416,37 +403,13 @@ struct AppearanceSettings: View {
     }
 }
 
-/// A color dot like the accent picker in System Settings: the selected one shows a white center.
-struct AccentSwatch: View {
-    let choice: AccentChoice
-    let selected: Bool
-
-    var body: some View {
-        ZStack {
-            if choice == .system {
-                Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .pink, .red],
-                                              center: .center))
-            } else {
-                Circle().fill(choice.color)
-            }
-            Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5)
-            if selected {
-                Circle().fill(.white).frame(width: 6, height: 6).shadow(color: .black.opacity(0.25), radius: 1)
-            }
-        }
-        .frame(width: 18, height: 18)
-        .padding(2)
-        .contentShape(Circle())
-    }
-}
-
 // MARK: - Behavior
 
 struct BehaviorSettings: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Opening") {
                 ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
                 SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
@@ -472,38 +435,47 @@ struct BehaviorSettings: View {
 
 struct TabsSettings: View {
     @EnvironmentObject var settings: SettingsStore
+    /// Every row gets this height, so the list can be sized to show them all without scrolling.
+    /// Measuring doesn't work here (a list's rows don't report their size to it), and the
+    /// natural height differs between macOS versions: macOS 26's taller switches made it 36 pt.
+    private static let rowHeight: CGFloat = 36
 
     var body: some View {
-        SettingsGroup(title: "Tabs", footer: "Drag to reorder. Hidden tabs keep working in the background (e.g. the clipboard keeps recording).") {
-            List {
-                ForEach(settings.prefs.tabOrder, id: \.self) { tab in
-                    HStack(spacing: 10) {
-                        Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                        Image(systemName: tab.symbolName).frame(width: 20).foregroundStyle(settings.accent)
-                        Text(tab.title)
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { !settings.prefs.hiddenTabs.contains(tab) },
-                            set: { visible in
-                                if visible {
-                                    settings.prefs.hiddenTabs.removeAll { $0 == tab }
-                                } else if settings.prefs.visibleTabs.count > 1 {
-                                    settings.prefs.hiddenTabs.append(tab)
-                                }
-                            })
-                        )
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+        SettingsPage {
+            SettingsGroup(title: "Tabs", footer: "Drag to reorder. Hidden tabs keep working in the background (e.g. the clipboard keeps recording).") {
+                List {
+                    ForEach(settings.prefs.tabOrder, id: \.self) { tab in
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+                            Image(systemName: tab.symbolName).frame(width: 20).foregroundStyle(tab.tint)
+                            Text(tab.title)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { !settings.prefs.hiddenTabs.contains(tab) },
+                                set: { visible in
+                                    if visible {
+                                        settings.prefs.hiddenTabs.removeAll { $0 == tab }
+                                    } else if settings.prefs.visibleTabs.count > 1 {
+                                        settings.prefs.hiddenTabs.append(tab)
+                                    }
+                                })
+                            )
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                        }
                     }
-                    .padding(.vertical, 2)
+                    .onMove { from, to in settings.prefs.tabOrder.move(fromOffsets: from, toOffset: to) }
                 }
-                .onMove { from, to in settings.prefs.tabOrder.move(fromOffsets: from, toOffset: to) }
-            }
-            .listStyle(.plain)
-            .frame(height: CGFloat(settings.prefs.tabOrder.count) * 34 + 8)
-            Button("Restore Default Order") {
-                settings.prefs.tabOrder = DockTab.defaultOrder
-                settings.prefs.hiddenTabs = []
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, Self.rowHeight)
+                .frame(height: CGFloat(settings.prefs.tabOrder.count) * Self.rowHeight)
+                // Everything fits, so scrolling over the list moves the page instead.
+                .scrollDisabled(true)
+                Button("Restore Default Order") {
+                    settings.prefs.tabOrder = DockTab.defaultOrder
+                    settings.prefs.hiddenTabs = []
+                }
             }
         }
     }
@@ -516,7 +488,7 @@ struct ActivitiesSettings: View {
     @EnvironmentObject var services: AppServices
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Show around the notch", footer: "When several are active, the most important one is shown; the rest are a click away.") {
                 ForEach(ActivityKind.allCases) { kind in
                     ToggleRow(title: kind.title, isOn: Binding(
@@ -564,7 +536,7 @@ struct ClipboardSettings: View {
     @State private var newApp = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "History", footer: "History is stored only on this Mac (~/Library/Application Support/SkyDock), readable only by you.") {
                 ToggleRow(title: "Record clipboard history", isOn: $settings.prefs.clipboardEnabled)
                 SettingRow(title: "Keep up to", subtitle: "\(settings.prefs.clipboardLimit) items (pinned items are kept)") {
@@ -641,7 +613,7 @@ struct DeveloperSettings: View {
     private var cliPath: String { CLIInstaller.installedPath ?? AppPaths.preferredCLIPath ?? "skydock" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Long-running commands",
                           footer: "Add one line to your shell config and SkyDock tells you when commands that take longer than 10 seconds finish — with exit status and duration.") {
                 Picker("Shell", selection: $shell) {
@@ -678,7 +650,7 @@ struct DeveloperSettings: View {
                           isOn: $settings.prefs.awakeKeepsDisplayOn)
             }
             SettingsGroup(title: "Scripting", footer: "Most commands also work as links, e.g. skydock://notify?title=Deployed&style=success") {
-                VStack(alignment: .leading, spacing: 4) {
+                Group {
                     ForEach(examples, id: \.self) { example in
                         Text(example).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     }
@@ -717,7 +689,7 @@ struct AgentSettings: View {
     @State private var busy: AgentKind?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Hooks", footer: message ?? "Hooks finish within 2 seconds and never block your agent, even when SkyDock isn't running. Your other settings are kept, and the file is backed up first.") {
                 ForEach([AgentKind.claude, .codex, .gemini], id: \.self) { agent in
                     SettingRow(title: agent.displayName, subtitle: location(agent)) {
@@ -777,7 +749,7 @@ struct TimerSettings: View {
     @State private var presetsText = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Pomodoro") {
                 SettingRow(title: "Focus", subtitle: "\(Int(settings.prefs.pomodoro.focusMinutes)) min") {
                     Stepper("", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
@@ -820,29 +792,31 @@ struct QuickActionsSettings: View {
     @State private var editing: QuickAction?
 
     var body: some View {
-        SettingsGroup(title: "Quick Actions", footer: "Shell commands run with your login shell (PATH from ~/.zshrc etc.), time out after 10 minutes, and show their output in a banner.") {
-            ForEach(settings.prefs.quickActions) { action in
-                HStack(spacing: 10) {
-                    Image(systemName: action.symbol).frame(width: 22).foregroundStyle(settings.accent)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(action.title)
-                        Text("\(action.kind.title): \(action.value)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        SettingsPage {
+            SettingsGroup(title: "Quick Actions", footer: "Shell commands run with your login shell (PATH from ~/.zshrc etc.), time out after 10 minutes, and show their output in a banner.") {
+                ForEach(settings.prefs.quickActions) { action in
+                    HStack(spacing: 10) {
+                        Image(systemName: action.symbol).frame(width: 22).foregroundStyle(DockTab.actions.tint)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(action.title)
+                            Text("\(action.kind.title): \(action.value)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Button("Edit") { editing = action }
+                        Button {
+                            settings.prefs.quickActions.removeAll { $0.id == action.id }
+                        } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless)
+                        moveButtons(action)
+                    }
+                }
+                HStack {
+                    Button("Add Action…") {
+                        editing = QuickAction(title: "", symbol: "bolt.fill", kind: .shell, value: "")
                     }
                     Spacer()
-                    Button("Edit") { editing = action }
-                    Button {
-                        settings.prefs.quickActions.removeAll { $0.id == action.id }
-                    } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
-                    moveButtons(action)
+                    Button("Restore Defaults") { settings.prefs.quickActions = QuickAction.defaults }
                 }
-            }
-            HStack {
-                Button("Add Action…") {
-                    editing = QuickAction(title: "", symbol: "bolt.fill", kind: .shell, value: "")
-                }
-                Spacer()
-                Button("Restore Defaults") { settings.prefs.quickActions = QuickAction.defaults }
             }
         }
         .sheet(item: $editing) { action in
@@ -922,7 +896,7 @@ struct ShortcutSettings: View {
     private static let islandKeys = [["⌘1 … ⌘9", "Switch tabs"], ["Esc", "Close the island"], ["⌘W", "Close the island"], ["⌘,", "Settings"]]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Global shortcuts", footer: "Shortcuts work everywhere. Only plain-text paste needs a permission (Accessibility). Click a shortcut, then press the new key combination (it must include ⌘, ⌥ or ⌃; ⇧ is optional).") {
                 SettingRow(title: "Open / close the island") {
                     HStack {
@@ -1038,64 +1012,27 @@ struct PermissionsSettings: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        SettingsGroup(title: "Permissions", footer: "Every permission is optional. SkyDock works without them; each one unlocks the feature described. To take one back, turn SkyDock off in System Settings → Privacy & Security.") {
-            ForEach(PermissionKind.allCases) { kind in
-                let uses = kind.uses(settings.prefs)
-                let active = uses.filter(\.active).map(\.feature)
-                let unused = permissions.granted[kind] == true && active.isEmpty
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: kind.symbol).font(.title3).frame(width: 26).foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(kind.title)
-                        Text(kind.purpose).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        SettingsPage {
+            SettingsGroup(title: "Permissions", footer: "Every permission is optional. SkyDock works without them; each one unlocks the feature described. To take one back, turn SkyDock off in System Settings → Privacy & Security.") {
+                ForEach(PermissionKind.allCases) { kind in
+                    let active = kind.uses(settings.prefs).filter(\.active).map(\.feature)
+                    let unused = permissions.granted[kind] == true && active.isEmpty
+                    PermissionRow(kind: kind,
+                                  usedBy: kind == .automation ? [] : active,
+                                  warning: unused ? "Nothing you have turned on uses this any more. You can switch it off in System Settings." : nil) {
                         if unused {
-                            Label("Nothing you have turned on uses this any more. You can switch it off in System Settings.",
-                                  systemImage: "exclamationmark.circle")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } else if !active.isEmpty, kind != .automation {
-                            Text("Used by: " + active.joined(separator: ", "))
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            Button("Open System Settings") { permissions.openSettings(kind) }
+                        } else {
+                            PermissionAccessControl(kind: kind, permissions: permissions)
                         }
-                    }
-                    Spacer()
-                    if unused {
-                        Button("Open Settings") { permissions.openSettings(kind) }
-                    } else {
-                        status(kind)
                     }
                 }
             }
-            Button("Refresh") { permissions.refresh() }
         }
+        // Status is read again whenever you come back from System Settings.
         .onAppear { permissions.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             permissions.refresh()
-        }
-    }
-
-    @ViewBuilder
-    private func status(_ kind: PermissionKind) -> some View {
-        if kind == .automation {
-            Button("Open Settings") { permissions.openSettings(kind) }
-        } else if permissions.granted[kind] == true {
-            Label("Granted", systemImage: "checkmark.circle.fill").foregroundStyle(.green).labelStyle(.titleAndIcon)
-        } else {
-            Button("Grant…") {
-                switch kind {
-                case .accessibility: permissions.requestAccessibility()
-                case .calendar: services.calendar.requestCalendarAccess()
-                case .reminders: services.calendar.requestRemindersAccess()
-                case .camera: services.camera.requestAccess { _ in permissions.refresh() }
-                case .screenRecording:
-                    if !CGRequestScreenCaptureAccess() { permissions.openSettings(kind) }
-                case .automation: permissions.openSettings(kind)
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { permissions.refresh() }
-            }
         }
     }
 }
@@ -1107,10 +1044,10 @@ struct AboutSettings: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            aboutCard
-                .padding(.horizontal, DS.Space.xl)
-                .padding(.vertical, DS.Space.s - 2)
+        SettingsPage {
+            Section {
+                aboutCard
+            }
             SettingsGroup(title: "Updates") {
                 SettingRow(title: updates.updateAvailable ? "An update is available" : "Software update",
                            subtitle: updates.status) {
@@ -1144,6 +1081,8 @@ struct AboutSettings: View {
                     .accessibilityHidden(true)
             }
             .frame(height: 132)
+            // A banner inside the section, so its clouds needn't match the section's color.
+            .clipShape(RoundedRectangle.continuous(DS.Radius.control))
             VStack(spacing: DS.Space.xs) {
                 Text("SkyDock").font(.title2.bold())
                 Text("Version \(SkyDockInfo.version) (\(SkyDockInfo.build)) · \(architecture)")
@@ -1156,9 +1095,6 @@ struct AboutSettings: View {
             .padding(.bottom, DS.Space.l)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle.continuous(DS.Radius.group))
-        .overlay(RoundedRectangle.continuous(DS.Radius.group).stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
     }
 
     private func linkRow(_ title: String, symbol: String, path: String) -> some View {

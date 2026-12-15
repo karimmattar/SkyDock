@@ -7,7 +7,6 @@ import SkyDockKit
 struct AgentsTab: View {
     @ObservedObject var agents: AgentService
     @ObservedObject var usage: UsageService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 12) {
@@ -67,7 +66,7 @@ struct AgentsTab: View {
                 .foregroundStyle(Color.islandTertiary)
             ForEach(agents.detected) { process in
                 HStack(spacing: 8) {
-                    Image(systemName: process.agent.symbol).foregroundStyle(process.agent.tint).frame(width: 18)
+                    AgentIcon(kind: process.agent, size: 18)
                     Text(process.agent.displayName).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
                     if let cwd = process.cwd {
                         Text((cwd as NSString).lastPathComponent).font(.subheadline).foregroundStyle(Color.islandSecondary)
@@ -84,16 +83,18 @@ struct AgentsTab: View {
 struct AgentSessionRow: View {
     let session: AgentSession
     let agents: AgentService
-    @EnvironmentObject var settings: SettingsStore
     @State private var hovering = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            ZStack {
-                Circle().fill(session.agent.tint.opacity(0.16)).frame(width: 30, height: 30)
-                Image(systemName: session.agent.symbol)
-                    .font(.headline)
-                    .foregroundStyle(session.agent.tint)
+            // The app's own icon stands on its own; a symbol sits on a soft circle of its color.
+            if session.agent.appIcon != nil {
+                AgentIcon(kind: session.agent, size: 30)
+            } else {
+                ZStack {
+                    Circle().fill(session.agent.tint.opacity(0.16)).frame(width: 30, height: 30)
+                    AgentIcon(kind: session.agent, size: 22)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -152,13 +153,12 @@ struct AgentSessionRow: View {
 
 struct StatePill: View {
     let state: AgentState
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 4) {
             switch state {
             case .working:
-                SpinnerView(color: NSColor(settings.accent)).frame(width: 8, height: 8)
+                SpinnerView(color: NSColor(DockTab.agents.tint)).frame(width: 8, height: 8)
             case .waiting:
                 PulsingDot(color: .warning).frame(width: 6, height: 6)
             default:
@@ -186,7 +186,7 @@ struct StatePill: View {
     private var color: Color {
         switch state {
         case .idle: return .islandSecondary
-        case .working: return settings.accent
+        case .working: return DockTab.agents.tint
         case .waiting: return .warning
         case .done: return .success
         case .error: return .failure
@@ -235,7 +235,6 @@ struct AgentSidePanel: View {
 struct PageSwitcher: View {
     let pages: [String]
     @Binding var selection: String
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 2) {
@@ -262,13 +261,12 @@ struct PageSwitcher: View {
 /// Today's tokens and estimated API value, the week at a glance, and plan-limit windows.
 struct UsageSummary: View {
     @ObservedObject var usage: UsageService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         if let report = usage.report, !report.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 header(report)
-                WeekBars(days: report.days, color: settings.accent)
+                WeekBars(days: report.days, color: DockTab.agents.tint)
                     .frame(height: 24)
                     .help("Last 7 days · \(Format.tokens(report.period.tokens.total)) tokens · \(Format.usd(report.period.cost)) API value")
                 Spacer(minLength: 0)
@@ -326,7 +324,7 @@ struct UsageSummary: View {
                 ForEach(limits.current(now: now), id: \.title) { window in
                     LimitRow(agent: .codex, title: window.title, value: "\(Int(window.usedPercent.rounded()))%",
                              fraction: window.usedPercent / 100, resets: window.resetsAt,
-                             color: window.usedPercent >= UsageService.warningPercent ? .warning : settings.accent)
+                             color: window.usedPercent >= UsageService.warningPercent ? .warning : AgentKind.codex.tint)
                         .help("As last reported by Codex.")
                 }
             }
@@ -369,7 +367,7 @@ struct LimitRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                Image(systemName: agent.symbol).font(.caption2.weight(.bold)).foregroundStyle(agent.tint)
+                AgentIcon(kind: agent, size: 12)
                 Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color.islandSecondary).lineLimit(1)
                 Text(value).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.islandPrimary)
                 Spacer(minLength: 2)
@@ -401,7 +399,7 @@ struct HooksList: View {
         VStack(alignment: .leading, spacing: 7) {
             ForEach(Self.supported, id: \.self) { agent in
                 HStack(spacing: 8) {
-                    Image(systemName: agent.symbol).font(.subheadline.weight(.bold)).foregroundStyle(agent.tint).frame(width: 16)
+                    AgentIcon(kind: agent, size: 16)
                     Text(agent.displayName).font(.subheadline.weight(.medium)).foregroundStyle(Color.islandPrimary).lineLimit(1)
                     Spacer(minLength: 0)
                     if busy == agent {
@@ -411,7 +409,7 @@ struct HooksList: View {
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .labelsHidden()
-                            .tint(settings.accent)
+                            .tint(DockTab.agents.tint)
                             .help((agents.installed[agent] ?? false) ? "Remove SkyDock hooks" : "Install SkyDock hooks")
                     }
                 }

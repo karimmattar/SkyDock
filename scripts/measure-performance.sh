@@ -49,8 +49,10 @@ trap cleanup EXIT
 T0=$(now)
 "$BIN" >/dev/null 2>&1 &
 PID=$!
+DEADLINE=$(( $(date +%s) + 60 ))
 until "$CLI" ping >/dev/null 2>&1; do
     kill -0 "$PID" 2>/dev/null || { echo "SkyDock exited during launch" >&2; exit 1; }
+    [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "SkyDock didn't answer within 60 s of launching" >&2; exit 1; }
     sleep 0.02
 done
 T1=$(now)

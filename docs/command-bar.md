@@ -32,7 +32,7 @@ The bar opens on the screen you're working on. You can change the shortcut, or s
    <kbd>⌃</kbd> <kbd>P</kbd>) moves between results.
 3. Press <kbd>esc</kbd> to close.
 
-With nothing typed, the bar suggests what you used most recently, then a few favourites.
+With nothing typed, the bar suggests what you used most recently, then a few favorites.
 
 <p align="center"><img src="images/command-bar-search.png" width="640" alt="Typing screen shows Screenshot, Lock Screen, Copy Text from Screen, Scan QR Code on Screen and Sleep Displays"></p>
 
@@ -69,7 +69,7 @@ Type a sum or a conversion and the answer appears at the top. <kbd>↩</kbd> cop
   a PDF that won't let you select text. The text is copied.
 - **Scan QR Code on Screen**: drag over a QR code or barcode. Its contents, often a link, are
   copied.
-- **Pick a Color**: click anywhere to copy that colour's hex value, such as `#3478F6`.
+- **Pick a Color**: click anywhere to copy that color's hex value, such as `#3478F6`.
 
 The text is read **on your Mac**: nothing is uploaded. These tools are also at the top of the
 **Actions** tab.

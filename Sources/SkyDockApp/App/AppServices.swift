@@ -71,7 +71,7 @@ final class AppServices: ObservableObject {
 
     /// Starts all background services and the notch windows.
     func start() {
-        nowPlaying.start()
+        if NowPlayingService.isWanted(settings.prefs) { nowPlaying.start() }
         clipboard.start()
         downloads.start()
         calendar.start()
@@ -81,6 +81,7 @@ final class AppServices: ObservableObject {
         hud.start()
         systemAlerts.start()
         ssh.reload()
+        permissions.clearLeftoversAfterUpdate()
         permissions.refresh()
         DispatchQueue.global(qos: .utility).async { CLIInstaller.repairStaleLinks() }
 
@@ -183,11 +184,15 @@ final class AppServices: ObservableObject {
             || old.showBrightnessHUD != new.showBrightnessHUD {
             hud.settingsChanged()
         }
-        if old.showSystemPorts != new.showSystemPorts || old.notifyNewDevServers != new.notifyNewDevServers {
+        if old.showSystemPorts != new.showSystemPorts || old.notifyNewDevServers != new.notifyNewDevServers
+            || old.isActivityEnabled(.devServer) != new.isActivityEnabled(.devServer) {
             ports.settingsChanged()
         }
         if old.clipboardEnabled != new.clipboardEnabled || old.clipboardAutoClearMinutes != new.clipboardAutoClearMinutes {
             clipboard.updateRunning()
+        }
+        if NowPlayingService.isWanted(old) != NowPlayingService.isWanted(new) {
+            NowPlayingService.isWanted(new) ? nowPlaying.start() : nowPlaying.stop()
         }
         if old.watchDownloads != new.watchDownloads {
             new.watchDownloads ? downloads.start() : downloads.stop()

@@ -170,14 +170,14 @@ final class CommandBarModel: ObservableObject {
                 if let seconds = DurationParser.seconds(from: parts[0]), seconds > 0 {
                     let label = parts.count > 1 ? parts[1] : nil
                     items.append(CommandItem(id: "timer.arg", title: "Start a \(Format.duration(seconds)) timer" + (label.map { " “\($0)”" } ?? ""),
-                                             kind: "Timer", icon: .symbol("timer", .orange)) { [weak self] in
+                                             kind: "Timer", icon: .symbol("timer", DockTab.timer.tint)) { [weak self] in
                         self?.services.timers.start(seconds: seconds, label: label)
                     })
                 }
             } else if ["awake", "caffeinate", "wake"].contains(verb), let seconds = DurationParser.seconds(from: argument), seconds > 0 {
                 let minutes = Int((seconds / 60).rounded(.up))
                 items.append(CommandItem(id: "awake.arg", title: "Keep awake for \(Format.duration(seconds))", kind: "Keep Awake",
-                                         icon: .symbol("cup.and.saucer.fill", .brown)) { [weak self] in
+                                         icon: .symbol("cup.and.saucer.fill", DockTab.dev.tint)) { [weak self] in
                     self?.services.awake.start(minutes: minutes)
                 })
             }
@@ -191,26 +191,26 @@ final class CommandBarModel: ObservableObject {
         let dock = services.dock
         var items: [CommandItem] = services.settings.prefs.visibleTabs.map { tab in
             CommandItem(id: "tab.\(tab.rawValue)", title: "Open \(tab.title)", kind: "SkyDock",
-                        icon: .symbol(tab.symbolName, .accentColor), keywords: [tab.rawValue, tab.title]) {
+                        icon: .symbol(tab.symbolName, tab.tint), keywords: [tab.rawValue, tab.title]) {
                 dock.expand(tab: tab, keyboard: true)
             }
         }
         let timers = services.timers, awake = services.awake
         items += [
             CommandItem(id: "cmd.clipboard", title: "Clipboard History", kind: "SkyDock",
-                        icon: .symbol("doc.on.clipboard.fill", .accentColor), keywords: ["paste", "history", "copy"]) {
+                        icon: .symbol("doc.on.clipboard.fill", DockTab.clipboard.tint), keywords: ["paste", "history", "copy"]) {
                 dock.expand(tab: .clipboard, keyboard: true)
             },
             CommandItem(id: "cmd.timer", title: timers.countdown == nil ? "Start a 25-minute Timer" : "Stop the Timer", kind: "Timer",
-                        icon: .symbol("timer", .orange), keywords: ["countdown", "focus"]) {
+                        icon: .symbol("timer", DockTab.timer.tint), keywords: ["countdown", "focus"]) {
                 timers.countdown == nil ? timers.start(seconds: 25 * 60, label: nil) : timers.stop()
             },
-            CommandItem(id: "cmd.pomodoro", title: "Start Pomodoro", kind: "Timer", icon: .symbol("leaf.fill", .green),
+            CommandItem(id: "cmd.pomodoro", title: "Start Pomodoro", kind: "Timer", icon: .symbol("leaf.fill", DockTab.timer.tint),
                         keywords: ["focus", "break"]) { timers.startPomodoro() },
             CommandItem(id: "cmd.awake", title: awake.isActive ? "Stop Keeping Awake" : "Keep Awake", kind: "Keep Awake",
-                        icon: .symbol("cup.and.saucer.fill", .brown), keywords: ["caffeinate", "sleep", "awake"]) { awake.toggle() },
+                        icon: .symbol("cup.and.saucer.fill", DockTab.dev.tint), keywords: ["caffeinate", "sleep", "awake"]) { awake.toggle() },
             CommandItem(id: "cmd.agents", title: "AI Agent Usage", subtitle: "Tokens, API value and plan limits", kind: "SkyDock",
-                        icon: .symbol("sparkles", .accentColor), keywords: ["claude", "codex", "tokens", "limits", "cost"]) {
+                        icon: .symbol("sparkles", DockTab.agents.tint), keywords: ["claude", "codex", "tokens", "limits", "cost"]) {
                 dock.expand(tab: .agents, keyboard: true)
             },
             CommandItem(id: "cmd.settings", title: "SkyDock Settings", kind: "SkyDock", icon: .symbol("gearshape.fill", .gray),
@@ -229,7 +229,7 @@ final class CommandBarModel: ObservableObject {
             CommandItem(id: "sys.qr", title: "Scan QR Code on Screen", kind: "Screen", icon: .symbol("qrcode.viewfinder", .teal),
                         keywords: ["barcode", "qr"]) { actions.readFromScreen(.qrCode) },
             CommandItem(id: "sys.color", title: "Pick a Color", subtitle: "Copies the hex value", kind: "Screen",
-                        icon: .symbol("eyedropper.halffull", .pink), keywords: ["eyedropper", "picker", "hex"]) { actions.pickColor() },
+                        icon: .symbol("eyedropper.halffull", .purple), keywords: ["eyedropper", "picker", "hex"]) { actions.pickColor() },
             CommandItem(id: "sys.lock", title: "Lock Screen", kind: "System", icon: .symbol("lock.fill", .gray)) { actions.lockScreen() },
             CommandItem(id: "sys.displaysleep", title: "Sleep Displays", kind: "System", icon: .symbol("moon.zzz.fill", .indigo),
                         keywords: ["screen off"]) { actions.sleepDisplays() },
@@ -264,7 +264,7 @@ final class CommandBarModel: ObservableObject {
     private func quickActions() -> [CommandItem] {
         services.settings.prefs.quickActions.map { action in
             CommandItem(id: "qa.\(action.id.uuidString)", title: action.title, subtitle: action.kind.title, kind: "Quick Action",
-                        icon: .symbol(action.symbol, .accentColor), keywords: [action.value]) { [weak self] in
+                        icon: .symbol(action.symbol, DockTab.actions.tint), keywords: [action.value]) { [weak self] in
                 self?.services.quickActions.perform(action)
             }
         }

@@ -28,8 +28,9 @@ enum DS {
         static let control: CGFloat = 8
         /// Grouped rows in Settings (as in System Settings).
         static let group: CGFloat = 10
-        /// Cards inside the island.
-        static let card: CGFloat = 14
+        /// Cards inside the open island: its bottom radius (28) minus the space around its
+        /// content (`NotchViewModel.contentInset`, 12), so card corners are concentric with it.
+        static let card: CGFloat = 16
     }
 
     /// Fixed sizes that keep controls comfortable to hit.
@@ -94,23 +95,53 @@ extension Color {
     static let islandSecondary = island(0.62, increased: 0.85)
     static let islandTertiary = island(0.40, increased: 0.68)
     static let islandCard = island(0.07, increased: 0.14)
+    /// A hairline around cards. Pure black with dark-gray boxes reads as flat and muddy; a
+    /// faint edge gives each card a shape, as on Apple's own dark widgets.
+    static let islandCardEdge = island(0.07, increased: 0.28)
     static let islandCardHover = island(0.12, increased: 0.22)
     static let islandSeparator = island(0.10, increased: 0.30)
     static let islandFill = island(0.08, increased: 0.16)
 
-    // Status uses Apple's system colors, which adapt to light and dark appearance.
+    // Status: Apple's system colors, which adapt to light and dark appearance. They're kept
+    // for status alone, so they always mean the same thing: green that something worked or is
+    // healthy, yellow a warning, red an error (and, as Apple recommends, a destructive button).
+    // No part of SkyDock uses them as its own color.
     static let success = Color(nsColor: .systemGreen)
-    static let warning = Color(nsColor: .systemOrange)
+    static let warning = Color(nsColor: .systemYellow)
     static let failure = Color(nsColor: .systemRed)
+
+    /// Home's pink. Apple's own pink is so close to red on the black island that it reads as
+    /// an error, so this one leans toward magenta.
+    static let rose = partColor(dark: 0xFF66B8, light: 0xE6338F)
+    /// AI agents' violet, between indigo and purple.
+    static let violet = partColor(dark: 0xB077FF, light: 0x8B4FEA)
     static let claude = Color(.sRGB, red: 0.85, green: 0.47, blue: 0.34, opacity: 1)
 
-    static func style(_ style: NotifyStyle, accent: Color) -> Color {
+    /// The color of a notification's style. Plain notices from your scripts and agents are
+    /// SkyDock's own sky blue; the rest use the system's status colors.
+    static func style(_ style: NotifyStyle) -> Color {
         switch style {
-        case .info: return accent
+        case .info: return .brandSky
         case .success: return .success
         case .warning: return .warning
         case .error: return .failure
         }
+    }
+
+    /// A color with a light and a dark version, like Apple's system colors. With Increase
+    /// Contrast it moves a little further from the background: darker in light mode, lighter
+    /// in dark mode.
+    private static func partColor(dark: UInt32, light: UInt32) -> Color {
+        func rgb(_ hex: UInt32) -> NSColor {
+            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let color = rgb(isDark ? dark : light)
+            guard NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast else { return color }
+            return color.blended(withFraction: 0.15, of: isDark ? .white : .black) ?? color
+        })
     }
 
     private static func island(_ opacity: CGFloat, increased: CGFloat) -> Color {
@@ -123,11 +154,60 @@ extension Color {
     }
 }
 
-extension AccentChoice {
-    /// `.system` follows the accent color chosen in System Settings → Appearance.
-    var color: Color {
-        self == .system ? Color(nsColor: .controlAccentColor) : Color(rgb: rgb)
+// MARK: - Part colors
+
+/// Every part of SkyDock has its own color, built in rather than chosen in Settings, in the
+/// spirit of the System Settings sidebar. A part uses it everywhere it appears: its tile in
+/// Settings and the tour, its tab in the island, its buttons and progress, and its live
+/// activities and alerts, so you can tell at a glance what something is about. They're
+/// Apple's system colors where one fits (plus `rose` and `violet`), stay legible on the black
+/// island and follow Increase Contrast. Red, yellow and green are left to status, and a
+/// feature that lives in a tab takes that tab's color (Battery in System, Keep Awake in Dev).
+///
+/// Standard windows (Settings, the tour) leave their controls to the accent color chosen in
+/// System Settings, as Apple recommends.
+extension FeatureArea {
+    var tint: Color {
+        switch self {
+        case .home: return .rose
+        case .shelf: return .blue
+        case .clipboard: return .teal
+        case .timers: return .orange
+        case .actions: return .cyan
+        case .notes: return .brown
+        case .dev: return .mint
+        case .agents: return .violet
+        case .system, .battery: return .purple
+        case .mirror: return .indigo
+        case .levels: return .brandSky
+        }
     }
+}
+
+extension DockTab {
+    /// The part this tab shows.
+    var area: FeatureArea {
+        switch self {
+        case .home: return .home
+        case .shelf: return .shelf
+        case .clipboard: return .clipboard
+        case .dev: return .dev
+        case .agents: return .agents
+        case .timer: return .timers
+        case .system: return .system
+        case .actions: return .actions
+        case .notes: return .notes
+        case .mirror: return .mirror
+        }
+    }
+
+    /// The tab's built-in color: its part's color.
+    var tint: Color { area.tint }
+}
+
+extension PomodoroPhase {
+    /// Focus in the Timer's orange; breaks in a calm sky blue (green is kept for success).
+    var tint: Color { self == .focus ? DockTab.timer.tint : .brandSky }
 }
 
 // MARK: - Shapes
@@ -136,5 +216,110 @@ extension RoundedRectangle {
     /// A continuous-corner rounded rectangle, the shape Apple uses for controls and cards.
     static func continuous(_ radius: CGFloat) -> RoundedRectangle {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+}
+
+// MARK: - Liquid Glass
+
+/// Liquid Glass is Apple's material for controls and navigation from macOS 26 on. Following
+/// Apple's guidance, SkyDock puts it only on the layer that floats above content: bars,
+/// their buttons and the Command Bar. Content keeps standard backgrounds, and the island
+/// stays black so it reads as part of the notch. Standard controls (sidebars, toolbars,
+/// switches, menus, sheets) adopt it on their own when SkyDock is built with the macOS 26 SDK.
+///
+/// Every helper checks twice: `#if compiler(>=6.2)` so a toolchain without the macOS 26 SDK
+/// still builds SkyDock, and `#available` so macOS 13–15 keep the look they had before.
+/// The system adapts glass to Reduce Transparency and Increase Contrast by itself.
+enum LiquidGlass {
+    /// Set by SnapshotRenderer, never in normal use. The window server draws glass, so
+    /// offscreen renders can't capture it; the User Guide's pictures show the classic look.
+    static var isSuppressed = false
+
+    /// True when the system draws macOS 26's design: on macOS 26 and later, in a build made
+    /// with the macOS 26 SDK. Stays true while snapshots suppress the glass effects.
+    static var isActive: Bool {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
+    }
+}
+
+extension Color {
+    /// Background for a group of rows drawn by SkyDock itself (the tour), matching the
+    /// system's grouped sections: a faint fill on macOS 26's lighter windows, the white
+    /// control background on macOS 13–15.
+    static var groupFill: Color {
+        if #available(macOS 14.0, *), LiquidGlass.isActive { return Color(nsColor: .quaternarySystemFill) }
+        return Color(nsColor: .controlBackgroundColor)
+    }
+}
+
+extension View {
+    /// The main action in a bar: accent-tinted glass on macOS 26, bordered prominent before.
+    @ViewBuilder func prominentGlassButtonStyle() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !LiquidGlass.isSuppressed {
+            buttonStyle(.glassProminent)
+        } else {
+            buttonStyle(.borderedProminent)
+        }
+        #else
+        buttonStyle(.borderedProminent)
+        #endif
+    }
+
+    /// Other actions in a bar: clear glass on macOS 26, bordered before.
+    @ViewBuilder func glassButtonStyle() -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !LiquidGlass.isSuppressed {
+            buttonStyle(.glass)
+        } else {
+            buttonStyle(.bordered)
+        }
+        #else
+        buttonStyle(.bordered)
+        #endif
+    }
+
+    /// Pins `bar` to the bottom edge. On macOS 26 content scrolls under it and fades out (the
+    /// system's scroll edge effect); before, a hairline separates the two.
+    @ViewBuilder func bottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        let content = bar()
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !LiquidGlass.isSuppressed {
+            safeAreaBar(edge: .bottom, spacing: 0) { content }
+        } else {
+            separatedBottomBar(content)
+        }
+        #else
+        separatedBottomBar(content)
+        #endif
+    }
+
+    private func separatedBottomBar<Bar: View>(_ bar: Bar) -> some View {
+        VStack(spacing: 0) {
+            self
+            Divider()
+            bar
+        }
+    }
+
+    /// A floating surface such as the Command Bar: regular Liquid Glass on macOS 26, or
+    /// `fallback` clipped to `shape` with a hairline edge before.
+    @ViewBuilder func glassSurface<S: InsettableShape, Fallback: View>(in shape: S,
+                                                                      @ViewBuilder fallback: () -> Fallback) -> some View {
+        let legacy = background(fallback())
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !LiquidGlass.isSuppressed {
+            glassEffect(.regular, in: shape)
+        } else {
+            legacy
+        }
+        #else
+        legacy
+        #endif
     }
 }

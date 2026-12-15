@@ -2,31 +2,38 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [1.1.0] - Unreleased
+## [2.0.0] - Unreleased
 
-A faster way to get things done, a clear view of what your AI agents cost, and more privacy
-for everything you copy.
+A new look built for macOS 26, a faster way to get things done, a clear view of what your AI
+agents cost, and more privacy for everything you copy.
 
 ### Added
+- **A new welcome tour** in four short steps: where SkyDock lives, what it should do, the
+  permissions your choices need, and launch at login with the shortcuts to remember. It asks
+  only for the permissions your choices use, keeps the rest under **Other permissions** for
+  later, and says where to approve launch at login if macOS asks.
+- **Choose what SkyDock does:** start from Everything, Developer or Light, then switch any part
+  on or off. A part you switch off doesn't run at all, so SkyDock stops the work behind it too,
+  such as recording what you copy or watching your Downloads folder.
 - **Command Bar** (⌃⌥K): open apps and tabs, run Mac commands (Lock Screen, Sleep Displays,
   Dark Mode, Empty Trash, Eject All Disks, hide desktop icons, show hidden files, quit apps,
   mute the microphone, switch the sound output), find clipboard items, and get instant sums and
   unit conversions. Type `timer 10m tea` or `awake 2h` to start one. Recently used commands come
   first; commands that can't be undone ask twice.
 - **Screen tools:** copy text from any part of the screen, scan QR codes and barcodes, and pick
-  a colour. Recognition runs on your Mac; the capture is deleted straight away. Also a new row
+  a color. Recognition runs on your Mac; the capture is deleted straight away. Also a new row
   of one-click Mac tools at the top of the Actions tab.
 - **AI usage and limits** in the Agents tab: today's tokens and their value at API prices, a
   7-day chart, Claude's 5-hour window and Codex's 5-hour and weekly limits, with a banner at
   90%. Read from the agents' own logs on your Mac: no sign-in, no API key. In Terminal:
   `skydock usage` (`--days`, `--json`).
 - **Clipboard privacy:** remove tracking tags (`utm_`, `fbclid`, `gclid` and more) from copied
-  links, clear the clipboard after 1–60 minutes or when the screen locks, and a Remove
+  links, clear the clipboard after 1, 5 or 15 minutes or an hour, or when the screen locks, and a Remove
   Tracking tool for links already in your history.
 - **Paste as plain text** (⌃⌥⇧V, off until you switch it on).
 - **Mac health alerts:** a banner when memory runs low, the Mac runs hot or the disk is
   nearly full.
-- **Permissions page:** each permission now lists the features that use it, and flags one that
+- **Permissions page:** each permission lists the features that use it, and flags one that
   nothing you use needs any more. Screen Recording joins the list for the screen tools.
 - `skydock bar [search]` and `skydock://commandbar` open the Command Bar. Links can't type
   into it.
@@ -34,21 +41,54 @@ for everything you copy.
   release includes a Homebrew cask.
 
 ### Changed
-- Sleep Display, Dark Mode and Color Meter are now built-in tools, so new installs start with
-  fewer Quick Actions. Actions you already have are kept.
+- **Liquid Glass on macOS 26.** Settings, the welcome tour and the Command Bar now use macOS
+  26's design: the floating glass sidebar, glass buttons and bars, and the system's new
+  sections, switches and buttons throughout Settings. The island stays black, as part of the
+  notch. On macOS 13–15, SkyDock keeps its familiar look.
+- **A cleaner island.** Smoother corners that blend into the notch, cards with even spacing
+  and matching corners, round tab buttons that match the tool buttons, with the open tab easy
+  to spot, and rounded buttons throughout. A tighter shadow no longer leaves a dark halo
+  around the island on dark wallpapers. The tabs sit evenly on both sides of the camera,
+  and the Settings gear is gone from the tab bar: open Settings from the menu bar icon, the
+  Command Bar or ⌘,. Every tab now fills the island: larger album art on Home, more processes
+  in System, full-size tiles in Actions, and no more cut-off rows in Dev or cut-off battery
+  details.
+- **Every part has its own color.** Home is pink, the Shelf blue, the Clipboard teal, Developer
+  tools mint, AI agents violet, Timers orange, System purple, Quick Actions cyan, Notes brown and
+  Mirror indigo: in the island, its alerts, the Command Bar, Settings and the tour. Keep Awake
+  takes Developer tools' mint and opens that tab. Red, yellow and green are kept for errors,
+  warnings and success, so warnings (an agent that needs you, a port open to your network)
+  are now yellow rather than orange. The accent color and album-art settings are gone; Now
+  Playing always takes the album art's colors.
+- **AI agents look like themselves.** In the violet Agents tab, Claude Code, Codex, Gemini CLI
+  and Cursor appear in their own colors, with the real app icon when the maker's Mac app
+  (Claude, Codex or ChatGPT, Gemini, or Cursor) is installed.
+- The tour and Settings share one **Allow…** button for each permission. Once a permission is
+  on, it shows a green checkmark and **Allowed**. Status updates as soon as you come back to
+  SkyDock, so the Refresh button is gone.
+- The Sleep Display, Dark Mode and Color Meter quick actions are now the built-in **Sleep
+  Displays**, **Toggle Dark Mode** and **Pick a Color** tools, so new installs start with fewer
+  Quick Actions. Actions you already have are kept.
+- Switching off a live activity, or the part of SkyDock it belongs to, also stops its alerts
+  and sounds. A part you switch off stops its background work right away: Now Playing, the
+  port scan for new dev servers and the HUD's key interception included.
 - Clipboard history pauses while the screen is locked.
 
 ### Fixed
-- When SkyDock turned down a request from the `skydock` command (for example one that was
-  too large), the command could report a broken connection instead of SkyDock's answer.
-- Building SkyDock from source works with newer Swift versions, which keep every processor
-  type's build in one folder.
+- After an update, Accessibility, Screen Recording and Automation could stay switched on in
+  System Settings yet not work, and SkyDock couldn't ask again. On the first launch after an
+  update, SkyDock now clears its own entries that no longer work, so **Allow…** brings back the
+  macOS prompt.
 - Brightness changes show in the notch without any permission, just like volume. Before, they
   showed only with **Replace the system HUD** turned on.
 - The Codex switch turns on even when Codex already sends its updates to another app. SkyDock
   passes every update on to that app, and puts Codex's setting back when you switch it off.
 - Gemini CLI hooks work. SkyDock now switches Gemini's hooks on and gives them time to run.
-  Hooks set up with SkyDock 1.0 are fixed the first time you open 1.1.
+  Hooks set up with SkyDock 1.0 are fixed the first time you open 2.0.
+- When SkyDock turned down a request from the `skydock` command (for example one that was
+  too large), the command could report a broken connection instead of SkyDock's answer.
+- Building SkyDock from source works with newer Swift versions, which keep every processor
+  type's build in one folder.
 
 ## [1.0.0] - 2026-12-09
 
@@ -132,5 +172,5 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
-[1.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v1.1.0
+[2.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.0.0
 [1.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v1.0.0

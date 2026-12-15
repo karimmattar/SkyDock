@@ -12,10 +12,10 @@ struct DevTab: View {
     var body: some View {
         HStack(spacing: 12) {
             portsCard.frame(maxWidth: .infinity)
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 sshCard
                 AwakeCard(awake: awake)
-                    .frame(height: 62)
+                    .frame(height: 52)
             }
             .frame(width: 214)
         }
@@ -93,7 +93,6 @@ struct DevTab: View {
 struct PortRow: View {
     let entry: PortEntry
     let ports: PortsService
-    @EnvironmentObject var settings: SettingsStore
     @State private var hovering = false
     @State private var confirmKill = false
 
@@ -179,13 +178,12 @@ struct SSHRow: View {
 
 struct AwakeCard: View {
     @ObservedObject var awake: KeepAwakeService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: awake.isActive ? "cup.and.saucer.fill" : "moon.zzz.fill")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(awake.isActive ? Color.warning : Color.islandSecondary)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(awake.isActive ? DockTab.dev.tint : Color.islandSecondary)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Keep Awake").font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
@@ -222,10 +220,10 @@ struct AwakeCard: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .tint(settings.accent)
+                .tint(DockTab.dev.tint)
         }
-        .padding(10)
+        .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.islandCard))
+        .islandCard()
     }
 }

@@ -139,18 +139,20 @@ public enum DockTab: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// The tab's SF Symbol, as an outline. The dock fills in the selected tab's icon
+    /// (`symbolVariant(.fill)`), and menus show outlines, as macOS does.
     public var symbolName: String {
         switch self {
-        case .home: return "house.fill"
-        case .shelf: return "tray.full.fill"
-        case .clipboard: return "doc.on.clipboard.fill"
-        case .dev: return "terminal.fill"
+        case .home: return "house"
+        case .shelf: return "tray.full"
+        case .clipboard: return "doc.on.clipboard"
+        case .dev: return "terminal"
         case .agents: return "sparkles"
         case .timer: return "timer"
         case .system: return "gauge.with.dots.needle.67percent"
-        case .actions: return "bolt.fill"
+        case .actions: return "bolt"
         case .notes: return "note.text"
-        case .mirror: return "camera.fill"
+        case .mirror: return "camera"
         }
     }
 

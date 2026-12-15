@@ -6,7 +6,6 @@ import SkyDockKit
 struct SystemTab: View {
     @ObservedObject var system: SystemMonitor
     @ObservedObject var battery: BatteryMonitor
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 12) {
@@ -26,8 +25,8 @@ struct SystemTab: View {
                 }
                 HStack(spacing: 8) {
                     StatTile(title: "Network", symbol: "arrow.up.arrow.down", value: "↓ " + Format.rate(system.netIn),
-                             tint: settings.accent, caption: "↑ " + Format.rate(system.netOut)) {
-                        Sparkline(values: system.netHistory, color: settings.accent)
+                             tint: DockTab.system.tint, caption: "↑ " + Format.rate(system.netOut)) {
+                        Sparkline(values: system.netHistory, color: DockTab.system.tint)
                     }
                     StatTile(title: "Disk", symbol: "internaldrive", value: Format.bytes(system.diskFree) + " free",
                              tint: diskColor, caption: system.diskTotal > 0 ? "of \(Format.bytes(system.diskTotal))" : nil) {
@@ -57,7 +56,7 @@ struct SystemTab: View {
         }
     }
 
-    private var diskColor: Color { diskFraction > 0.92 ? .failure : (diskFraction > 0.8 ? .warning : settings.accent) }
+    private var diskColor: Color { diskFraction > 0.92 ? .failure : (diskFraction > 0.8 ? .warning : DockTab.system.tint) }
 
     private var thermalText: String? {
         switch system.thermalState {
@@ -88,14 +87,15 @@ struct SystemTab: View {
         }
     }
 
+    /// One short fact, so it fits the tile without being cut off: health first, then the
+    /// cycle count, then the time left.
     private func batteryCaption(_ state: BatteryState) -> String {
-        var parts: [String] = []
-        if let health = battery.health { parts.append("Health \(Format.percent(health))") }
-        if let cycles = battery.cycleCount { parts.append("\(cycles) cycles") }
-        if parts.isEmpty, let minutes = state.minutesRemaining, minutes > 0 {
-            parts.append(Format.duration(TimeInterval(minutes * 60)) + (state.isCharging ? " to full" : " left"))
+        if let health = battery.health { return "Health \(Format.percent(health))" }
+        if let cycles = battery.cycleCount { return "\(cycles) cycles" }
+        if let minutes = state.minutesRemaining, minutes > 0 {
+            return Format.duration(TimeInterval(minutes * 60)) + (state.isCharging ? " to full" : " left")
         }
-        return parts.joined(separator: " · ")
+        return ""
     }
 
     private var processes: some View {
@@ -107,7 +107,7 @@ struct SystemTab: View {
                     SpinnerView(color: NSColor.white.withAlphaComponent(0.4)).frame(width: 14, height: 14).frame(maxWidth: .infinity)
                     Spacer()
                 } else {
-                    ForEach(system.topProcesses.prefix(6)) { process in
+                    ForEach(system.topProcesses.prefix(SystemMonitor.topProcessCount)) { process in
                         ProcessRow(process: process)
                     }
                     Spacer(minLength: 0)
@@ -144,9 +144,9 @@ struct StatTile<Accessory: View>: View {
             Spacer(minLength: 0)
             accessory().frame(maxHeight: 22)
         }
-        .padding(9)
+        .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.islandCard))
+        .islandCard()
         .accessibilityElement(children: .combine)
     }
 }

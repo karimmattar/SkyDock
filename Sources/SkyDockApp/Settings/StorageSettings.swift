@@ -11,7 +11,7 @@ struct StorageSettings: View {
     @State private var confirming: UninstallService.Mode?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        SettingsPage {
             SettingsGroup(title: "Stored on this Mac",
                           footer: "Readable only by you. Nothing leaves this Mac except the optional update check.") {
                 if dataRows.isEmpty {
@@ -149,7 +149,7 @@ struct UninstallSheet: View {
                     Image(systemName: mode == .uninstall ? "trash.circle.fill" : "arrow.counterclockwise.circle.fill")
                         .font(.system(size: 22))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, mode == .uninstall ? Color(nsColor: .systemRed) : Color(nsColor: .systemOrange))
+                        .foregroundStyle(.white, Color(nsColor: .systemRed))  // both remove data: destructive
                         .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(1))
                         .offset(x: 4, y: 4)
                 }
@@ -221,8 +221,13 @@ struct UninstallSheet: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if mode == .uninstall, let blocker = service.trashBlocker {
-                Label(blocker, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(Color(nsColor: .systemOrange))
+                // Yellow marks it; the words stay in a readable color.
+                Label {
+                    Text(blocker).foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+                }
+                .font(.caption)
             }
         }
     }
@@ -305,11 +310,11 @@ struct UninstallSheet: View {
         case .running:
             ProgressView().controlSize(.small)
         case .done:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: .systemGreen))
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success)
         case .skipped:
             Image(systemName: "minus.circle").foregroundStyle(.tertiary)
         case .attention:
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemOrange))
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
         }
     }
 

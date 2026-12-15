@@ -13,6 +13,7 @@
 #                    the DMG is notarized, and the DMG and the app are stapled.
 #   NOTARY_KEYCHAIN  Keychain that holds NOTARY_PROFILE (default: the login keychain).
 #   SKIP_DMG=1       Only build the .app and the ZIP.
+#   MIN_SDK          Fail unless the app is built with at least this macOS SDK (CI: 26).
 #   REPACKAGE=1      Don't compile: re-sign and repackage the existing dist/SkyDock.app. The
 #                    release job uses it to sign the exact app the smoke tests ran.
 set -euo pipefail
@@ -77,13 +78,20 @@ log "SkyDock $VERSION ($BUILD_NUMBER) for: $ARCHS"
 rm -rf "$DIST"
 mkdir -p "$DIST"
 
+# The app records which macOS SDK built it, and macOS gives it that SDK's design: Liquid Glass
+# and the current controls need the macOS 26 SDK. SwiftPM hands the SDK to the link step in a
+# way clang doesn't read its version from, so the app would claim the macOS 13 SDK (its
+# deployment target) and run in the old design. Naming the SDK for the linker fixes that.
+SDK_PATH="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+LINK_SDK=(-Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK_PATH")
+
 # 1. Compile every product once per architecture. Each architecture's products are copied out
 # before the next build: newer SwiftPM versions put every architecture in the same folder.
 STAGE="$DIST/arch"
 for arch in $ARCHS; do
     log "Building $arch"
-    swift build -c release --arch "$arch" -Xswiftc -Osize
-    BIN_PATH="$(swift build -c release --arch "$arch" --show-bin-path)"
+    swift build -c release --arch "$arch" -Xswiftc -Osize "${LINK_SDK[@]}"
+    BIN_PATH="$(swift build -c release --arch "$arch" -Xswiftc -Osize "${LINK_SDK[@]}" --show-bin-path)"
     mkdir -p "$STAGE/$arch"
     for product in SkyDockApp skydock libSkyDockMediaBridge.dylib; do
         cp "$BIN_PATH/$product" "$STAGE/$arch/$product"
@@ -107,6 +115,17 @@ mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Frameworks" "$CONTENTS
 lipo_merge SkyDockApp "$CONTENTS/MacOS/SkyDock"
 lipo_merge skydock "$CONTENTS/Helpers/skydock"
 lipo_merge libSkyDockMediaBridge.dylib "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
+
+# The SDK the app records, per architecture (see LINK_SDK). With MIN_SDK set (CI sets 26), an
+# older one fails the build, so a release can't quietly fall back to the old design.
+APP_SDKS="$(otool -arch all -l "$CONTENTS/MacOS/SkyDock" | awk '$1 == "sdk" { print $2 }' | sort -u | tr '\n' ' ')"
+log "Built with the macOS SDK: $APP_SDKS"
+if [ -n "${MIN_SDK:-}" ]; then
+    [ -n "$APP_SDKS" ] || { echo "error: couldn't read which macOS SDK SkyDock was built with" >&2; exit 70; }
+    for sdk in $APP_SDKS; do
+        [ "${sdk%%.*}" -ge "$MIN_SDK" ] || { echo "error: SkyDock records the macOS $sdk SDK; $MIN_SDK or later is required" >&2; exit 70; }
+    done
+fi
 install_name_tool -id "@rpath/libSkyDockMediaBridge.dylib" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
 strip -x "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" 2>/dev/null || true
 

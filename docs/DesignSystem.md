@@ -11,8 +11,37 @@ them instead of literal numbers. The brand (icon, glyph, colors) is documented i
 | Surface | Look | Why |
 |---|---|---|
 | The island | Always black, white text at fixed opacities | It extends the notch's hardware black, on any wallpaper and in Light or Dark Mode. |
-| Settings | Standard window, sidebar with colored icon tiles, grouped rows | Matches System Settings, so it's familiar. |
+| Settings | Standard window, sidebar with colored icon tiles, the system's grouped form | Matches System Settings on every macOS version, so it's familiar. |
 | Welcome tour, About | System window plus the brand sky | The only places the brand art appears inside the app. |
+| Command Bar | Liquid Glass on macOS 26, the popover material before | A floating control, like Spotlight. |
+
+## Liquid Glass
+
+On macOS 26 SkyDock uses Apple's [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass)
+design; on macOS 13–15 it keeps the look those versions have. Following Apple's guidance:
+
+- **Glass is for controls and navigation, never content.** It's on the Settings sidebar and
+  window chrome (drawn by the system), the tour's bottom bar and its buttons, and the Command
+  Bar. Settings rows, the tour's groups and the island's content stay on standard backgrounds.
+- **The island stays black.** It reads as part of the notch, and an always-on glass surface
+  would cost GPU time for no gain.
+- **Standard components first.** Settings is a `Form` with `.formStyle(.grouped)` inside a
+  `NavigationSplitView`, so the system draws its sections, rows, switches and sidebar for each
+  macOS version. SkyDock draws its own only where there's no system component (the tour's
+  groups use `Color.groupFill`, the same fill as the system's sections).
+- **One switch per feature.** The helpers in `DesignSystem.swift` (`prominentGlassButtonStyle()`,
+  `glassButtonStyle()`, `bottomBar(_:)`, `glassSurface(in:fallback:)`) check `#if compiler(>=6.2)`
+  so older toolchains still build SkyDock, and `#available(macOS 26.0, *)` for the runtime.
+  Views don't check versions themselves.
+- **Concentric corners.** A shape inside a rounded container uses the container's radius minus
+  the inset between them (for example the Command Bar's selected row).
+- **Accessibility comes from the system.** Glass follows Reduce Transparency and Increase
+  Contrast on its own; don't add custom tints that would fight them.
+
+The design an app gets depends on the SDK it records when it's linked. `scripts/build-app.sh`
+names the SDK for the linker (SwiftPM alone records the deployment target, macOS 13, and the
+app would run in the old design) and, with `MIN_SDK=26` as in CI, fails if the result is older.
+CI builds releases with Xcode 26 on macOS 26 and smoke-tests them on macOS 15.
 
 ## Type
 
@@ -25,7 +54,7 @@ Use the macOS text styles, never point sizes:
 | `.title` / `.title2` / `.title3` | 22 / 17 / 15 | Page titles, stat values |
 | `.headline` | 13 bold | Row titles in the tour, group titles in Settings |
 | `.body` | 13 | Banner titles, countdowns in the notch |
-| `.callout` | 12 | List rows, tab icons, compact titles |
+| `.callout` | 12 | List rows, compact titles |
 | `.subheadline` | 11 | Secondary lines, buttons inside the island |
 | `.caption` | 10 | Section labels, metadata, timestamps |
 
@@ -40,13 +69,29 @@ from variables is never parsed as Markdown.
 
 ## Color
 
-- **Accent:** the user's choice in Settings → Appearance. "System" follows the accent color
-  chosen in System Settings. The default is Sky, the brand blue.
-- **Status:** `.success`, `.warning`, `.failure` map to `systemGreen`, `systemOrange` and
-  `systemRed`, which adapt to Light and Dark Mode.
+- **Part colors:** every part has its own built-in color (`FeatureArea.tint`, `DockTab.tint`),
+  the same in its Settings tile, its tour tile, its island tab, its buttons and progress, its
+  live activities and its Command Bar entries: Home rose, Shelf blue, Clipboard teal,
+  Developer mint, AI agents violet, Timers orange, System purple, Quick Actions cyan, Notes
+  brown, Mirror indigo, Volume & Brightness sky. A feature that lives in a tab takes that
+  tab's color (Battery & Charging in System, Keep Awake in Developer). They're system colors
+  where one fits, plus `rose` and `violet` (Apple's pink reads as red on the black island),
+  all legible there. No part uses red, yellow or green: those are kept for status. There's
+  no accent setting; Settings and the tour leave their controls to the accent color chosen in
+  System Settings, as Apple recommends. Plain notices from scripts use `brandSky`, and so
+  does a Pomodoro break.
+- **Agents:** each agent has its brand color (`AgentKind.tint`; Gemini's symbol runs blue to
+  purple to rose). When the agent's Mac app is installed, `AgentIcon` shows that app's icon,
+  read from macOS; SkyDock ships no other company's artwork, and docs renders turn this off.
+- **Status:** `.success`, `.warning`, `.failure` map to `systemGreen`, `systemYellow` and
+  `systemRed`, which adapt to Light and Dark Mode. They always mean the same thing: green
+  that something worked or is healthy, yellow a warning, red an error. The one other use of
+  red is a destructive button, as Apple recommends. Yellow fills take dark text (the Command
+  Bar's "press ↩ again" row); in light windows, yellow marks the icon and the words stay
+  `.secondary`, because yellow text is hard to read on white.
 - **Island hierarchy:** `islandPrimary` (100 %), `islandSecondary` (62 %), `islandTertiary`
-  (40 %), `islandCard` (7 %), `islandFill` (8 %), `islandSeparator` (10 %). With Increase
-  Contrast these become 85 %, 68 %, 14 %, 16 % and 30 %.
+  (40 %), `islandCard` (7 %), `islandCardEdge` (7 %), `islandFill` (8 %), `islandSeparator`
+  (10 %). With Increase Contrast these become 85 %, 68 %, 14 %, 28 %, 16 % and 30 %.
 - **Brand:** `brandDaybreak`, `brandSky`, `brandDeepSky`, `brandDusk`, `brandInk`,
   `brandNightTop`, `brandNightBottom`. Only for brand moments (tour, About, icon tiles).
 
@@ -54,9 +99,37 @@ from variables is never parsed as Markdown.
 
 - Spacing on a 4-point grid: `DS.Space.xxs` 2, `xs` 4, `s` 8, `m` 12, `l` 16, `xl` 20, `xxl` 24.
 - Corners are always continuous (`RoundedRectangle.continuous(_:)`): `DS.Radius.small` 6
-  (thumbnails), `control` 8 (buttons, fields, tab highlight), `group` 10 (Settings groups),
-  `card` 14 (island cards).
+  (thumbnails), `control` 8 (fields and small icon buttons), `group` 10 (the tour's groups;
+  Settings sections are drawn by the system), `card` 16 (island cards). Labelled buttons and
+  the selected tab are capsules, the shape macOS 26 uses for buttons.
 - Click targets in the island are at least 24 pt tall.
+
+## The open island
+
+- **Shape.** `NotchShape` turns every corner with a smooth curve, like Apple's continuous
+  corners, so the island reads as part of the hardware: concave ears where it meets the top
+  edge, and 28 pt bottom corners. The content is flattened (`.compositingGroup()`) before it's
+  clipped to that shape: clipped straight to a curved path, some SF Symbols lose their color
+  and draw white. The drop shadow is tight (5 pt, 35 % black): it lifts the island off a light
+  wallpaper without leaving a dark halo on a dark one.
+- **One inset.** Content sits 12 pt (`NotchViewModel.contentInset`) from the island's sides and
+  bottom. Cards use 28 − 12 = 16 pt corners, so they're concentric with the island's.
+- **Cards.** `Card`, or `.islandCard()` for anything card-shaped: a 7 % white fill with a
+  hairline edge, which gives each card a shape on the black. Tiles beside a card use the same
+  radius, so a row reads as one set.
+- **Round buttons.** The tab bar and the tool buttons in Actions share one look: a 27 pt circle
+  with the card fill and edge, and a 12 pt icon (`DockBarMetrics`). Tabs shrink only where the
+  island is too narrow to fit them all. Tab icons are in their part's color; the open tab's
+  icon fills in and its circle fills softly with that color. Pin, the only control, stays gray
+  and sits last, after a hairline divider in a button-wide slot. With a notch, the row is split
+  so both sides of the camera hold the same number of slots (six and six with every tab
+  shown) and end the same distance from it; the row is the notch's height, and at least
+  34 pt. The first and last buttons line up with the cards' edges. There's no Settings button:
+  Settings opens from the menu bar icon, the Command Bar and ⌘,.
+  Badge dots sit on the circle's rim with a black ring.
+- **Fill the space, never cut a row.** Each tab is laid out for the island's fixed height:
+  tiles and lists grow to fill it, and lists that can scroll show whole rows where they can,
+  with a fade where they can't.
 
 ## Motion
 
@@ -72,7 +145,7 @@ from variables is never parsed as Markdown.
 
 - Every icon-only control has an accessibility label and a tooltip.
 - Section labels and group titles carry the header trait; selected tabs carry the selected
-  trait; the tour's page dots read as "Page 1 of 3".
+  trait; the tour's page dots read as "Step 1 of 4".
 - Increase Contrast raises the island's secondary text, fills and separators.
 - Status shown in color also gets a symbol or text where there is room (checkmark, warning,
   cross); tab badges also expose "Has updates" to VoiceOver.
@@ -81,14 +154,15 @@ from variables is never parsed as Markdown.
 
 | Component | Use |
 |---|---|
-| `Card` | Grouped content inside the island |
+| `Card`, `.islandCard()` | Grouped content inside the island; the card surface for anything card-shaped |
 | `SectionLabel` | Small title above a card's content |
 | `IslandButtonStyle`, `IconButton`, `PillButton` | Buttons in the island, with hover and press states |
 | `IslandSearchField` | Search in Clipboard and other lists |
 | `EmptyStateView` | Every tab's "nothing here yet" state, with an optional action |
-| `SettingsGroup`, `SettingRow`, `ToggleRow` | Grouped rows in Settings, separated by hairlines |
+| `SettingsGroup`, `SettingRow`, `ToggleRow` | A section of a Settings form, and its rows |
+| `PermissionRow`, `PermissionAccessControl` | A permission with its purpose, uses and Allow… button (Settings and the tour) |
 | `SettingsTile` | White symbol on a colored tile (sidebar, tour) |
-| `AccentSwatch` | Accent color picker |
+| `AgentIcon` | An AI agent: its app's icon when installed, otherwise its symbol in its color |
 | `BrandSky`, `CloudBank`, `StarField` | The brand's sky and clouds (stars at night), for the tour and About |
 | `BrandGlyph` | The menu bar icon, drawn as a vector template |
 | `UninstallSheet` | Confirmation and step-by-step progress for Uninstall and Erase All Data |
@@ -107,14 +181,16 @@ says in one sentence what's left for them to do.
 welcome tour, and Dark Mode variants with demo data. CI does this on Apple silicon and Intel
 and uploads the images, so a design change can be reviewed without a Mac.
 
-Snapshots are drawn offscreen, so a few AppKit controls don't look quite as they do on
-screen: switches and the selected sidebar row can appear gray instead of the accent color,
-and pop-up buttons can appear empty. Check those in the running app. Island snapshots have a
+Snapshots are drawn offscreen, so a few things don't look quite as they do on screen:
+switches and the selected sidebar row can appear gray instead of the accent color, and
+pop-up buttons can appear empty. The window server draws Liquid Glass, so snapshots can't
+capture it: while rendering, `LiquidGlass.isSuppressed` makes glass parts draw their macOS
+13–15 look, and Settings draws its sidebar as a plain column. Check glass in the running app. Island snapshots have a
 transparent area around the island; Settings, sheets and the tour are drawn on the window
 background.
 
 ## Wording
 
-SkyDock's notch is a "live island" or just "the island". Don't describe it with Apple
-trademarks such as "Dynamic Island", and don't use Apple's SF fonts or artwork in static
+SkyDock's notch is a "live island" or just "the island". Don't describe it with Apple's
+product names or trademarks, and don't use Apple's SF fonts or artwork in static
 images (the brand renders use Inter; see `Brand/README.md`).

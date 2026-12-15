@@ -48,15 +48,15 @@ settings move; clipboard history, the Shelf and Notes stay where they are.
 
 ## Start fresh
 
-**Settings → Storage → Erase All Data…** removes everything SkyDock stored and added, then
-restarts it as if it were newly installed.
+In **Settings → Storage**, click **Erase…** next to **Erase All Data**. It removes everything
+SkyDock stored and added, then restarts it as if it were newly installed.
 
 ## Uninstall SkyDock
 
 The thorough way, which leaves nothing behind:
 
 1. Open **Settings → Storage**.
-2. Click **Uninstall SkyDock…**.
+2. Next to **Uninstall SkyDock**, click **Uninstall…**.
 3. Read the list of what will be removed, then click **Uninstall**.
 
 <p align="center">

@@ -3,7 +3,7 @@
 <p align="center"><img src="images/tab-clipboard.png" width="720" alt="The Clipboard tab: a searchable list of copied items and a preview with tools"></p>
 
 Everything you copy, searchable. Pin what you use often. Passwords are skipped automatically.
-Developers also get one-click tools for JSON, tokens, timestamps and colours.
+Developers also get one-click tools for JSON, tokens, timestamps and colors.
 
 **Why you'll love it**
 - You never lose something you copied, even an hour or a day later.
@@ -35,14 +35,14 @@ in **Settings → Shortcuts**.
 
 ### Paste as plain text
 
-Copied text from a web page or a document often brings its fonts and colours with it. Press
+Copied text from a web page or a document often brings its fonts and colors with it. Press
 <kbd>⌃⌥⇧V</kbd> instead of <kbd>⌘V</kbd> to paste just the text. Your clipboard keeps the
 original, formatting included.
 
 Turn the shortcut on in **Settings → Shortcuts → Paste as plain text**. It needs
 [Accessibility](permissions.md).
 
-SkyDock keeps text, links, images, files and colours.
+SkyDock keeps text, links, images, files and colors.
 
 ## Smart tools
 
@@ -53,7 +53,7 @@ Hover over an item to preview it. You'll also see tools that fit what you copied
 | JSON | Format, Minify, Escape string, Base64 encode |
 | A JWT (sign-in token) | Decode header and claims, with a clear "expired" / "not expired" |
 | A timestamp or number | Convert to a date, in your time zone and UTC |
-| A colour | Hex, rgb() and hsl() values; click one to copy it |
+| A color | Hex, rgb() and hsl() values; click one to copy it |
 | A link | Remove Tracking, URL decode, URL encode, Base64 encode |
 | Base64 text | Decode, SHA-256 |
 | A UUID | UPPERCASE, lowercase |

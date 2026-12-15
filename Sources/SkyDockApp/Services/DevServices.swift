@@ -93,7 +93,7 @@ final class PortsService: ObservableObject {
         if entries != ports { ports = entries }
         let ids = Set(entries.filter { !$0.port.isSystemService }.map(\.id))
         defer { known = ids }
-        guard let known, settings.prefs.notifyNewDevServers else { return }
+        guard let known, settings.prefs.notifyNewDevServers, settings.prefs.isActivityEnabled(.devServer) else { return }
         let fresh = entries.filter { ids.contains($0.id) && !known.contains($0.id) && $0.port.port >= 1024 }
         // Only announce the lowest new port per process (servers often bind several).
         var announcedPIDs = Set<Int32>()
@@ -214,10 +214,12 @@ final class KeepAwakeService: ObservableObject {
         } else {
             until = nil
         }
-        activities.set(LiveActivity(id: "awake", kind: .awake, leading: .symbol("cup.and.saucer.fill", .warning),
-                                    trailing: until.map { .countdown(end: $0, pausedRemaining: nil, .warning) } ?? .none,
-                                    title: "Keeping awake", tab: .home))
-        activities.post(Banner(key: "awake", leading: .symbol("cup.and.saucer.fill", .warning), title: "Keep Awake on",
+        // Keep Awake lives in the Dev tab, so it wears Dev's color and opens there.
+        let tint = DockTab.dev.tint
+        activities.set(LiveActivity(id: "awake", kind: .awake, leading: .symbol("cup.and.saucer.fill", tint),
+                                    trailing: until.map { .countdown(end: $0, pausedRemaining: nil, tint) } ?? .none,
+                                    title: "Keeping awake", tab: .dev))
+        activities.post(Banner(key: "awake", leading: .symbol("cup.and.saucer.fill", tint), title: "Keep Awake on",
                                body: until.map { "Until \(DateFormatter.localizedString(from: $0, dateStyle: .none, timeStyle: .short))" }
                                    ?? "Until you turn it off", duration: 2))
     }

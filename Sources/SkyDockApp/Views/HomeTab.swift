@@ -22,10 +22,9 @@ struct HomeTab: View {
 
 struct MediaCard: View {
     @ObservedObject var nowPlaying: NowPlayingService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        Card(padding: 12) {
+        Card(padding: 14) {
             if let info = nowPlaying.info {
                 player(info)
             } else {
@@ -36,42 +35,57 @@ struct MediaCard: View {
         }
     }
 
-    private var tint: Color {
-        settings.prefs.tintFromArtwork ? nowPlaying.tint : settings.accent
-    }
+    /// The album artwork's color, or Home's red when there's no artwork.
+    private var tint: Color { nowPlaying.tint }
 
+    /// The artwork is as large as the card allows, and the title, timeline and controls line
+    /// up with its top and bottom edges, so the card has no empty bands above and below.
     private func player(_ info: NowPlayingInfo) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            artwork(info)
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(info.title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.islandPrimary)
-                        .lineLimit(1)
-                    Text([info.artist, info.album].filter { !$0.isEmpty }.joined(separator: " — "))
-                        .font(.subheadline)
-                        .foregroundStyle(Color.islandSecondary)
-                        .lineLimit(1)
-                }
-                if info.hasTimeline {
-                    Scrubber(info: info, tint: tint) { nowPlaying.seek(to: $0) }
-                }
-                HStack(spacing: 14) {
-                    Spacer(minLength: 0)
-                    controlButton("backward.fill", size: 15, help: "Previous") { nowPlaying.send(.previous) }
-                    controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: 21, help: info.isPlaying ? "Pause" : "Play") {
-                        nowPlaying.send(.togglePlayPause)
+        GeometryReader { geo in
+            let side = min(geo.size.height, geo.size.width * 0.4, 150)
+            // The controls' gaps shrink with the column, so the row never grows wider than
+            // the card (it would spill past the card's padding) at the smallest island size.
+            let column = geo.size.width - side - 14
+            let controlGap = max(4, min(18, (column - Self.controlsWidth) / 4))
+            HStack(alignment: .center, spacing: 14) {
+                artwork(info, side: side)
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(info.title)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.islandPrimary)
+                            .lineLimit(1)
+                        Text([info.artist, info.album].filter { !$0.isEmpty }.joined(separator: " — "))
+                            .font(.subheadline)
+                            .foregroundStyle(Color.islandSecondary)
+                            .lineLimit(1)
                     }
-                    controlButton("forward.fill", size: 15, help: "Next") { nowPlaying.send(.next) }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 6)
+                    if info.hasTimeline {
+                        Scrubber(info: info, tint: tint) { nowPlaying.seek(to: $0) }
+                    }
+                    HStack(spacing: controlGap) {
+                        Spacer(minLength: 0)
+                        controlButton("backward.fill", size: 16, help: "Previous") { nowPlaying.send(.previous) }
+                        controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: 24, help: info.isPlaying ? "Pause" : "Play") {
+                            nowPlaying.send(.togglePlayPause)
+                        }
+                        controlButton("forward.fill", size: 16, help: "Next") { nowPlaying.send(.next) }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, 2)
                 }
+                .frame(height: side)
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
         }
-        .frame(maxHeight: .infinity)
     }
 
-    private func artwork(_ info: NowPlayingInfo) -> some View {
+    /// The three playback buttons side by side, without gaps: each is its symbol size plus
+    /// 14 pt of frame and 2 pt of padding per side (`controlButton`).
+    private static let controlsWidth: CGFloat = (16 + 18) + (24 + 18) + (16 + 18)
+
+    private func artwork(_ info: NowPlayingInfo, side: CGFloat) -> some View {
         ZStack(alignment: .bottomTrailing) {
             Group {
                 if let image = info.artwork {
@@ -83,8 +97,8 @@ struct MediaCard: View {
                     }
                 }
             }
-            .frame(width: 92, height: 92)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: tint.opacity(0.35), radius: 10, y: 3)
             .scaleEffect(info.isPlaying ? 1 : 0.93)
             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: info.isPlaying)
@@ -92,7 +106,7 @@ struct MediaCard: View {
             if let icon = NSWorkspace.shared.appIcon(bundleID: info.bundleID) {
                 Image(nsImage: icon)
                     .resizable()
-                    .frame(width: 24, height: 24)
+                    .frame(width: 26, height: 26)
                     .offset(x: 6, y: 6)
             }
         }
@@ -168,16 +182,15 @@ struct Scrubber: View {
 struct UpNextCard: View {
     @ObservedObject var calendar: CalendarService
     @ObservedObject var battery: BatteryMonitor
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        Card(padding: 12) {
+        Card(padding: 14) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Date(), format: .dateTime.weekday(.wide))
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(settings.accent)
+                            .foregroundStyle(DockTab.home.tint)
                             .textCase(.uppercase)
                         Text(Date(), format: .dateTime.month(.abbreviated).day())
                             .font(.title2.weight(.semibold))
@@ -201,7 +214,7 @@ struct UpNextCard: View {
                     .font(.subheadline)
                     .foregroundStyle(Color.islandSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                PillButton(title: "Connect Calendar", symbol: "calendar", tint: settings.accent, prominent: true) {
+                PillButton(title: "Connect Calendar", symbol: "calendar", tint: DockTab.home.tint, prominent: true) {
                     calendar.requestCalendarAccess()
                 }
             }
@@ -236,7 +249,6 @@ struct UpNextCard: View {
 struct EventRow: View {
     let event: CalendarEvent
     let calendar: CalendarService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         let now = Date()
@@ -249,12 +261,12 @@ struct EventRow: View {
                     .lineLimit(1)
                 Text(timeText(now: now))
                     .font(.caption)
-                    .foregroundStyle(event.isHappening(at: now) ? settings.accent : Color.islandTertiary)
+                    .foregroundStyle(event.isHappening(at: now) ? DockTab.home.tint : Color.islandTertiary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             if let meeting = event.meeting {
-                PillButton(title: "Join", symbol: "video.fill", tint: .success, prominent: true) { calendar.join(event) }
+                PillButton(title: "Join", symbol: "video.fill", tint: DockTab.home.tint, prominent: true) { calendar.join(event) }
                     .help("Join \(meeting.service.displayName)")
             }
         }

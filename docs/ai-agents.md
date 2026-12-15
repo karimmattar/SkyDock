@@ -42,12 +42,15 @@ the shoulder the moment one needs you, and know how much of your plan you've use
 | State | Means | You get |
 |---|---|---|
 | **Working** | The agent is thinking or using a tool | A spinner beside the notch, with what it's doing |
-| **Needs you** | It's waiting for your answer or permission | An orange banner, a sound and a pulsing dot |
+| **Needs you** | It's waiting for your answer or permission | A yellow banner, a sound and a pulsing dot |
 | **Done** | It finished its turn | A green banner (for turns that took more than a few seconds) |
 | **Error** | Something went wrong | A red banner |
 | **Ready** | The session is open and waiting for your next prompt | — |
 
 <p align="center"><img src="images/activity-agent.png" width="520" alt="An agent working, shown beside the notch"></p>
+
+Each agent appears in its own colors. If you have its maker's Mac app installed (Claude,
+Codex or ChatGPT, Gemini, or Cursor), SkyDock shows the agent with that app's icon.
 
 In the Agents tab, hover over a session to:
 - **Show folder** in Finder.

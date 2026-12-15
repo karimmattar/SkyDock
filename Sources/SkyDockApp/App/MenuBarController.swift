@@ -161,8 +161,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let banner: Banner
             switch outcome {
             case .updateAvailable:
-                banner = Banner(key: "update", leading: .symbol("arrow.down.circle.fill", .warning),
-                                title: "Update available", body: status, style: .warning, duration: 5,
+                banner = Banner(key: "update", leading: .symbol("arrow.down.circle.fill", .brandSky),
+                                title: "Update available", body: status, duration: 5,
                                 actionTitle: "Download", action: self.services.updates.releaseURL.map { .openURL($0) })
             case .upToDate:
                 banner = Banner(key: "update", leading: .symbol("checkmark.circle.fill", .success),

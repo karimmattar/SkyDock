@@ -9,7 +9,7 @@
 # karimmattar/SkyDock. Set NOTARIZED=1 for a Developer ID build: unsigned builds get a note
 # that explains the one-time "Open Anyway" step. The release job attaches the result to the
 # GitHub release as skydock.rb; copy it to Casks/skydock.rb in the tap repository
-# (github.com/<owner>/homebrew-tap). See CONTRIBUTING.md, "Releasing".
+# (github.com/<owner>/homebrew-tap). See README.md, "Homebrew".
 set -euo pipefail
 
 VERSION="${1:-}"

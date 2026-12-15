@@ -13,12 +13,15 @@ import Testing
         #expect(decoded == p)
     }
 
-    @Test func accentChoices() {
-        #expect(Preferences().accent == .sky)
-        #expect(AccentChoice.allCases.first == .system)
-        #expect(AccentChoice.system.title == "System")
-        #expect(Preferences.decode(Data(#"{"accent":"system"}"#.utf8)).accent == .system)
-        #expect(Preferences.decode(Data(#"{"accent":"mint"}"#.utf8)).accent == .mint)
+    /// From 1.2 every part's color is built in. Settings saved with 1.1's accent color and
+    /// artwork tint still load and keep everything else; the two old keys are dropped.
+    @Test func settingsWithTheRemovedColorChoicesStillLoad() throws {
+        let stored = #"{"accent":"mint","tintFromArtwork":false,"hoverDelay":0.8}"#
+        let p = Preferences.decode(Data(stored.utf8))
+        #expect(p.hoverDelay == 0.8)
+        let saved = String(decoding: try p.encoded(), as: UTF8.self)
+        #expect(!saved.contains("\"accent\""))
+        #expect(!saved.contains("tintFromArtwork"))
     }
 
     @Test func missingKeysUseDefaults() {

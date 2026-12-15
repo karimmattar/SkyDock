@@ -27,7 +27,6 @@ final class SettingsStore: ObservableObject {
         }
     }
 
-    var accent: Color { prefs.accent.color }
 
     /// The island's motion for the chosen style; a short cross-fade when Reduce Motion is on.
     var animation: Animation { DS.Motion.island(prefs.animationStyle) }

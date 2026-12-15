@@ -23,7 +23,7 @@ The row at the top of the tab is always there, one click each:
 |---|---|
 | **Copy Text from Screen** | Drag over any area; its text is copied. Read on your Mac, never uploaded |
 | **Scan QR Code on Screen** | Drag over a QR code or barcode; its contents are copied |
-| **Pick a Color** | Click anywhere on screen; the colour's hex value is copied |
+| **Pick a Color** | Click anywhere on screen; the color's hex value is copied |
 | **Lock Screen** | Locks your Mac right away |
 | **Sleep Displays** | Turns the screens off; your Mac keeps running |
 | **Toggle Dark Mode** | Switches between Light and Dark |
@@ -49,7 +49,8 @@ While an action runs, a small spinner shows beside the notch.
 
 ## Add your own
 
-1. In the **Actions** tab, click **Edit**. Settings opens at **Quick Actions**.
+1. In the **Actions** tab, click the sliders button at the end of the top row (**Edit quick
+   actions in Settings**). Settings opens at **Quick Actions**.
 2. Click **Add Action…**.
 3. Give it a **Title**, choose its **Type** and fill in the value:
 

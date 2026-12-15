@@ -98,8 +98,9 @@ WINDOW_IMAGES = {
     "56-uninstall-confirm": "uninstall-confirm",
     "57-uninstall-review": "uninstall-progress",
     "60-tour-1": "tour-welcome",
-    "61-tour-2": "tour-permissions",
-    "62-tour-3": "tour-developers",
+    "61-tour-2": "tour-choose",
+    "62-tour-3": "tour-permissions",
+    "63-tour-4": "tour-ready",
     "65-command-bar": "command-bar",
     "66-command-bar-search": "command-bar-search",
     "67-command-bar-convert-dark": "command-bar-convert",
@@ -126,9 +127,24 @@ def crop_island(image: Image.Image) -> Image.Image:
 
 
 def save_png(image: Image.Image, path: Path) -> None:
-    """256-colour PNG: sharp text, gradients dithered, about a third of the full-colour size."""
-    image = image.convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
-    image.save(path, optimize=True)
+    """256-colour PNG: sharp text, gradients dithered, about a third of the full-colour size.
+
+    Median cut keeps gradients smooth but averages away small saturated details (a green status
+    dot, the icon's lens), so 16 of the colours are chosen from the image's saturated pixels alone.
+    """
+    rgb = image.convert("RGB")
+    palette = rgb.quantize(240, method=Image.Quantize.MEDIANCUT).getpalette()[: 240 * 3]
+    hsv = rgb.convert("HSV")
+    saturated = ImageChops.multiply(hsv.getchannel("S").point(lambda v: 255 if v > 110 else 0),
+                                    hsv.getchannel("V").point(lambda v: 255 if v > 90 else 0))
+    accents = [pixel for pixel, keep in zip(rgb.getdata(), saturated.getdata()) if keep]
+    if accents:
+        strip = Image.new("RGB", (len(accents), 1))
+        strip.putdata(accents)
+        palette += strip.quantize(16, method=Image.Quantize.FASTOCTREE).getpalette()[: 16 * 3]
+    holder = Image.new("P", (1, 1))
+    holder.putpalette(palette + [0] * (768 - len(palette)))
+    rgb.quantize(palette=holder, dither=Image.Dither.FLOYDSTEINBERG).save(path, optimize=True)
 
 
 def make_images(renders: Path) -> None:
@@ -144,7 +160,8 @@ def make_images(renders: Path) -> None:
     total = sum(p.stat().st_size for p in IMAGES.glob("*.png"))
     print(f"docs/images: {len(list(IMAGES.glob('*.png')))} images, {total / 1_048_576:.1f} MB")
     if missing:
-        print("missing renders (run --render-showcase):", ", ".join(missing))
+        # Fail, so a stale picture never stays in the guide unnoticed.
+        sys.exit("missing renders (run --render-showcase): " + ", ".join(missing))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -161,7 +178,7 @@ AWAY = (1480, 900)
 
 @dataclass
 class Shot:
-    render: str | None          # showcase render name; None = the idle desktop
+    render: str                 # showcase render name
     seconds: float
     caption: tuple[str, str]    # (headline, subline); shots with the same caption share it
     zoom: float = 1.0           # 1 = whole canvas; >1 crops closer to the island

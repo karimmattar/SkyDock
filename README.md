@@ -46,7 +46,7 @@ displays without a notch, SkyDock draws a virtual one.
 | ⏱ **Timers** | Countdown presets, natural input (`90s`, `1h30m`), Pomodoro with breaks, stopwatch with laps. The countdown ticks next to the notch. |
 | 🔋 **Battery & HUD** | Charging and low-battery activities, health and cycle count. Volume and brightness HUD in the notch, with an optional replacement for the system HUD. |
 | 🔍 **Command Bar** | <kbd>⌃⌥K</kbd> from anywhere: open apps and tabs, run Mac commands (lock, sleep displays, Dark Mode, eject, quit apps, mute the mic, switch the sound output), find clipboard items, do sums and unit conversions, start timers. |
-| 🖼 **Screen tools** | Copy text from any part of the screen, scan QR codes and pick colours. Read on your Mac with Apple's Vision, never uploaded. |
+| 🖼 **Screen tools** | Copy text from any part of the screen, scan QR codes and pick colors. Read on your Mac with Apple's Vision, never uploaded. |
 | ⚡️ **Quick actions** | Launch apps, folders, URLs, Shortcuts or shell commands from the notch. |
 | 📝 **Notes** and 🪞 **Mirror** | A scratchpad that saves itself, and a camera check before calls. The camera runs only while the tab is open. |
 | 🩺 **Health alerts** | A heads-up when memory runs low, the Mac runs hot or the disk is nearly full. Event-driven, so it costs next to nothing. |
@@ -58,7 +58,7 @@ displays without a notch, SkyDock draws a virtual one.
 | 📊 **AI usage & limits** | Today's tokens and their API value, a 7-day chart, Claude's 5-hour window and Codex's 5-hour and weekly limits, with a warning at 90%. Read from the agents' own local logs: no sign-in, no API key. Also `skydock usage`. |
 | 🖥 **Long-running commands** | Add one line to your shell config: when a command that took more than 10 s finishes while you're elsewhere, the notch tells you whether it succeeded and how long it took. |
 | 🌐 **Ports & dev servers** | Every listening port with its project folder. Open, copy the URL or stop the process. Warns when a server is exposed to the network, and announces new dev servers. |
-| 🧰 **Clipboard dev tools** | Detects JSON, JWT, Base64, URLs, UUIDs, epoch timestamps, colours and code. One click to format/minify JSON, decode a JWT, convert timestamps and colours, hash (SHA-256) or change case. |
+| 🧰 **Clipboard dev tools** | Detects JSON, JWT, Base64, URLs, UUIDs, epoch timestamps, colors and code. One click to format/minify JSON, decode a JWT, convert timestamps and colors, hash (SHA-256) or change case. |
 | 🔐 **SSH hosts** | Hosts from `~/.ssh/config` (including `Include`) with one-click connect. |
 | ☕️ **Keep awake** | Prevent sleep indefinitely or for a set time, e.g. during long builds or downloads. |
 | 📟 **System monitor** | CPU, memory pressure, GPU, network, disk and top processes. It samples only while the tab is visible. |
@@ -66,7 +66,7 @@ displays without a notch, SkyDock draws a virtual one.
 
 ### Customizable
 Tab order and visibility, default tab, island size (compact, regular, large), animation
-style (bouncy, smooth, snappy), accent colours, tint from album artwork, hover and close
+style (bouncy, smooth, snappy), hover and close
 delays, open on hover or click, live activities per kind, banner duration, displays
 (built-in, main or all), hide in full screen, global shortcuts, quick actions, Pomodoro
 lengths, timer presets, clipboard limits and blocklist. Settings can be exported and
@@ -106,8 +106,8 @@ covers those basics for free and adds a layer for people who live in terminals a
      Security**, scroll down and click **Open Anyway**.
    - **macOS 13–14:** right-click (or Control-click) the app in Finder → **Open** → **Open**.
    - Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/SkyDock.app"`
-4. Follow the short welcome tour. Every permission is optional, and the last page can set
-   SkyDock to launch at login. Step by step, with pictures: [Getting started](docs/getting-started.md).
+4. Follow the short welcome tour: choose what SkyDock does, allow only the permissions those
+   choices need (every one is optional), and have SkyDock start with your Mac. Step by step, with pictures: [Getting started](docs/getting-started.md).
 
 Want to be sure the download is genuine? Every release is built by CI from a tagged commit
 on `main` and carries a signed provenance attestation:
@@ -206,9 +206,10 @@ agent, even when SkyDock isn't running.
   files 0600). Concealed and transient pasteboard types (password managers) are never stored.
 - The control socket is only accessible to your user (0600, in a 0700 folder), every
   connection's peer UID is verified, and at most a few requests are served at once.
-- `skydock://` links can be opened by any web page, so they can only show a banner, start a
-  timer, open a tab or the Command Bar (never with text typed in), or report agent status. They can't use icons from files or other apps,
-  "Open" buttons or sounds, and nothing that adds files or removes data has a link.
+- `skydock://` links can be opened by any web page, so they can only show a banner or a live
+  activity, start a timer or Keep Awake, open or close the island, a tab or the Command Bar
+  (never with text typed in), or report agent status. They can't use icons from files or other
+  apps, "Open" buttons or sounds, and nothing that adds files or removes data has a link.
 - Importing settings that add Quick Actions (which can run shell commands) asks first and
   lists every new action.
 - The update check only ever links to this repository's releases, and ignores drafts and
@@ -235,7 +236,7 @@ agent, even when SkyDock isn't running.
 
 ## Uninstalling
 
-**Settings → Storage → Uninstall SkyDock…** removes everything SkyDock stored on or added to
+**Uninstall…** in **Settings → Storage** removes everything SkyDock stored on or added to
 your Mac and moves the app to the Trash. You see exactly what will go before anything is
 touched, then each step as it runs:
 
@@ -254,7 +255,7 @@ The data is deleted right after SkyDock quits, so nothing it saves on the way ou
 If a step needs an administrator (a link in `/usr/local/bin`, or a copy in `/Applications` that
 another user installed), macOS asks for your password once.
 
-**Erase All Data…** on the same page does the same but keeps the app, and restarts it as if
+**Erase…** on the same page does the same but keeps the app, and restarts it as if
 newly installed.
 
 From Terminal:
@@ -288,17 +289,17 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Releasing a new version
 
-1. **Start the version.** `scripts/bump-version.sh 1.1.0` sets the version, raises the build
-   number and adds a `## [1.1.0] - Unreleased` section to [CHANGELOG.md](CHANGELOG.md).
+1. **Start the version.** `scripts/bump-version.sh 2.1.0` sets the version, raises the build
+   number and adds a `## [2.1.0] - Unreleased` section to [CHANGELOG.md](CHANGELOG.md).
 2. **Describe it.** Fill in that section as you work. Its text becomes the release notes.
 3. **Date it.** When it's ready, replace `Unreleased` with the date (`2026-12-24`), check with
-   `scripts/check-release.sh 1.1.0`, and merge the pull request into `main`.
+   `scripts/check-release.sh 2.1.0`, and merge the pull request into `main`.
 4. **Tag it.** On the merged commit on `main`:
    ```sh
    git switch main && git pull --ff-only
-   scripts/check-release.sh 1.1.0
-   git tag -s v1.1.0 -m "SkyDock 1.1.0"      # -a instead of -s if you don't sign tags
-   git push origin v1.1.0
+   scripts/check-release.sh 2.1.0
+   git tag -s v2.1.0 -m "SkyDock 2.1.0"      # -a instead of -s if you don't sign tags
+   git push origin v2.1.0
    ```
 5. **Approve it.** CI builds and tests on Linux, Apple silicon and Intel, then the release
    job waits for your approval (Actions → the run → **Review deployments**). It publishes
@@ -343,8 +344,8 @@ Publish it once from a tap repository named `homebrew-tap`:
 ```sh
 gh repo create homebrew-tap --public --description "Homebrew casks for SkyDock"
 git clone https://github.com/<you>/homebrew-tap && cd homebrew-tap && mkdir Casks
-gh release download v1.1.0 --repo <you>/SkyDock --pattern skydock.rb --dir Casks
-git add Casks && git commit -m "skydock 1.1.0" && git push
+gh release download v2.0.0 --repo <you>/SkyDock --pattern skydock.rb --dir Casks
+git add Casks && git commit -m "skydock 2.0.0" && git push
 ```
 
 People then install and update with `brew install --cask <you>/tap/skydock` and `brew upgrade`.
@@ -398,7 +399,7 @@ To refresh the User Guide's pictures and the demo video after a UI change:
 
 ```sh
 "dist/SkyDock.app/Contents/MacOS/SkyDock" --render-showcase /tmp/showcase
-python3 scripts/docs/make-media.py all /tmp/showcase   # needs Pillow; no ffmpeg required
+python3 scripts/docs/make-media.py all /tmp/showcase   # needs Pillow and Xcode's command line tools; no ffmpeg
 ```
 
 Every CI run renders the island in each state with demo data (`SkyDock --render-snapshots <dir>`),

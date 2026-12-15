@@ -59,28 +59,6 @@ public enum AnimationStyle: String, Codable, CaseIterable, Identifiable {
     public var title: String { rawValue.capitalized }
 }
 
-public enum AccentChoice: String, Codable, CaseIterable, Identifiable {
-    /// `system` follows the accent color chosen in System Settings; the others are fixed.
-    case system, sky, indigo, purple, pink, orange, green, mint, graphite
-
-    public var id: String { rawValue }
-    public var title: String { self == .system ? "System" : rawValue.capitalized }
-
-    /// sRGB components. For `system` the app reads the live system accent; this is the fallback.
-    public var rgb: (Double, Double, Double) {
-        switch self {
-        case .system, .sky: return (0.35, 0.73, 1.0)
-        case .indigo: return (0.40, 0.45, 1.0)
-        case .purple: return (0.70, 0.45, 1.0)
-        case .pink: return (1.0, 0.40, 0.65)
-        case .orange: return (1.0, 0.62, 0.25)
-        case .green: return (0.30, 0.85, 0.45)
-        case .mint: return (0.35, 0.90, 0.82)
-        case .graphite: return (0.75, 0.75, 0.78)
-        }
-    }
-}
-
 /// A global keyboard shortcut. `modifiers` uses Carbon flags so it can be passed to
 /// `RegisterEventHotKey` directly.
 public struct KeyCombo: Codable, Equatable, Hashable {
@@ -203,8 +181,6 @@ public struct Preferences: Codable, Equatable {
     public var islandSize: IslandSize = .regular
     public var animationStyle: AnimationStyle = .bouncy
     public var showShadow = true
-    public var accent: AccentChoice = .sky
-    public var tintFromArtwork = true
 
     // Tabs
     public var tabOrder: [DockTab] = DockTab.defaultOrder

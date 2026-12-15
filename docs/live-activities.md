@@ -43,7 +43,7 @@ A few minutes before a meeting (5 by default), a countdown appears with the meet
 service. When it starts, a banner pops up with **Join**, and one click takes you into the call.
 This needs [Calendars](permissions.md).
 
-It recognises Zoom, Google Meet, Microsoft Teams, Webex, FaceTime, Slack huddles, Whereby,
+It recognizes Zoom, Google Meet, Microsoft Teams, Webex, FaceTime, Slack huddles, Whereby,
 Around, Jitsi, Amazon Chime, GoTo Meeting, BlueJeans and Discord. Change the heads-up time in
 **Settings → Live Activities → Announce meetings**.
 
@@ -147,8 +147,9 @@ twice an hour. Switch them off with **System alerts** in **Settings → Live Act
 
 In **Settings → Live Activities**:
 
-- **Show around the notch** has a switch for each kind. Turning one off only hides it from the
-  notch. The feature itself keeps working in its tab.
+- **Show around the notch** has a switch for each kind. Turning one off hides it from the
+  notch and stops its banners and sounds, such as a meeting starting, a low battery or an
+  agent that needs you. The feature itself keeps working in its tab.
 - **Notifications** turns off banners, except for errors.
 - **Banner duration** sets how long banners stay (4 seconds by default). Hovering over a banner
   keeps it open.

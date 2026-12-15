@@ -62,7 +62,7 @@ struct TimerTab: View {
                     HStack(spacing: 6) {
                         PillButton(title: countdown.isPaused ? "Resume" : "Pause",
                                    symbol: countdown.isPaused ? "play.fill" : "pause.fill",
-                                   tint: settings.accent, prominent: true) { timers.togglePause() }
+                                   tint: DockTab.timer.tint, prominent: true) { timers.togglePause() }
                         PillButton(title: "+1 min") { timers.add(minutes: 1) }
                         PillButton(title: "+5 min") { timers.add(minutes: 5) }
                     }
@@ -80,8 +80,8 @@ struct TimerTab: View {
     }
 
     private var ringColor: Color {
-        guard let pomodoro = timers.pomodoro else { return settings.accent }
-        return pomodoro.phase == .focus ? Color.failure : Color.success
+        guard let pomodoro = timers.pomodoro else { return DockTab.timer.tint }
+        return pomodoro.phase.tint
     }
 
     private func endText(_ remaining: TimeInterval, paused: Bool) -> String {
@@ -126,8 +126,8 @@ struct TimerTab: View {
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(customError ? 0.14 : 0.08)))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(customError ? Color.failure : .clear, lineWidth: 1))
-                PillButton(title: "Start", tint: settings.accent, prominent: true, action: startCustom)
-                PillButton(title: "Pomodoro", symbol: "leaf.fill", tint: .failure, prominent: true) { timers.startPomodoro() }
+                PillButton(title: "Start", tint: DockTab.timer.tint, prominent: true, action: startCustom)
+                PillButton(title: "Pomodoro", symbol: "leaf.fill", tint: DockTab.timer.tint, prominent: true) { timers.startPomodoro() }
                     .help("\(Int(settings.prefs.pomodoro.focusMinutes)) min focus, \(Int(settings.prefs.pomodoro.shortBreakMinutes)) min break")
             }
         }
@@ -146,12 +146,13 @@ struct TimerTab: View {
 
 struct StopwatchCard: View {
     @ObservedObject var timers: TimerService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         Card(padding: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel(title: "Stopwatch", symbol: "stopwatch")
+                // Without laps the clock and its buttons sit in the middle of the card.
+                if timers.laps.isEmpty { Spacer(minLength: 0) }
                 TimelineView(.periodic(from: Date(), by: timers.stopwatchRunning ? 0.1 : 3600)) { context in
                     Text(stopwatchText(timers.stopwatchElapsed(at: context.date)))
                         .font(.system(.largeTitle, design: .rounded).weight(.semibold))
@@ -162,7 +163,7 @@ struct StopwatchCard: View {
                 HStack(spacing: 6) {
                     PillButton(title: timers.stopwatchRunning ? "Pause" : "Start",
                                symbol: timers.stopwatchRunning ? "pause.fill" : "play.fill",
-                               tint: settings.accent, prominent: true) { timers.toggleStopwatch() }
+                               tint: DockTab.timer.tint, prominent: true) { timers.toggleStopwatch() }
                     if timers.stopwatchRunning {
                         PillButton(title: "Lap") { timers.lap() }
                     } else if timers.stopwatchElapsed() > 0 {
@@ -170,22 +171,30 @@ struct StopwatchCard: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 2) {
-                        ForEach(timers.laps) { lap in
-                            HStack {
-                                Text("Lap \(lap.number)").foregroundStyle(Color.islandTertiary)
-                                Spacer()
-                                Text(stopwatchText(lap.duration)).monospacedDigit().foregroundStyle(Color.islandSecondary)
-                                    .help("Total \(stopwatchText(lap.split))")
-                            }
-                            .font(.caption)
-                        }
-                    }
+                if timers.laps.isEmpty {
+                    Spacer(minLength: 0)
+                } else {
+                    lapList
                 }
-                .scrollBounceDisabled()
             }
         }
+    }
+
+    private var lapList: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 2) {
+                ForEach(timers.laps) { lap in
+                    HStack {
+                        Text("Lap \(lap.number)").foregroundStyle(Color.islandTertiary)
+                        Spacer()
+                        Text(stopwatchText(lap.duration)).monospacedDigit().foregroundStyle(Color.islandSecondary)
+                            .help("Total \(stopwatchText(lap.split))")
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+        .scrollBounceDisabled()
     }
 
     private func stopwatchText(_ seconds: TimeInterval) -> String {

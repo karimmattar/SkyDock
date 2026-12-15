@@ -10,8 +10,12 @@ struct ActionsTab: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var services: AppServices
 
+    /// Up to this many actions share one row of tall tiles that fill the island; more scroll
+    /// in a grid of shorter tiles.
+    private static let columns = 5
+
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             SystemToolsRow()
             quickActionsGrid
         }
@@ -24,26 +28,25 @@ struct ActionsTab: View {
             EmptyStateView(symbol: "bolt", title: "No quick actions",
                            message: "Add apps, folders, URLs, shell commands or Shortcuts to launch from the notch.",
                            actionTitle: "Add Actions…") { services.openSettings(.actions) }
+        } else if actions.count <= Self.columns {
+            HStack(spacing: 8) {
+                ForEach(actions) { tile(for: $0) }
+            }
+            .frame(maxHeight: .infinity)
         } else {
-            VStack(spacing: 8) {
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
-                        ForEach(actions) { action in
-                            QuickActionTile(action: action, running: quickActions.running.contains(action.id)) {
-                                quickActions.perform(action)
-                            }
-                        }
-                    }
-                }
-                .scrollBounceDisabled()
-                HStack {
-                    Text("Shell commands run in your login shell. Edit actions in Settings.")
-                        .font(.caption)
-                        .foregroundStyle(Color.islandTertiary)
-                    Spacer()
-                    PillButton(title: "Edit", symbol: "slider.horizontal.3") { services.openSettings(.actions) }
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: Self.columns), spacing: 8) {
+                    ForEach(actions) { tile(for: $0).frame(height: 84) }
                 }
             }
+            .scrollBounceDisabled()
+            .scrollEdgeFade()
+        }
+    }
+
+    private func tile(for action: QuickAction) -> some View {
+        QuickActionTile(action: action, running: quickActions.running.contains(action.id)) {
+            quickActions.perform(action)
         }
     }
 }
@@ -74,9 +77,11 @@ struct SystemToolsRow: View {
     ]
 
     var body: some View {
-        HStack(spacing: 6) {
+        // The same round buttons as the tab bar.
+        let metrics = DockBarMetrics(diameter: DockBarMetrics.maxDiameter)
+        HStack(spacing: DockBarMetrics.gap) {
             ForEach(Self.tools) { tool in
-                IconButton(symbol: tool.symbol, size: 13, help: tool.title) {
+                IconButton(symbol: tool.symbol, size: metrics.symbolSize, help: tool.title, cornerRadius: 100) {
                     if tool.collapsesIsland {
                         services.dock.collapse()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { tool.run(services) }
@@ -84,8 +89,8 @@ struct SystemToolsRow: View {
                         tool.run(services)
                     }
                 }
-                .frame(width: 30, height: 28)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.islandCard))
+                .frame(width: metrics.diameter, height: metrics.diameter)
+                .islandCard(cornerRadius: metrics.diameter / 2)
                 .accessibilityLabel(tool.title)
             }
             Spacer(minLength: 4)
@@ -94,6 +99,9 @@ struct SystemToolsRow: View {
                 services.showCommandBar()
             }
             .help("Search apps, actions and clipboard from anywhere")
+            IconButton(symbol: "slider.horizontal.3", size: metrics.symbolSize, help: "Edit quick actions in Settings", cornerRadius: 100) {
+                services.openSettings(.actions)
+            }
         }
     }
 }
@@ -102,32 +110,32 @@ struct QuickActionTile: View {
     let action: QuickAction
     let running: Bool
     let perform: () -> Void
-    @EnvironmentObject var settings: SettingsStore
     @State private var hovering = false
 
     var body: some View {
         Button(action: perform) {
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(settings.accent.opacity(hovering ? 0.3 : 0.18))
-                        .frame(width: 40, height: 40)
+                    Circle()
+                        .fill(DockTab.actions.tint.opacity(hovering ? 0.3 : 0.18))
+                        .frame(width: 44, height: 44)
                     if running {
-                        SpinnerView(color: NSColor(settings.accent)).frame(width: 18, height: 18)
+                        SpinnerView(color: NSColor(DockTab.actions.tint)).frame(width: 18, height: 18)
                     } else {
                         Image(systemName: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "bolt.fill" : action.symbol)
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(settings.accent)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(DockTab.actions.tint)
                     }
                 }
                 Text(action.title)
-                    .font(.caption.weight(.medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.islandPrimary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hovering ? Color.white.opacity(0.08) : Color.islandCard))
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .islandCard(highlighted: hovering)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -142,7 +150,6 @@ struct QuickActionTile: View {
 
 struct NotesTab: View {
     @ObservedObject var notes: NotesStore
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -151,7 +158,7 @@ struct NotesTab: View {
                 .foregroundStyle(Color.islandPrimary)
                 .scrollContentBackground(.hidden)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.islandCard))
+                .islandCard()
                 .overlay(alignment: .topLeading) {
                     if notes.text.isEmpty {
                         Text("Scratchpad — jot down commands, snippets, TODOs. Saved automatically.")
@@ -184,7 +191,6 @@ struct NotesTab: View {
 
 struct MirrorTab: View {
     @ObservedObject var camera: CameraService
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         Group {

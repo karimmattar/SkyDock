@@ -32,6 +32,8 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var diskFree: Double = 0
     @Published private(set) var diskTotal: Double = 0
     @Published private(set) var topProcesses: [ProcessUsage] = []
+    /// How many processes the System tab lists: enough to fill its card at every island size.
+    static let topProcessCount = 8
     @Published private(set) var thermalState: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState
 
     private let host = mach_host_self()
@@ -234,7 +236,7 @@ final class SystemMonitor: ObservableObject {
         previousProcessTimes = times
         previousProcessDate = now
         guard interval > 0 else { return nil }
-        return Array(usages.sorted { $0.cpu > $1.cpu }.prefix(6))
+        return Array(usages.sorted { $0.cpu > $1.cpu }.prefix(SystemMonitor.topProcessCount))
     }
 }
 
@@ -415,7 +417,8 @@ final class BatteryMonitor: ObservableObject {
                                         trailing: .text("\(percent)%", .white),
                                         title: "On Battery", tab: .system), lifetime: 2.5)
         }
-        guard !new.onAC else { return }
+        // Low-battery alerts belong to Battery & Charging, and go quiet with it.
+        guard !new.onAC, settings.prefs.isActivityEnabled(.charging) else { return }
         let threshold = Double(settings.prefs.lowBatteryThreshold) / 100
         if new.level <= 0.1, !criticalWarned {
             criticalWarned = true
@@ -461,6 +464,9 @@ extension SystemMonitor {
             ProcessUsage(pid: 377, name: "WindowServer", cpu: 0.22, memory: 300_000_000),
             ProcessUsage(pid: 1201, name: "Safari", cpu: 0.12, memory: 900_000_000),
             ProcessUsage(pid: 902, name: "postgres", cpu: 0.04, memory: 120_000_000),
+            ProcessUsage(pid: 2210, name: "Slack", cpu: 0.03, memory: 450_000_000),
+            ProcessUsage(pid: 655, name: "Finder", cpu: 0.02, memory: 180_000_000),
+            ProcessUsage(pid: 3304, name: "Music", cpu: 0.01, memory: 210_000_000),
         ]
     }
 }

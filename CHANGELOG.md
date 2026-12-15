@@ -2,7 +2,7 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-15
 
 A new look built for macOS 26, a faster way to get things done, a clear view of what your AI
 agents cost, and more privacy for everything you copy.

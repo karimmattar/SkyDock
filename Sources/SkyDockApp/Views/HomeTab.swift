@@ -66,11 +66,12 @@ struct MediaCard: View {
                     }
                     HStack(spacing: controlGap) {
                         Spacer(minLength: 0)
-                        controlButton("backward.fill", size: 16, help: "Previous") { nowPlaying.send(.previous) }
-                        controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: 24, help: info.isPlaying ? "Pause" : "Play") {
+                        controlButton("backward.fill", size: Self.skipSymbolSize, help: "Previous") { nowPlaying.send(.previous) }
+                        controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: Self.playSymbolSize,
+                                      help: info.isPlaying ? "Pause" : "Play") {
                             nowPlaying.send(.togglePlayPause)
                         }
-                        controlButton("forward.fill", size: 16, help: "Next") { nowPlaying.send(.next) }
+                        controlButton("forward.fill", size: Self.skipSymbolSize, help: "Next") { nowPlaying.send(.next) }
                         Spacer(minLength: 0)
                     }
                     .padding(.top, 2)
@@ -81,9 +82,14 @@ struct MediaCard: View {
         }
     }
 
-    /// The three playback buttons side by side, without gaps: each is its symbol size plus
-    /// 14 pt of frame and 2 pt of padding per side (`controlButton`).
-    private static let controlsWidth: CGFloat = (16 + 18) + (24 + 18) + (16 + 18)
+    private static let skipSymbolSize: CGFloat = 16
+    private static let playSymbolSize: CGFloat = 24
+    /// What `controlButton` adds to its symbol's width: 14 pt of frame, and 2 pt of padding
+    /// on each side.
+    private static let controlChrome: CGFloat = 18
+    /// The three playback buttons side by side, without gaps. (Named sizes, not one sum of
+    /// literals: older Swift compilers time out working out the type of such a sum.)
+    private static let controlsWidth: CGFloat = skipSymbolSize * 2 + playSymbolSize + controlChrome * 3
 
     private func artwork(_ info: NowPlayingInfo, side: CGFloat) -> some View {
         ZStack(alignment: .bottomTrailing) {

@@ -102,9 +102,14 @@ final class A2AServer: @unchecked Sendable {
         let authorized = MCPHTTPEndpoint.bearerToken(request.header("authorization"))
             .map { MCPHTTPEndpoint.constantTimeEquals($0, token) } ?? false
         if request.method == "GET", A2A.wellKnownPaths.contains(request.path) {
-            // The card lists automation names: on a network address, only for callers with the token.
-            let local = (lock.locked { server?.host } ?? "127.0.0.1") == "127.0.0.1"
-            guard local || authorized else { return .json(401, ["error": "unauthorized"]) }
+            // The card lists automation names: on a network address, only for callers with the
+            // token. On 127.0.0.1 it's open to tools on this Mac, but not to web pages that
+            // rename themselves to reach it (DNS rebinding): the Host must be this Mac.
+            let (host, port) = lock.locked { (server?.host ?? "127.0.0.1", server?.port ?? 0) }
+            let local = host == "127.0.0.1"
+            guard authorized || (local && Self.isLoopbackHost(request.header("host"), port: port)) else {
+                return .json(401, ["error": "unauthorized"])
+            }
             return .json(200, await DaemonQueue.run { self.card() })
         }
         guard request.path == "/a2a" || request.path == "/a2a/" else { return .text(404, "Not found") }
@@ -125,16 +130,23 @@ final class A2AServer: @unchecked Sendable {
         }
     }
 
+    /// `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>`.
+    static func isLoopbackHost(_ header: String?, port: UInt16) -> Bool {
+        guard let header = header?.lowercased() else { return false }
+        return ["127.0.0.1", "localhost", "[::1]"].contains { header == $0 || header == "\($0):\(port)" }
+    }
+
     func exposed() -> [Automation] {
         ((try? store.automations()) ?? []).filter { $0.exposed && $0.enabled }
     }
 
     func card() -> JSONValue {
         let endpoint = url ?? "http://127.0.0.1/a2a"
+        // Names only: prompts can hold details of the person's work that callers needn't see.
         let skills: [JSONValue] = exposed().map { automation in
-            let firstLine = automation.promptTemplate.split(whereSeparator: \.isNewline).first.map(String.init) ?? automation.name
-            return ["id": .string(automation.id), "name": .string(automation.name),
-                    "description": .string(Format.summarize(firstLine, limit: 160)),
+            ["id": .string(automation.id), "name": .string(automation.name),
+                    "description": .string("Runs the “\(automation.name)” automation with \(automation.provider.displayName). "
+                                           + "Send text as its input."),
                     "tags": ["automation", .string(automation.provider.rawValue)],
                     "inputModes": ["text/plain"], "outputModes": ["text/plain"]]
         }
@@ -210,12 +222,7 @@ final class A2AServer: @unchecked Sendable {
         }
         if blocking {
             // Wait for the run, up to ten minutes; then answer with where it is.
-            let deadline = Date().addingTimeInterval(600)
-            while Date() < deadline {
-                let finished = await DaemonQueue.run { (try? self.store.run(id: run.id))?.status.isFinished ?? true }
-                if finished { break }
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
+            _ = await automations.waitForRun(run.id, timeout: 600)
         }
         guard let task = await DaemonQueue.run({ self.task(runID: run.id, dialect: dialect) }) else {
             return .failure(.internalError("The run disappeared"))

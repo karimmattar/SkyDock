@@ -102,7 +102,10 @@ enum SnapshotRenderer {
             scenarios.append(Scenario(String(format: "%02d-expanded-%@", 10 + index, tab.rawValue), notched, {
                 if index == 0 { services.activities.dismissBanner() }
                 if tab == .timer { services.timers.start(seconds: 18 * 60 + 42, label: "Focus") }
-                if tab == .agents { services.hub.loadDemo(approval: false) }
+                if tab == .agents {
+                    services.hub.loadDemo(approval: false)
+                    services.agents.loadDemo()
+                }
                 if tab == .notes { services.notes.text = "# Today\n- [ ] review PR #42\n- [x] deploy staging\n\nssh prod-api 'tail -f /var/log/app.log'" }
                 services.dock.expand(tab: tab, screen: displayID)
             }))
@@ -136,6 +139,13 @@ enum SnapshotRenderer {
             services.dock.collapse()
             services.hub.loadDemo(approval: false, finished: true)
         }))
+        // Coding agents in a terminal, reported by the hooks turned on in Settings → AI Agents.
+        scenarios.append(Scenario("37-expanded-agents-terminal", notched, {
+            services.activities.clearAll()
+            services.agents.loadDemo()
+            AgentHubCard.initialPage = .terminal
+            services.dock.expand(tab: .agents, screen: displayID)
+        }))
 
         if showcase {
             scenarios += showcaseScenarios(services: services, notched: notched, displayID: displayID)
@@ -143,6 +153,7 @@ enum SnapshotRenderer {
 
         for scenario in scenarios {
             let name = scenario.name
+            AgentHubCard.initialPage = nil
             scenario.setup()
             let model = NotchViewModel(displayID: displayID, geometry: scenario.geometry, dock: services.dock,
                                        activities: services.activities, settings: services.settings)
@@ -198,14 +209,29 @@ enum SnapshotRenderer {
         automationModel.section = .automations
         automationModel.selectedAutomationID = services.hub.automations.first?.id
         hubWindows.append(("92-hub-automation", automationModel, false))
+        // The chat again with its Notes & Files panel open, in a wider window.
+        let notesModel = HubWindowModel()
+        notesModel.selectedChatID = services.hub.chats.first?.id
+        hubWindows.append(("94-hub-chat-notes", notesModel, false))
+        let hubDefaults = UserDefaults(suiteName: "app.skydock.snapshots.hub") ?? .standard
         for window in hubWindows {
+            let showsNotes = window.name == "94-hub-chat-notes"
+            hubDefaults.set(showsNotes, forKey: "SkyDock.agentHub.showContext")
+            let size = showsNotes ? CGSize(width: 1240, height: 760) : hubSize
             let view = HubWindowView(model: window.model, hub: services.hub)
                 .environmentObject(services.settings)
                 .environmentObject(services)
-                .frame(width: hubSize.width, height: hubSize.height)
+                .defaultAppStorage(hubDefaults)
+                .frame(width: size.width, height: size.height)
                 .background(Color(nsColor: .windowBackgroundColor))
-            capture(view, size: hubSize, to: directory.appendingPathComponent("\(window.name).png"),
+            capture(view, size: size, to: directory.appendingPathComponent("\(window.name).png"),
                     appearance: window.dark ? .darkAqua : .aqua)
+        }
+        hubDefaults.removePersistentDomain(forName: "app.skydock.snapshots.hub")
+        if let chat = services.hub.chats.first(where: { !$0.status.isActive && $0.origin == .user }) {
+            let handoff = HandoffSheet(chat: chat, hub: services.hub) { _ in }
+                .background(Color(nsColor: .windowBackgroundColor))
+            capture(handoff, size: fittingSize(of: handoff, width: 640), to: directory.appendingPathComponent("95-hub-handoff.png"))
         }
         let newChat = NewChatSheet(draft: NewChatDraft(folder: "/Users/dev/web-dashboard", attachments: []), hub: services.hub) { _ in }
             .environmentObject(services.settings)

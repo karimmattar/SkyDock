@@ -386,14 +386,39 @@ extension NSImage {
 
 extension NSWorkspace {
     func appIcon(bundleID: String?) -> NSImage? {
-        guard let bundleID, let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return icon(forFile: url.path)
+        guard let bundleID else { return nil }
+        if let cached = AppLookupCache.icons.object(forKey: bundleID as NSString) { return cached }
+        guard let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let image = icon(forFile: url.path)
+        AppLookupCache.icons.setObject(image, forKey: bundleID as NSString)
+        return image
     }
 
     func appName(bundleID: String?) -> String? {
-        guard let bundleID, let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        guard let bundleID else { return nil }
+        if let cached = AppLookupCache.names.object(forKey: bundleID as NSString) { return cached as String }
+        guard let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        AppLookupCache.names.setObject(name as NSString, forKey: bundleID as NSString)
+        return name
     }
+}
+
+/// Finding an app by bundle ID asks Launch Services and reads the disk, and views do it in
+/// `body` on every redraw (clipboard rows, the shelf, Now Playing). Found apps are
+/// remembered; an app that isn't found is looked up again next time, in case it was just
+/// installed. NSCache is thread-safe and gives memory back under pressure.
+private enum AppLookupCache {
+    static let icons: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+    static let names: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 500
+        return cache
+    }()
 }
 
 /// Bundle identifiers of terminal-like apps (used to suppress redundant notifications).

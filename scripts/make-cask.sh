@@ -40,7 +40,7 @@ cask "skydock" do
 
   url "https://github.com/$REPO/releases/download/v#{version}/SkyDock-#{version}.dmg"
   name "SkyDock"
-  desc "Notch companion with timers, clipboard history, AI agent status and system tools"
+  desc "Notch companion with timers, clipboard history, system tools and an AI agent hub"
   homepage "https://github.com/$REPO"
 
   livecheck do
@@ -53,16 +53,23 @@ cask "skydock" do
   app "SkyDock.app"
   binary "#{appdir}/SkyDock.app/Contents/Helpers/skydock"
 
-  uninstall quit: "app.skydock.SkyDock"
+  # The Agent Hub's background service (skydockd) is a LaunchAgent the app registers itself.
+  uninstall quit:      "app.skydock.SkyDock",
+            launchctl: "app.skydock.daemon"
 
-  # SkyDock's own uninstaller (SkyDock.app --uninstall) also removes its shell setup and any
-  # coding-agent hooks an earlier version added; zap removes what it keeps on this Mac.
+  # The same locations SkyDock's own uninstaller removes (Sources/SkyDockKit/Uninstaller.swift).
+  # That uninstaller (SkyDock.app --uninstall) also removes its shell setup, hooks an earlier
+  # version added, and the Agent Hub's Keychain items (service "app.skydock.secrets"), which a
+  # cask can't reach. ~/.skydock holds the Agent Hub's adapters, logs and automation worktrees.
   zap trash: [
+    "~/.skydock",
     "~/Library/Application Support/SkyDock",
     "~/Library/Caches/app.skydock.SkyDock",
     "~/Library/HTTPStorages/app.skydock.SkyDock",
+    "~/Library/HTTPStorages/app.skydock.SkyDock.binarycookies",
     "~/Library/Preferences/app.skydock.SkyDock.plist",
     "~/Library/Saved Application State/app.skydock.SkyDock.savedState",
+    "~/Library/WebKit/app.skydock.SkyDock",
   ]$CAVEATS
 end
 RUBY

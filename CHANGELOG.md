@@ -8,15 +8,17 @@ Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, appr
 notch, and agents that work for you on a schedule.
 
 ### Added
-- **Agent Hub.** Start chats with **Claude**, **GPT** (Codex) and **Gemini** in any project
-  folder, from the Agents tab, the new Agents window (⌘N) or the Command Bar. See everything an
+- **Agent Hub.** Start chats with **Claude**, **GPT** (Codex), **Gemini** and **Antigravity** in
+  any project folder, from the Agents tab, the new Agents window (⌘N) or the Command Bar. See everything an
   agent does: its answers, plan, each tool it uses and every request it makes. Fork, resume,
   stop, archive, rename and delete chats, and find them by project, date or search. Deleting a
   chat also deletes the agent's own copy where the agent supports it. Switch it on in
   **Settings → Agent Hub**.
-- **Choose the model.** Pick a model per chat from the chat's header, set a default model for
+- **Choose the model.** Pick a model per chat from the chat's toolbar, set a default model for
   each agent in **Settings → Agent Hub**, or give an automation its own. The choices come
-  from the agent itself.
+  from the agent itself. When an agent answers that it can't use its model (as Codex does
+  when your plan doesn't include it), the chat says so and how to pick another, and an
+  automation's run counts as failed.
 - **Approvals in the notch.** When an agent wants to run a command or edit a file, the notch
   shows who's asking, in which project, and what for. Answer from any app with **⌘↵** (Allow
   Once), **⇧⌘↵** (Allow Session) or **⌘⌫** (Deny). The buttons wait a moment after the card
@@ -52,26 +54,89 @@ notch, and agents that work for you on a schedule.
 - **Clearer Gemini sign-in.** When Google turns down a personal Google sign-in for Gemini CLI,
   SkyDock says so and offers a Gemini API key or Antigravity. Gemini and Antigravity share the
   key.
+- **Hand off between agents.** Pass a chat's work to Claude, GPT, Gemini or Antigravity with
+  **Hand Off**. The next agent gets a short summary SkyDock builds (the goal, where the work got
+  to, the folder's branch and changed files, open errors, shared notes and files) instead of
+  the whole conversation, and you can preview it first.
+- **Shared notes and files.** Agents keep decisions, conventions and findings as notes for
+  their task, their folder or (yours only) every chat, and save longer results such as plans
+  and reviews as files, so the next agent doesn't start from scratch. See, search, pin, edit
+  and delete them in the chat's **Notes & Files** panel. Pinned notes are handed to agents up
+  front.
+- **A better chat window.** Answers show headings, lists, tables and code blocks with
+  **Copy**. The steps in between fold into one line such as "Read 3 files, ran 2 commands".
+  Approvals appear in the chat too. Press **↵** to send and **⇧↵** for a new line, **↑** to
+  bring back your last message, and paste screenshots to attach them. New output no longer
+  pulls you down while you read; **Jump to latest** takes you back. The toolbar shows how full
+  the agent's context is and what the chat has cost, and **Save Transcript…** keeps a copy.
+- **The Agents window works like Mail.** Each chat's name, details, model, permissions and
+  actions are in the window's toolbar, search sits at the top of the list, and **Notes &
+  Files** opens as an inspector on the right, as does an automation's list of runs (**Runs**
+  in the toolbar), so its settings keep the whole height. On macOS 26 the toolbar, the message
+  box and the automation editor's Save bar use Liquid Glass, buttons are capsules, and plans,
+  steps, requests, notes and code share one card style. **⌘N** starts a chat, or an
+  automation while you're in Automations.
+- **Sign in from Settings.** **Sign In…** opens Claude's, Codex's or Antigravity's own sign-in
+  in Terminal.
+- **Subscription or API key.** With both, choose which one chats use and which one automations
+  use, for example your plan for chats and the API key for automations.
+- **Spending limit.** Stop an automation run once its agent reports spending the amount you set.
 - `skydock chat`, `skydock approvals`, `skydock approve`/`deny`, `skydock automation`,
   `skydock providers`, `skydock mcp` and `skydock daemon` in Terminal, including
   `skydock chat model` and `skydock providers model` to choose models, and
   `skydock providers install [agent|all] [--force]` and `skydock providers auto-install on|off`.
+- `skydock chat handoff`, `skydock memory`, `skydock artifacts`, `skydock providers sign-in` and
+  `skydock providers auth` in Terminal.
 
 ### Changed
 - Uninstalling SkyDock, and **Erase All Data**, also stop the agent service and remove its
   chats, `~/.skydock`, the agents SkyDock installed and SkyDock's Keychain items.
-- The Agents tab shows your Agent Hub chats beside AI usage and limits. **Settings → AI Agents**
-  keeps notifications and the usage panel.
-- `skydock status` reports `agentChats` (Agent Hub chats) in place of `agentSessions`.
+- The Agents tab shows your Agent Hub chats and automations beside AI usage and limits, and
+  your terminal sessions on a **Terminal** page once their hooks are on.
+- **Terminal sessions are turned on in Settings only.** The switches for Claude Code, Codex
+  and Gemini CLI moved from the Agents tab to **Settings → AI Agents → Terminal Sessions**,
+  so the notch never changes your agents' settings. `skydock install-hooks` works as before.
+- The Agents tab's Terminal page doesn't list agents the Agent Hub runs: those are chats.
+- `skydock status` also reports `agentChats` (Agent Hub chats) beside `agentSessions`.
+- **Homebrew.** `brew uninstall` also stops the agent service, and `brew uninstall --zap`
+  removes `~/.skydock` and the rest of SkyDock's files too.
+- macOS's Automation prompt now says what SkyDock asks System Events, Finder, Music and
+  Spotify to do.
+- SkyDock lets agents read chats, notes and files with its own tools without asking you each
+  time. Everything else still asks.
+- **New Token…**, deleting an MCP server or profile, removing a remote agent and discarding an
+  automation run's changes now ask first.
+- **Sound when an agent asks** is now **Alert when an agent needs your input**.
+- Tokens copied from Settings are marked private, so clipboard managers (SkyDock's clipboard
+  history included) don't keep them.
+- On macOS 26, buttons in Settings and its sheets are capsules, matching Liquid Glass and the
+  rest of SkyDock, and a sheet's Cancel and main buttons are large, like the system's dialogs.
+- With **Increase Contrast** on, the notch's hover and selection highlights, button presses,
+  color swatch outlines, the Shelf's drop zone and the track under the playing song are
+  stronger, like the rest of the island.
 
 ### Removed
-- **Terminal agent status.** The Agent Hub replaces the hooks SkyDock added to Claude Code,
-  Codex and Gemini CLI. When SkyDock starts, it removes those hooks and keeps the rest of each
-  file. `skydock install-hooks` and the `skydock://agent` link are gone; `skydock agent-hook`
-  remains as a command that does nothing, so a hook left in a file SkyDock couldn't edit never
-  fails.
+- The `skydock://agent` link. Terminal sessions report through their hooks only, so a web page
+  can't make an agent look like it needs you.
+
+### Security
+- An agent in a SkyDock chat sees only the chats related to its own, can delete only chats it
+  started, and reads and writes notes only for its own task and folder. Automation runs can't
+  start, hand off or delete chats, or run other automations.
+- Files an agent reads or writes through SkyDock are checked where they really are, so a link
+  can't lead it outside the project, and writes replace a file in one step.
+- Notes and files that look like an API key or a private key are refused from agents.
+- A remote agent can't send SkyDock to another site, from `https` to `http`, or into your local
+  network, and its token goes only to it. MCP servers get only the secrets you saved for them.
+- SkyDock's local web endpoints close requests that stall, and the agent service's database
+  overwrites what you delete.
 
 ### Fixed
+- The time beside a terminal session in the Agents tab no longer gets cut off; it reads
+  "10 min ago", like chats.
+- The `skydock` command no longer crashes when it can't start the agent service.
+- A `git` command or a tool that hangs during an automation, or while installing agents, is
+  stopped instead of holding up the run.
 - SkyDock no longer stops responding at launch while macOS asks whether it may use your
   Downloads folder. The island, the `skydock` command and everything else start straight away,
   and download tracking begins once you answer.

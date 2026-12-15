@@ -486,6 +486,13 @@ final class HotkeyManager {
         }, 1, &spec, context, &eventHandler)
     }
 
+    deinit {
+        // The Carbon handler holds this object unretained: remove it and every registration.
+        if let eventHandler { RemoveEventHandler(eventHandler) }
+        refs.values.forEach { UnregisterEventHotKey($0) }
+        automationRefs.values.forEach { UnregisterEventHotKey($0.ref) }
+    }
+
     func register(_ action: Action, combo: KeyCombo?) {
         if let ref = refs[action] {
             UnregisterEventHotKey(ref)

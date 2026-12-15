@@ -51,7 +51,7 @@ too.
 |---|---|---|
 | 🖥 | [Developer tools](developer-tools.md) | Every running dev server and port, SSH hosts, and Keep Awake. |
 | 💬 | [Agent Hub](agent-hub.md) | Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, approvals in the notch, and automations that work for you. |
-| 🤖 | [AI usage & limits](ai-agents.md) | How much of your Claude Code and Codex plans you've used today, and when your limits reset. |
+| 🤖 | [AI coding agents](ai-agents.md) | Follow Claude Code, Codex and Gemini CLI in your terminal from the notch, and see how much of your plans you've used today. |
 | ⌨️ | [Automation](automation.md) | The `skydock` command, `skydock://` links, and alerts when long commands finish. |
 
 ## Make it yours, and get help
@@ -74,7 +74,8 @@ too.
 | Stop my Mac from sleeping during a download or a build | [Developer tools → Keep Awake](developer-tools.md#keep-awake) |
 | Know when my build or tests finish | [Automation → Long commands](automation.md#get-told-when-long-commands-finish) |
 | Know when an agent needs me | [Agent Hub → In the notch](agent-hub.md#in-the-notch) |
-| See how much of my Claude or Codex plan I've used | [AI usage & limits](ai-agents.md#usage-and-limits) |
+| See how much of my Claude or Codex plan I've used | [AI coding agents](ai-agents.md#usage-and-limits) |
+| Know when Claude Code in my terminal needs me | [AI coding agents](ai-agents.md#follow-agents-in-your-terminal) |
 | Chat with Claude, GPT, Gemini or Antigravity about a project | [Agent Hub → Chats](agent-hub.md#chats) |
 | Approve what an agent wants to do without switching apps | [Agent Hub → Approvals](agent-hub.md#approvals-in-the-notch) |
 | Have an agent review my code every evening | [Agent Hub → Automations](agent-hub.md#automations) |

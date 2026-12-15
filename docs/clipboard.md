@@ -31,7 +31,8 @@ in **Settings → Shortcuts**.
   Clipboard**).
 - **Pause** with the **⏸** button before copying something you don't want kept. Recording stays
   paused, even after a restart, until you click it again.
-- **Clear** from the **…** menu, with **Clear History (Keep Pinned)** or **Clear Everything**.
+- **Clear** from the **…** menu, with **Clear History (Keep Pinned)…** or **Clear Everything…**.
+  A bar says how many items will go; confirm there.
 - **Find it from anywhere**: in the [Command Bar](command-bar.md) (<kbd>⌃⌥K</kbd>), type a few
   letters of something you copied and press <kbd>↩</kbd> to copy it again.
 

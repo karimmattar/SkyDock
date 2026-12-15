@@ -107,6 +107,17 @@ struct ActivityTrailingView: View {
 
 // MARK: - Core Animation driven indicators (no per-frame work in the app process)
 
+/// Reduce Motion for AppKit views, and a way to hear when it changes.
+enum SystemMotion {
+    static var reduced: Bool { DS.Motion.reduceMotion }
+
+    /// Calls `body` on the main thread whenever accessibility display options change.
+    static func observe(_ body: @escaping () -> Void) -> NSObjectProtocol {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in body() }
+    }
+}
+
 /// Four bars bouncing like an equalizer. Animations run in the render server.
 struct AudioBarsView: NSViewRepresentable {
     var playing: Bool
@@ -122,8 +133,11 @@ struct AudioBarsView: NSViewRepresentable {
 final class AudioBarsNSView: NSView {
     private var bars: [CALayer] = []
     private var isPlaying: Bool?
+    private var motionObserver: NSObjectProtocol?
     private static let durations: [CFTimeInterval] = [0.42, 0.31, 0.47, 0.36]
     private static let idleScales: [CGFloat] = [0.35, 0.55, 0.3, 0.45]
+    /// With Reduce Motion the bars stand still, taller than when paused, so playing still shows.
+    private static let stillPlayingScales: [CGFloat] = [0.6, 0.95, 0.5, 0.8]
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -134,6 +148,11 @@ final class AudioBarsNSView: NSView {
             layer?.addSublayer(bar)
             bars.append(bar)
         }
+        motionObserver = SystemMotion.observe { [weak self] in self?.applyMotion() }
+    }
+
+    deinit {
+        if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -162,9 +181,21 @@ final class AudioBarsNSView: NSView {
         CATransaction.commit()
         guard playing != isPlaying else { return }
         isPlaying = playing
+        applyMotion()
+    }
+
+    private func applyMotion() {
+        let playing = isPlaying ?? false
+        let still = SystemMotion.reduced
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         for (i, bar) in bars.enumerated() {
             bar.removeAllAnimations()
-            if playing {
+            if playing && still {
+                bar.transform = CATransform3DMakeScale(1, Self.stillPlayingScales[i], 1)
+            } else if playing {
+                bar.transform = CATransform3DIdentity
                 let animation = CABasicAnimation(keyPath: "transform.scale.y")
                 animation.fromValue = 0.22
                 animation.toValue = 1.0
@@ -190,6 +221,7 @@ struct SpinnerView: NSViewRepresentable {
 
 final class SpinnerNSView: NSView {
     private let arc = CAShapeLayer()
+    private var motionObserver: NSObjectProtocol?
     var color: NSColor = .white { didSet { arc.strokeColor = color.cgColor } }
 
     override init(frame frameRect: NSRect) {
@@ -202,6 +234,14 @@ final class SpinnerNSView: NSView {
         arc.strokeEnd = 0.72
         arc.strokeColor = color.cgColor
         layer?.addSublayer(arc)
+        motionObserver = SystemMotion.observe { [weak self] in
+            self?.arc.removeAllAnimations()
+            self?.needsLayout = true
+        }
+    }
+
+    deinit {
+        if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -215,10 +255,21 @@ final class SpinnerNSView: NSView {
         arc.path = CGPath(ellipseIn: bounds.insetBy(dx: inset, dy: inset), transform: nil)
         CATransaction.commit()
         if arc.animation(forKey: "spin") == nil {
-            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-            spin.fromValue = 0
-            spin.toValue = -Double.pi * 2
-            spin.duration = 0.9
+            let spin: CABasicAnimation
+            if SystemMotion.reduced {
+                // Reduce Motion: a gentle fade says "working" without anything turning.
+                spin = CABasicAnimation(keyPath: "opacity")
+                spin.fromValue = 1
+                spin.toValue = 0.35
+                spin.duration = 1.1
+                spin.autoreverses = true
+                spin.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            } else {
+                spin = CABasicAnimation(keyPath: "transform.rotation.z")
+                spin.fromValue = 0
+                spin.toValue = -Double.pi * 2
+                spin.duration = 0.9
+            }
             spin.repeatCount = .infinity
             arc.add(spin, forKey: "spin")
         }
@@ -341,7 +392,7 @@ struct IslandButtonStyle: ButtonStyle {
                 .background(
                     RoundedRectangle.continuous(cornerRadius)
                         .fill(prominent ? tint.opacity((configuration.isPressed ? 0.42 : (hovering ? 0.34 : 0.24)) * fillStrength)
-                              : Color.white.opacity(configuration.isPressed ? 0.18 : (hovering ? 0.1 : 0)))
+                              : (configuration.isPressed ? Color.islandPressed : (hovering ? Color.islandFill : Color.clear)))
                 )
                 .contentShape(RoundedRectangle.continuous(cornerRadius))
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
@@ -392,7 +443,9 @@ struct PillButton: View {
                 if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)) }
                 Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
-            .foregroundStyle(prominent ? tint : Color.islandPrimary)
+            // Tinted text on a fill of the same tint: lifted toward white as far as AA needs
+            // at the pressed fill (42 %), the strongest the button draws.
+            .foregroundStyle(prominent ? Color.legibleLabel(on: tint, fillOpacity: 0.42) : Color.islandPrimary)
             .padding(.horizontal, DS.Space.xs)
         }
         // A corner radius larger than half the height draws a capsule.
@@ -490,6 +543,7 @@ struct IslandSearchField: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, -6)
+                .help("Clear")
                 .accessibilityLabel("Clear search")
             }
         }

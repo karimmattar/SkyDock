@@ -27,16 +27,20 @@ Reminders, Camera, Screen Recording and Automation access, so these are in scope
   island or a tab other than Mirror, or opening the Command Bar (without typing into it). Link
   requests can't use icons from files or other apps, "Open" buttons, sounds or haptics, and
   their text loses control and text-direction characters. They can't add files or uninstall.
-- **Shell integration and old-hook cleanup**: SkyDock's edits to shell startup files, or its
-  removal of hooks that SkyDock 2.0 and earlier added to `~/.claude/settings.json`,
-  `~/.codex/config.toml` and `~/.gemini/settings.json`, changing anything other than its own
-  entries.
+- **Shell integration and agent hooks**: SkyDock's edits to shell startup files, or the hooks
+  it adds to and removes from `~/.claude/settings.json`, `~/.codex/config.toml` and
+  `~/.gemini/settings.json` when you switch Terminal Sessions on or off, changing anything
+  other than its own entries. Hooks are only added from Settings or `skydock install-hooks`,
+  and agent events are accepted only over SkyDock's own socket, never from `skydock://` links.
 - **Stored data**: clipboard history, shelf and notes readable by another account, or
   concealed/transient pasteboard items (password managers) being stored.
 - **Settings import**: an imported file running commands without the confirmation that lists
   new Quick Actions.
 - **Update check**: the "Download" link leading anywhere but this repository's releases.
-- **The media bridge** (`Sources/SkyDockMediaBridge`), loaded into the system `/usr/bin/perl`.
+- **The media bridge** (`Sources/SkyDockMediaBridge`), loaded into the system `/usr/bin/perl`
+  by `Resources/media-bridge.pl`, which loads only the library bundled next to it in the same
+  app (`Contents/Frameworks/libSkyDockMediaBridge.dylib`, not writable by other users), and
+  in particular any way to make it load another library.
 - **Release integrity**: a published build that doesn't match its provenance attestation.
 
 The Agent Hub adds a background service, `skydockd`, which the app registers as a
@@ -48,7 +52,20 @@ the automation scheduler. These are in scope too:
   checked): another user account connecting, or anything reaching it from a web page.
 - **SkyDock's MCP endpoint** (Streamable HTTP on 127.0.0.1, bearer token): a call accepted
   without the current token or from a non-loopback `Origin` (DNS rebinding), or a tool reaching
-  further than documented, such as deleting a chat it didn't start.
+  further than documented. An agent in a SkyDock chat is bound to its chat: it lists and reads
+  only related chats (same task, same folder or inside it, its own parents and children),
+  deletes only chats descended from it, and starts chats only inside its own folder. A run of
+  an automation can't create, dispatch or delete chats or run automations. Reaching past any of
+  these is in scope.
+- **Shared context** (notes, artifacts, handoffs): an agent reading or writing notes or
+  artifacts outside its chat's task and folder, an agent changing global notes, an automation
+  run writing anything but its own task's notes, a note or artifact that matches a known
+  credential format being accepted from an agent, or an artifact file (`<database
+  folder>/artifacts`, 0600) being served when it no longer matches its recorded SHA-256.
+- **Automatic approval**: SkyDock answers permission requests for its own read-only tools
+  (`skydock_list_chats`, `skydock_get_chat`, `skydock_memory_search`, `skydock_memory_list`,
+  `skydock_artifact_get`, `skydock_artifact_list`) itself. Any other tool, or another server's
+  tool with one of these names, being approved this way is in scope.
 - **Automation webhooks** (`POST /hooks/<id>` on 127.0.0.1, a token per automation): starting
   an automation without its token.
 - **The A2A server** (off by default): exposing an automation that isn't marked for it,
@@ -56,12 +73,23 @@ the automation scheduler. These are in scope too:
   other devices on your network** is off.
 - **Secrets**: API keys and MCP secrets leaving the Keychain other than as environment
   variables or headers for the one agent or server they belong to, when it starts, or showing
-  up in the database, logs or transcripts.
+  up in the database, logs or transcripts. MCP servers can use only secrets named `user.*`; a
+  remote agent's token only `a2a.<its id>` or `user.*`. With sign-in set to **My subscription
+  sign-in**, an agent being started with an API key (SkyDock's or one inherited from the
+  shell) is in scope.
+- **Remote agents (A2A client)**: SkyDock following an Agent Card to an endpoint on another
+  site, downgrading from `https` to `http`, reaching a loopback or private-network address
+  from a public card, following a redirect off the site, or sending a remote agent's token
+  anywhere else.
 - **Unattended automations**: a run doing more than its approval policy allows (an edit under
   **Read only**, a command not on its allowlist, a change outside its worktree, an **Ask me**
-  request approved without a person), or running past its time limit.
+  request approved without a person), or running past its time limit or, once its agent
+  reports cost, its spending limit.
 - **File access agents ask SkyDock for** (ACP `fs/read_text_file` and `fs/write_text_file`):
-  reaching outside the chat's folder.
+  reaching outside the chat's folder (or the attachments you sent it). SkyDock checks the path
+  of the file it actually opened, reads only regular files, and writes through a temporary
+  file renamed into place; a symbolic link, a race between the check and the open, or a
+  special file defeating that is in scope.
 - **Agents SkyDock installs**: Claude Code, Codex and Gemini CLI come from npm, pinned by the
   lockfiles in `Resources/Adapters` and installed with `npm ci --ignore-scripts`, so each
   package must match its `sha512` integrity hash and no install script runs. When the Mac has

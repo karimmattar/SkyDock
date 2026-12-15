@@ -27,13 +27,45 @@ public struct MCPToolOutput: Equatable, Sendable {
     public static func failure(_ message: String) -> MCPToolOutput { MCPToolOutput(text: message, isError: true) }
 }
 
+/// One readable thing SkyDock offers agents (MCP resources): pinned notes, the current task.
+public struct MCPResource: Equatable, Sendable {
+    public var uri: String
+    public var name: String
+    public var title: String
+    public var description: String
+    public var mimeType: String
+
+    public init(uri: String, name: String, title: String, description: String, mimeType: String = "text/markdown") {
+        self.uri = uri
+        self.name = name
+        self.title = title
+        self.description = description
+        self.mimeType = mimeType
+    }
+
+    public var json: JSONValue {
+        ["uri": .string(uri), "name": .string(name), "title": .string(title), "description": .string(description),
+         "mimeType": .string(mimeType)]
+    }
+}
+
 /// Carries out SkyDock's tools (the daemon).
 public protocol SkyDockMCPBackend: AnyObject {
     func callTool(_ name: String, arguments: JSONValue, caller: MCPCaller) async -> MCPToolOutput
+    /// The resources this caller can read.
+    func resources(caller: MCPCaller) async -> [MCPResource]
+    /// A resource's text, or nil when the caller can't read it (or it doesn't exist).
+    func readResource(_ uri: String, caller: MCPCaller) async -> String?
+}
+
+public extension SkyDockMCPBackend {
+    func resources(caller: MCPCaller) async -> [MCPResource] { [] }
+    func readResource(_ uri: String, caller: MCPCaller) async -> String? { nil }
 }
 
 /// SkyDock's own MCP server: tools that let any agent list and start chats, hand a task to
-/// another provider, run an automation or show a card in the notch.
+/// another provider, share notes and artifacts with the other agents, run an automation or
+/// show a card in the notch.
 ///
 /// Speaks both MCP eras: the current revision (`2026-07-28`: no `initialize`, `server/discover`
 /// instead, version in each request's `_meta`) and the earlier ones (`initialize`).
@@ -44,10 +76,16 @@ public enum SkyDockMCP {
 
     public static let serverName = "skydock"
     public static let instructions = """
-    SkyDock runs Claude, GPT (Codex) and Gemini agents on this Mac. Use skydock_dispatch_task to \
-    hand a subtask or ask for a second opinion from another provider, skydock_list_chats and \
-    skydock_get_chat to read other chats, and skydock_notify_island to show progress in the \
-    MacBook notch.
+    SkyDock runs Claude, GPT (Codex), Gemini and Antigravity agents on this Mac and shares \
+    context between them. Before starting work, read skydock://workspace/pinned (or call \
+    skydock_memory_search) for notes other agents left about this folder and task. Save \
+    decisions, conventions and findings worth keeping with skydock_memory_write (short notes; \
+    task scope for this piece of work, workspace scope for the whole folder), and longer \
+    deliverables such as plans, reviews and logs with skydock_artifact_put, then refer to them \
+    by id. Use skydock_dispatch_task to hand a subtask or get a second opinion from another \
+    provider, skydock_list_chats and skydock_get_chat to read related chats, and \
+    skydock_notify_island to show progress in the MacBook notch. Never store secrets in notes \
+    or artifacts.
     """
 
     public struct Tool: Sendable {
@@ -86,6 +124,16 @@ public enum SkyDockMCP {
         ]
     }
 
+    static let writableScopeSchema: JSONValue = [
+        "type": "string", "enum": ["task", "workspace"],
+        "description": "task: this piece of work (the chats of your task). workspace: everyone working in this folder. Default workspace.",
+    ]
+
+    static let readScopeSchema: JSONValue = [
+        "type": "string", "enum": ["all", "task", "workspace", "global"],
+        "description": "Which notes: your task's, your folder's, the person's global ones, or all of them (default).",
+    ]
+
     static let providerSchema: JSONValue = [
         "type": "string", "enum": ["claude", "gpt", "gemini", "antigravity"],
         "description": "Which provider's agent: claude, gpt (Codex), gemini (Gemini CLI) or antigravity (Antigravity CLI).",
@@ -93,7 +141,7 @@ public enum SkyDockMCP {
 
     public static let tools: [Tool] = [
         Tool(name: "skydock_list_chats", title: "List SkyDock chats",
-             description: "Lists chats across Claude, GPT and Gemini, newest first, with their status and folder.",
+             description: "Lists chats related to yours (same folder or task) across Claude, GPT, Gemini and Antigravity, newest first, with their status and folder.",
              inputSchema: schema([
                 ("query", ["type": "string", "description": "Only chats whose title or folder contains this."]),
                 ("provider", providerSchema),
@@ -111,7 +159,7 @@ public enum SkyDockMCP {
              description: "Starts a new chat with a provider in a folder, optionally sending a first prompt. Returns at once; use skydock_get_chat to follow it.",
              inputSchema: schema([
                 ("provider", providerSchema),
-                ("workspace_path", ["type": "string", "description": "Absolute path of the folder to work in."]),
+                ("workspace_path", ["type": "string", "description": "Absolute path of the folder to work in (inside your own chat's folder)."]),
                 ("prompt", ["type": "string"]),
                 ("title", ["type": "string"]),
                 ("permission_mode", ["type": "string", "description": "A mode id. Never allows more than your own chat."]),
@@ -123,11 +171,11 @@ public enum SkyDockMCP {
              inputSchema: schema([("chat_id", ["type": "string"])], required: ["chat_id"]),
              readOnly: false, destructive: true),
         Tool(name: "skydock_dispatch_task", title: "Hand a task to another agent",
-             description: "Sends a task to Claude, GPT or Gemini in a new chat, for a subtask or a second opinion. With wait_seconds, waits for the answer and returns it.",
+             description: "Sends a task to Claude, GPT, Gemini or Antigravity in a new chat that shares your task's notes and artifacts, for a subtask or a second opinion. With wait_seconds, waits for the answer and returns it.",
              inputSchema: schema([
                 ("provider", providerSchema),
                 ("prompt", ["type": "string"]),
-                ("workspace_path", ["type": "string", "description": "Absolute folder path; defaults to your own chat's folder."]),
+                ("workspace_path", ["type": "string", "description": "Absolute folder path inside your own chat's folder; defaults to it."]),
                 ("permission_mode", ["type": "string", "description": "A mode id. Never allows more than your own chat."]),
                 ("model", ["type": "string", "description": "A model id as the agent names it, e.g. sonnet. Leave out for the default."]),
                 ("wait_seconds", ["type": "integer", "minimum": 0, "maximum": 600, "description": "Wait this long for the answer (0 returns at once)."]),
@@ -140,6 +188,66 @@ public enum SkyDockMCP {
                 ("input", ["type": "string"]),
              ], required: ["automation"]),
              readOnly: false, destructive: false),
+        Tool(name: "skydock_memory_search", title: "Search shared notes",
+             description: "Searches the notes agents and the person saved for this task, this folder and everywhere: decisions, conventions, findings. Matches words by prefix; best matches first, notes closest to your work first.",
+             inputSchema: schema([
+                ("query", ["type": "string", "description": "Words to look for."]),
+                ("scope", readScopeSchema),
+                ("limit", ["type": "integer", "minimum": 1, "maximum": 50, "description": "At most this many (default 10)."]),
+             ], required: ["query"]),
+             readOnly: true, destructive: false),
+        Tool(name: "skydock_memory_list", title: "List shared notes",
+             description: "Lists the shared notes for this task, this folder and everywhere, pinned ones first.",
+             inputSchema: schema([
+                ("scope", readScopeSchema),
+                ("pinned_only", ["type": "boolean", "description": "Only notes the person pinned."]),
+                ("limit", ["type": "integer", "minimum": 1, "maximum": 100, "description": "At most this many (default 30)."]),
+             ], required: []),
+             readOnly: true, destructive: false),
+        Tool(name: "skydock_memory_write", title: "Save a shared note",
+             description: "Saves a short note (at most 16 KB) other agents will find: a decision, a convention, a finding, what's left to do. Writing an existing key replaces it; pass expected_version from a read to avoid overwriting someone else's change. Never save secrets.",
+             inputSchema: schema([
+                ("key", ["type": "string", "maxLength": 120, "description": "A short name, e.g. auth-decision or test-command."]),
+                ("content", ["type": "string"]),
+                ("scope", writableScopeSchema),
+                ("tags", ["type": "array", "items": ["type": "string"], "maxItems": 12]),
+                ("expected_version", ["type": "integer", "minimum": 0, "description": "The version you read; 0 when the note must be new."]),
+             ], required: ["key", "content"]),
+             readOnly: false, destructive: false),
+        Tool(name: "skydock_memory_delete", title: "Delete a shared note",
+             description: "Deletes a note in your task or folder by id or key. The person can restore it from SkyDock.",
+             inputSchema: schema([
+                ("memory_id", ["type": "string"]),
+                ("key", ["type": "string"]),
+                ("scope", writableScopeSchema),
+             ], required: []),
+             readOnly: false, destructive: true),
+        Tool(name: "skydock_artifact_put", title: "Save an artifact",
+             description: "Saves a longer text deliverable (a plan, review, log, spec or report; at most 8 MB) for other agents, and returns its id. Prefer this to pasting long text into a handoff or a note.",
+             inputSchema: schema([
+                ("name", ["type": "string", "maxLength": 200]),
+                ("kind", ["type": "string", "enum": .array(ArtifactRecord.kinds.map(JSONValue.string))]),
+                ("body", ["type": "string"]),
+                ("summary", ["type": "string", "description": "One line other agents see in lists."]),
+                ("scope", writableScopeSchema),
+                ("mime_type", ["type": "string", "description": "Default text/markdown."]),
+             ], required: ["name", "body"]),
+             readOnly: false, destructive: false),
+        Tool(name: "skydock_artifact_get", title: "Read an artifact",
+             description: "Reads an artifact by id. Long ones come in pages of lines: pass start_line and max_lines to read on.",
+             inputSchema: schema([
+                ("artifact_id", ["type": "string"]),
+                ("start_line", ["type": "integer", "minimum": 1, "description": "First line to return (default 1)."]),
+                ("max_lines", ["type": "integer", "minimum": 1, "maximum": 4000, "description": "At most this many lines (default 800)."]),
+             ], required: ["artifact_id"]),
+             readOnly: true, destructive: false),
+        Tool(name: "skydock_artifact_list", title: "List artifacts",
+             description: "Lists the artifacts saved for this task and this folder, newest first.",
+             inputSchema: schema([
+                ("scope", ["type": "string", "enum": ["all", "task", "workspace"]]),
+                ("limit", ["type": "integer", "minimum": 1, "maximum": 100]),
+             ], required: []),
+             readOnly: true, destructive: false),
         Tool(name: "skydock_notify_island", title: "Show a card in the notch",
              description: "Shows a short notification in the MacBook notch, for progress or a heads-up.",
              inputSchema: schema([
@@ -185,7 +293,7 @@ public enum SkyDockMCP {
             let version = legacyVersions.contains(requested) ? requested : legacyVersions[0]
             return .success([
                 "protocolVersion": .string(version),
-                "capabilities": ["tools": ["listChanged": false]],
+                "capabilities": ["tools": ["listChanged": false], "resources": ["listChanged": false, "subscribe": false]],
                 "serverInfo": serverInfo(version: appVersion),
                 "instructions": .string(instructions),
             ])
@@ -193,7 +301,7 @@ public enum SkyDockMCP {
             return .success([
                 "resultType": "complete",
                 "supportedVersions": .array(supportedVersions.map(JSONValue.string)),
-                "capabilities": ["tools": [:]],
+                "capabilities": ["tools": [:], "resources": [:]],
                 "instructions": .string(instructions),
                 "_meta": ["serverInfo": serverInfo(version: appVersion)],
                 "ttlMs": 3_600_000,
@@ -207,6 +315,26 @@ public enum SkyDockMCP {
                 "tools": .array(tools.map(\.json)),
                 "ttlMs": 3_600_000,
                 "cacheScope": "private",
+            ])
+        case "resources/list":
+            let resources = await backend.resources(caller: caller)
+            return .success([
+                "resultType": "complete",
+                "resources": .array(resources.map(\.json)),
+            ])
+        case "resources/templates/list":
+            return .success(["resultType": "complete", "resourceTemplates": []])
+        case "resources/read":
+            guard let uri = params["uri"]?.stringValue, !uri.isEmpty else {
+                return .failure(.invalidParams("uri is required"))
+            }
+            guard let text = await backend.readResource(uri, caller: caller) else {
+                return .failure(JSONRPCError(code: -32002, message: "Resource not found: \(uri)"))
+            }
+            let mime = await backend.resources(caller: caller).first { $0.uri == uri }?.mimeType ?? "text/markdown"
+            return .success([
+                "resultType": "complete",
+                "contents": [["uri": .string(uri), "mimeType": .string(mime), "text": .string(text)]],
             ])
         case "tools/call":
             guard let name = params["name"]?.stringValue, let tool = tool(named: name) else {

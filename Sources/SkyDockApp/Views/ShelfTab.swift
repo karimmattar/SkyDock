@@ -11,6 +11,8 @@ struct ShelfTab: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var services: AppServices
     @State private var selection: Set<UUID> = []
+    /// "Clear All" was clicked once: the next click clears (the island's confirm-in-place).
+    @State private var confirmClear = false
 
     private var isDragging: Bool { dock.isFileDragActive || model.isDropTargeted }
 
@@ -40,7 +42,7 @@ struct ShelfTab: View {
 
     private var dropZone: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(isDragging ? DockTab.shelf.tint : Color.white.opacity(0.18),
+            .strokeBorder(isDragging ? DockTab.shelf.tint : Color.islandStroke,
                           style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(isDragging ? DockTab.shelf.tint.opacity(0.12) : Color.islandCard))
@@ -91,6 +93,13 @@ struct ShelfTab: View {
                                 selection = selection == [item.id] ? [] : [item.id]
                             }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(selection.contains(item.id) ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction {
+                            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+                        }
+                        .accessibilityAction(named: "Open") { shelf.open(item) }
+                        .accessibilityAction(named: "Remove from shelf") { shelf.remove(item) }
                         .onDrag {
                             shelf.removeAfterDragOut(item)
                             return NSItemProvider(contentsOf: item.url) ?? NSItemProvider()
@@ -149,15 +158,22 @@ struct ShelfTab: View {
             sidebarButton("Copy", symbol: "doc.on.doc") { shelf.copyFiles(currentSelection) }
             sidebarButton("Compress", symbol: "doc.zipper") { shelf.compress(currentSelection ?? shelf.items) }
             Spacer(minLength: 0)
-            sidebarButton(currentSelection == nil ? "Clear All" : "Remove", symbol: "trash", tint: .failure) {
+            sidebarButton(currentSelection == nil ? (confirmClear ? "Click to Confirm" : "Clear All") : "Remove",
+                          symbol: confirmClear ? "trash.fill" : "trash", tint: .failure) {
                 if let chosen = currentSelection {
                     chosen.forEach(shelf.remove)
                     selection.removeAll()
-                } else {
+                } else if confirmClear {
+                    confirmClear = false
                     shelf.clear()
+                } else {
+                    confirmClear = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { confirmClear = false }
                 }
             }
+            .accessibilityHint(currentSelection == nil && !confirmClear ? "Asks again before removing every file from the shelf" : "")
         }
+        .onChange(of: selection) { _ in confirmClear = false }
     }
 
     private func sidebarButton(_ title: String, symbol: String, tint: Color = .islandPrimary, action: @escaping () -> Void) -> some View {
@@ -201,7 +217,7 @@ struct ShelfTile: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? DockTab.shelf.tint.opacity(0.3) : (hovering ? Color.white.opacity(0.08) : .clear))
+                .fill(selected ? DockTab.shelf.tint.opacity(0.3) : (hovering ? Color.islandFill : .clear))
         )
         .onHover { hovering = $0 }
         .help(item.path)

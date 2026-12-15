@@ -2,14 +2,16 @@ import Foundation
 import SkyDockKit
 
 /// The agent hub's database: the single source of truth for chats, their events, MCP servers
-/// and profiles, automations and their runs, remote agents and provider settings.
+/// and profiles, automations and their runs, remote agents, provider settings and the shared
+/// context agents pass between them (tasks, memory, artifacts and handoffs).
 ///
 /// SQLite in WAL mode at `~/Library/Application Support/SkyDock/skydock.db`, readable only by
-/// the person (0600). Secrets never go in here: only the names of Keychain items.
+/// the person (0600). Secrets never go in here: only the names of Keychain items. Deleted rows
+/// are overwritten (`secure_delete`), so a removed note or chat doesn't linger in free pages.
 public final class Store: @unchecked Sendable {
     let db: SQLiteDatabase
     public let path: String
-    public static let schemaVersion = 3
+    public static let schemaVersion = 4
     /// Version 1's list of providers, taken out in version 3: the service checks provider names
     /// itself, so a new agent needs no migration.
     static let providerCheck = "CHECK(provider IN ('claude','gpt','gemini'))"
@@ -23,9 +25,19 @@ public final class Store: @unchecked Sendable {
         try db.execute("PRAGMA journal_mode=WAL")
         try db.execute("PRAGMA foreign_keys=ON")
         try db.execute("PRAGMA synchronous=NORMAL")
+        try db.execute("PRAGMA secure_delete=ON")
+        // Nothing SkyDock stores needs SQL functions run from the schema itself.
+        try db.execute("PRAGMA trusted_schema=OFF")
+        artifactsFolder = (folder as NSString).appendingPathComponent("artifacts")
         try migrate()
+        hasFullTextSearch = (try? ensureMemorySearchIndex()) ?? false
         Self.tightenPermissions(path)
     }
+
+    /// Artifact bodies over `ArtifactRecord.inlineLimit` live here, one 0600 file each.
+    let artifactsFolder: String
+    /// Whether this SQLite has full-text search (FTS5); memory search falls back to LIKE without it.
+    var hasFullTextSearch = false
 
     /// The database and its WAL files are the person's alone.
     static func tightenPermissions(_ path: String) {
@@ -134,7 +146,72 @@ public final class Store: @unchecked Sendable {
                     throw SQLiteDatabase.Error(code: 1, message: "The upgraded database has broken references")
                 }
             }
+            if version < 4 {
+                try db.execute(Self.version4Schema)
+            }
             try db.execute("PRAGMA user_version=\(Self.schemaVersion)")
+        }
+    }
+
+    /// Version 4: shared context (tasks, memory, artifacts, handoffs), which sign-in each provider
+    /// uses for chats and automations, and automation budgets.
+    static let version4Schema = """
+        ALTER TABLE sessions ADD COLUMN task_id TEXT;
+        CREATE INDEX IF NOT EXISTS sessions_task ON sessions(task_id);
+        ALTER TABLE provider_settings ADD COLUMN chat_auth TEXT NOT NULL DEFAULT 'auto';
+        ALTER TABLE provider_settings ADD COLUMN automation_auth TEXT NOT NULL DEFAULT 'auto';
+        ALTER TABLE automations ADD COLUMN max_cost_usd REAL;
+        CREATE TABLE IF NOT EXISTS tasks(
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, workspace_path TEXT,
+            status TEXT NOT NULL DEFAULT 'active', created_at REAL NOT NULL, updated_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS memory_entries(
+            seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+            scope TEXT NOT NULL CHECK(scope IN ('global','workspace','task')), scope_id TEXT NOT NULL,
+            mem_key TEXT NOT NULL, content TEXT NOT NULL, tags_json TEXT NOT NULL DEFAULT '[]',
+            source TEXT NOT NULL, source_session TEXT, pinned INTEGER NOT NULL DEFAULT 0,
+            version INTEGER NOT NULL DEFAULT 1, deleted_at REAL,
+            created_at REAL NOT NULL, updated_at REAL NOT NULL,
+            UNIQUE(scope, scope_id, mem_key));
+        CREATE INDEX IF NOT EXISTS memory_by_scope ON memory_entries(scope, scope_id, updated_at DESC);
+        CREATE TABLE IF NOT EXISTS artifacts(
+            id TEXT PRIMARY KEY, scope TEXT NOT NULL CHECK(scope IN ('workspace','task')), scope_id TEXT NOT NULL,
+            name TEXT NOT NULL, kind TEXT NOT NULL, mime_type TEXT NOT NULL, summary TEXT NOT NULL,
+            body_text TEXT, file_name TEXT, size_bytes INTEGER NOT NULL, line_count INTEGER NOT NULL,
+            sha256 TEXT NOT NULL, source TEXT NOT NULL, source_session TEXT, created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS artifacts_by_scope ON artifacts(scope, scope_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS handoffs(
+            id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            from_session_id TEXT, to_session_id TEXT, capsule_json TEXT NOT NULL, created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS handoffs_by_task ON handoffs(task_id, created_at DESC);
+    """
+
+    /// The full-text index over memory, kept in step by triggers. Built on its own (not in the
+    /// migration) so a SQLite without FTS5 still opens the database; then search uses LIKE.
+    private func ensureMemorySearchIndex() throws -> Bool {
+        if try !db.query("SELECT name FROM sqlite_master WHERE name = 'memory_fts'").isEmpty { return true }
+        do {
+            try db.transaction {
+                try db.execute("""
+                CREATE VIRTUAL TABLE memory_fts USING fts5(mem_key, content, tags_json, content='memory_entries',
+                    content_rowid='seq', tokenize='porter unicode61');
+                CREATE TRIGGER memory_fts_insert AFTER INSERT ON memory_entries BEGIN
+                    INSERT INTO memory_fts(rowid, mem_key, content, tags_json) VALUES(new.seq, new.mem_key, new.content, new.tags_json);
+                END;
+                CREATE TRIGGER memory_fts_delete AFTER DELETE ON memory_entries BEGIN
+                    INSERT INTO memory_fts(memory_fts, rowid, mem_key, content, tags_json)
+                    VALUES('delete', old.seq, old.mem_key, old.content, old.tags_json);
+                END;
+                CREATE TRIGGER memory_fts_update AFTER UPDATE OF mem_key, content, tags_json ON memory_entries BEGIN
+                    INSERT INTO memory_fts(memory_fts, rowid, mem_key, content, tags_json)
+                    VALUES('delete', old.seq, old.mem_key, old.content, old.tags_json);
+                    INSERT INTO memory_fts(rowid, mem_key, content, tags_json) VALUES(new.seq, new.mem_key, new.content, new.tags_json);
+                END;
+                INSERT INTO memory_fts(memory_fts) VALUES('rebuild');
+                """)
+            }
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -143,22 +220,22 @@ public final class Store: @unchecked Sendable {
     /// `INSERT … ON CONFLICT(key) DO UPDATE`. Unlike `INSERT OR REPLACE`, it never deletes the
     /// existing row, so `ON DELETE CASCADE` / `SET NULL` on rows that point at it don't fire
     /// (replacing a chat would otherwise wipe its events). `created_at` keeps its first value.
-    private func upsert(_ table: String, _ columns: [String], key: String = "id", _ values: [SQLiteDatabase.Value]) throws {
+    func upsert(_ table: String, _ columns: [String], key: String = "id", _ values: [SQLiteDatabase.Value]) throws {
         let placeholders = Array(repeating: "?", count: columns.count).joined(separator: ",")
         let updates = columns.filter { $0 != key && $0 != "created_at" }.map { "\($0)=excluded.\($0)" }
         try db.run("INSERT INTO \(table)(\(columns.joined(separator: ","))) VALUES(\(placeholders)) "
                    + "ON CONFLICT(\(key)) DO UPDATE SET \(updates.joined(separator: ","))", values)
     }
 
-    private func text(_ s: String?) -> SQLiteDatabase.Value { s.map { .text($0) } ?? .null }
-    private func time(_ d: Date?) -> SQLiteDatabase.Value { d.map { .double($0.timeIntervalSince1970) } ?? .null }
-    private func flag(_ b: Bool) -> SQLiteDatabase.Value { .int(b ? 1 : 0) }
+    func text(_ s: String?) -> SQLiteDatabase.Value { s.map { .text($0) } ?? .null }
+    func time(_ d: Date?) -> SQLiteDatabase.Value { d.map { .double($0.timeIntervalSince1970) } ?? .null }
+    func flag(_ b: Bool) -> SQLiteDatabase.Value { .int(b ? 1 : 0) }
 
-    private func jsonText<T: Encodable>(_ value: T) -> SQLiteDatabase.Value {
+    func jsonText<T: Encodable>(_ value: T) -> SQLiteDatabase.Value {
         .text((try? JSONValue(encoding: value).compactText) ?? "null")
     }
 
-    private func decodeJSON<T: Decodable>(_ text: String?, as type: T.Type) -> T? {
+    func decodeJSON<T: Decodable>(_ text: String?, as type: T.Type) -> T? {
         guard let text, let value = try? JSONParser.parse(text) else { return nil }
         return try? value.decode(type)
     }
@@ -168,16 +245,16 @@ public final class Store: @unchecked Sendable {
     private static let sessionColumns = ["id", "title", "provider", "transport", "external_id", "workspace_path",
                                          "permission_mode", "mcp_profile_id", "status", "origin", "parent_id",
                                          "a2a_agent_id", "archived", "last_message", "last_error", "created_at",
-                                         "updated_at", "model", "custom_title"]
+                                         "updated_at", "model", "custom_title", "task_id"]
 
     private func sessionValues(_ s: ChatSession) -> [SQLiteDatabase.Value] {
         [.text(s.id), .text(s.title), .text(s.provider.rawValue), .text(s.transport.rawValue), text(s.externalID),
          .text(s.workspacePath), text(s.permissionMode), text(s.mcpProfileID), .text(s.status.rawValue),
          .text(s.origin.rawValue), text(s.parentID), text(s.a2aAgentID), flag(s.archived), text(s.lastMessage),
-         text(s.lastError), time(s.createdAt), time(s.updatedAt), text(s.model), flag(s.customTitle)]
+         text(s.lastError), time(s.createdAt), time(s.updatedAt), text(s.model), flag(s.customTitle), text(s.taskID)]
     }
 
-    private func session(from r: SQLiteDatabase.Row) -> ChatSession? {
+    func session(from r: SQLiteDatabase.Row) -> ChatSession? {
         guard let id = r.string("id"), let provider = r.string("provider").flatMap(AgentProvider.init(rawValue:)) else { return nil }
         return ChatSession(id: id, title: r.string("title") ?? "Chat", provider: provider,
                            transport: r.string("transport").flatMap(AgentTransport.init(rawValue:)) ?? .acp,
@@ -189,7 +266,7 @@ public final class Store: @unchecked Sendable {
                            parentID: r.string("parent_id"), a2aAgentID: r.string("a2a_agent_id"),
                            archived: r.bool("archived"), lastMessage: r.string("last_message"),
                            lastError: r.string("last_error"), customTitle: r.bool("custom_title"),
-                           createdAt: r.date("created_at") ?? Date(),
+                           taskID: r.string("task_id"), createdAt: r.date("created_at") ?? Date(),
                            updatedAt: r.date("updated_at") ?? Date())
     }
 
@@ -366,17 +443,18 @@ public final class Store: @unchecked Sendable {
                           allowedTools: decodeJSON(r.string("allowed_tools_json"), as: [String].self) ?? [],
                           isolation: r.string("isolation").flatMap(IsolationMode.init(rawValue:)) ?? .worktree,
                           timeoutSeconds: Int(r.int("timeout_sec") ?? 900), enabled: r.bool("enabled"),
-                          exposed: r.bool("exposed"), lastRunAt: r.date("last_run_at"),
+                          exposed: r.bool("exposed"),
+                          maxCostUSD: r.double("max_cost_usd").flatMap { $0 > 0 ? $0 : nil }, lastRunAt: r.date("last_run_at"),
                           createdAt: r.date("created_at") ?? Date(), updatedAt: r.date("updated_at") ?? Date())
     }
 
     public func saveAutomation(_ a: Automation) throws {
-        try upsert("automations", ["id", "name", "provider", "transport", "a2a_agent_id", "workspace_path", "prompt_template", "trigger_type", "trigger_config_json", "mcp_profile_id", "permission_mode", "permission_policy", "allowed_tools_json", "isolation", "timeout_sec", "enabled", "exposed", "last_run_at", "created_at", "updated_at", "model"], [.text(a.id), .text(a.name), .text(a.provider.rawValue), .text(a.transport.rawValue), text(a.a2aAgentID),
+        try upsert("automations", ["id", "name", "provider", "transport", "a2a_agent_id", "workspace_path", "prompt_template", "trigger_type", "trigger_config_json", "mcp_profile_id", "permission_mode", "permission_policy", "allowed_tools_json", "isolation", "timeout_sec", "enabled", "exposed", "last_run_at", "created_at", "updated_at", "model", "max_cost_usd"], [.text(a.id), .text(a.name), .text(a.provider.rawValue), .text(a.transport.rawValue), text(a.a2aAgentID),
               .text(a.workspacePath), .text(a.promptTemplate), .text(a.trigger.rawValue), .text(a.triggerConfig.compactText),
               text(a.mcpProfileID), text(a.permissionMode), .text(a.permissionPolicy.rawValue), jsonText(a.allowedTools),
               .text(a.isolation.rawValue),
               .int(Int64(a.timeoutSeconds)), flag(a.enabled), flag(a.exposed), time(a.lastRunAt), time(a.createdAt),
-              time(a.updatedAt), text(a.model)])
+              time(a.updatedAt), text(a.model), a.maxCostUSD.map { .double($0) } ?? .null])
     }
 
     public func automations() throws -> [Automation] {
@@ -416,6 +494,12 @@ public final class Store: @unchecked Sendable {
 
     public func run(id: String) throws -> AutomationRun? {
         try db.query("SELECT * FROM automation_runs WHERE id = ?", [.text(id)]).first.flatMap(run(from:))
+    }
+
+    /// The run a chat belongs to, when an automation started it.
+    public func run(sessionID: String) throws -> AutomationRun? {
+        try db.query("SELECT * FROM automation_runs WHERE session_id = ? ORDER BY started_at DESC LIMIT 1",
+                     [.text(sessionID)]).first.flatMap(run(from:))
     }
 
     /// Runs still marked running when the daemon stopped.
@@ -470,13 +554,17 @@ public final class Store: @unchecked Sendable {
             return ProviderSettings(provider: provider)
         }
         return ProviderSettings(provider: provider, customCommand: decodeJSON(r.string("custom_command_json"), as: [String].self),
-                                defaultMode: r.string("default_mode"), defaultModel: r.string("default_model"))
+                                defaultMode: r.string("default_mode"), defaultModel: r.string("default_model"),
+                                chatAuth: r.string("chat_auth").flatMap(AuthSource.init(rawValue:)) ?? .auto,
+                                automationAuth: r.string("automation_auth").flatMap(AuthSource.init(rawValue:)) ?? .auto)
     }
 
     public func saveProviderSettings(_ s: ProviderSettings) throws {
-        try upsert("provider_settings", ["provider", "custom_command_json", "default_mode", "default_model", "updated_at"],
+        try upsert("provider_settings", ["provider", "custom_command_json", "default_mode", "default_model", "chat_auth",
+                                         "automation_auth", "updated_at"],
                    key: "provider", [.text(s.provider.rawValue), s.customCommand.map { jsonText($0) } ?? .null,
-                                     text(s.defaultMode), text(s.defaultModel), time(Date())])
+                                     text(s.defaultMode), text(s.defaultModel), .text(s.chatAuth.rawValue),
+                                     .text(s.automationAuth.rawValue), time(Date())])
     }
 
     // MARK: Key-value

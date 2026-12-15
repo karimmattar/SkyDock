@@ -36,6 +36,8 @@ struct AutomationDetailView: View {
     @State private var remotes: [A2AAgentRecord] = []
     @State private var confirmDelete = false
     @State private var cancellable: AnyCancellable?
+    @AppStorage("SkyDock.agentHub.showRuns") private var showRuns = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(item: HubAutomation, isNew: Bool, hub: AgentHub, model: HubWindowModel) {
         self.item = item
@@ -48,14 +50,14 @@ struct AutomationDetailView: View {
     private var changed: Bool { isNew || edited != item.automation }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            HSplitOrStack {
-                editor
-            } trailing: {
-                if !isNew { runsPanel }
-            }
+        editor
+        // Runs sit beside the settings in the inspector, like a chat's notes and files, so the
+        // form keeps the window's full height at any width.
+        .sidePanel(isPresented: runsShown) { runsPanel }
+        .detailChrome(title: edited.name.isEmpty ? "New Automation" : edited.name, subtitle: subtitle) {
+            Image(systemName: HubFormat.symbol(for: edited.trigger)).font(.title2).foregroundStyle(Color.accentColor)
+        } actions: {
+            headerActions
         }
         .onAppear(perform: setUp)
         .onChange(of: item.automation) { saved in
@@ -69,130 +71,150 @@ struct AutomationDetailView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Image(systemName: HubFormat.symbol(for: edited.trigger)).font(.title2).foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(edited.name.isEmpty ? "New Automation" : edited.name).font(.headline)
-                Text(isNew ? "Not saved yet" : HubFormat.triggerSummary(HubAutomation(automation: edited, nextRunAt: item.nextRunAt)))
-                    .font(.caption).foregroundStyle(.secondary)
+    /// A new automation has no runs, so the panel stays closed until it's saved.
+    private var runsShown: Binding<Bool> {
+        Binding(get: { showRuns && !isNew }, set: { on in
+            withAnimation(reduceMotion ? nil : DS.Motion.content) { showRuns = on }
+        })
+    }
+
+    private var subtitle: String {
+        isNew ? "Not saved yet" : HubFormat.triggerSummary(HubAutomation(automation: edited, nextRunAt: item.nextRunAt))
+    }
+
+    @ViewBuilder
+    private var headerActions: some View {
+        if !isNew {
+            Toggle("Enabled", isOn: Binding(get: { item.automation.enabled }, set: { hub.setAutomation(item, enabled: $0) }))
+                .toggleStyle(.switch)
+                .help(item.automation.enabled ? "Pause it" : "Turn it back on")
+            if item.isRunning, let runID = item.activeRunID {
+                Button { hub.cancelRun(runID) } label: { Label("Stop", systemImage: "stop.fill") }
+                    .help("Stop this run")
+            } else {
+                Button { hub.runAutomation(item) } label: { Label("Run Now", systemImage: "play.fill") }
+                    .disabled(changed)
+                    .help(changed ? "Save your changes first" : "Run it now")
             }
-            Spacer()
-            if !isNew {
-                Toggle("Enabled", isOn: Binding(get: { item.automation.enabled }, set: { hub.setAutomation(item, enabled: $0) }))
-                    .toggleStyle(.switch)
-                if item.isRunning, let runID = item.activeRunID {
-                    Button { hub.cancelRun(runID) } label: { Label("Stop", systemImage: "stop.fill") }
-                } else {
-                    Button { hub.runAutomation(item) } label: { Label("Run Now", systemImage: "play.fill") }
-                        .disabled(changed)
-                        .help(changed ? "Save your changes first" : "Run it now")
-                }
-                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
-                    .help("Delete")
+            Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }
+                .help("Delete")
+            Toggle(isOn: runsShown) {
+                Label("Runs", systemImage: "sidebar.trailing")
             }
+            .toggleStyle(.button)
+            .help(showRuns ? "Hide runs" : "Show its runs and live output")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     // MARK: Editor
 
     private var editor: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("What it does") {
-                    TextField("Name", text: $edited.name, prompt: Text("Nightly review"))
-                    Picker("Agent", selection: agentBinding) {
-                        ForEach(AgentProvider.allCases) { Text($0.displayName).tag("acp:\($0.rawValue)") }
-                        if !remotes.isEmpty {
-                            Divider()
-                            ForEach(remotes) { Text("\($0.name) (remote)").tag("a2a:\($0.id)") }
-                        }
-                    }
-                    if edited.transport == .acp {
-                        FolderField(title: "Folder", path: $edited.workspacePath)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Prompt")
-                        TextEditor(text: $edited.promptTemplate)
-                            .font(.system(.body, design: .monospaced))
-                            .frame(minHeight: 110)
-                        Text("Fill in with {{date}}, {{time}}, {{project}}, {{workspace}}, {{trigger}}, {{input}} (text sent with a webhook or Run), {{changed_files}} (folder changes).")
-                            .font(.caption).foregroundStyle(.secondary)
+        Form {
+            Section("What it does") {
+                TextField("Name", text: $edited.name, prompt: Text("Nightly review"))
+                Picker("Agent", selection: agentBinding) {
+                    ForEach(AgentProvider.allCases) { Text($0.displayName).tag("acp:\($0.rawValue)") }
+                    if !remotes.isEmpty {
+                        Divider()
+                        ForEach(remotes) { Text("\($0.name) (remote)").tag("a2a:\($0.id)") }
                     }
                 }
-                Section("When it runs") {
-                    Picker("Trigger", selection: $edited.trigger) {
-                        ForEach(AutomationTrigger.allCases) { Text($0.title).tag($0) }
-                    }
-                    triggerFields
+                if edited.transport == .acp {
+                    FolderField(title: "Folder", path: $edited.workspacePath)
                 }
-                Section {
-                    Picker("Approvals", selection: $edited.permissionPolicy) {
-                        ForEach(PermissionPolicy.allCases) { Text($0.title).tag($0) }
-                    }
-                    if edited.permissionPolicy == .allowEditsInWorktree {
-                        TextField("Allowed commands and tools", text: allowedToolsBinding,
-                                  prompt: Text("git status, npm test, mcp:github"))
-                        Text("Edits inside its worktree are allowed. Commands run only if they start with one of these; MCP tools need mcp:<server>. Everything else is refused.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Picker("Isolation", selection: $edited.isolation) {
-                        Text("Its own git worktree").tag(IsolationMode.worktree)
-                        Text("The folder itself").tag(IsolationMode.none)
-                    }
-                    .disabled(edited.transport == .a2a)
-                    Stepper(value: timeoutMinutes, in: 1...360) {
-                        Text("Time limit: \(timeoutMinutes.wrappedValue) min")
-                    }
-                    if edited.transport == .acp {
-                        Picker("Agent mode", selection: modeBinding) {
-                            Text("Agent default").tag("")
-                            ForEach(ProviderCatalog.profile(for: edited.provider).knownModes) { Text($0.name).tag($0.id) }
-                        }
-                        if !modelChoices.isEmpty {
-                            Picker("Model", selection: modelBinding) {
-                                Text("Default").tag("")
-                                Divider()
-                                ForEach(modelChoices) { Text($0.name).tag($0.id) }
-                            }
-                        }
-                        Picker("MCP tools", selection: profileBinding) {
-                            Text("Default").tag("")
-                            ForEach(profiles) { Text($0.name).tag($0.id) }
-                        }
-                    }
-                    Toggle("Offer it to remote agents (A2A)", isOn: $edited.exposed)
-                } header: {
-                    Text("Safety")
-                } footer: {
-                    Text("Runs nobody watches answer the agent's requests with these rules. With “Ask me”, a request waits 5 minutes in the island, then is refused. Your Mac stays awake while it runs.")
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    Text("Prompt")
+                    TextArea(text: $edited.promptTemplate,
+                             prompt: "What the agent does each time, such as: Review today's commits in {{project}}.",
+                             minHeight: 110)
+                    Text("Fill in with {{date}}, {{time}}, {{project}}, {{workspace}}, {{trigger}}, {{input}} (text sent with a webhook or Run), {{changed_files}} (folder changes).")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
+            Section("When it runs") {
+                Picker("Trigger", selection: $edited.trigger) {
+                    ForEach(AutomationTrigger.allCases) { Text($0.title).tag($0) }
+                }
+                triggerFields
+            }
+            Section {
+                Picker("Approvals", selection: $edited.permissionPolicy) {
+                    ForEach(PermissionPolicy.allCases) { Text($0.title).tag($0) }
+                }
+                if edited.permissionPolicy == .allowEditsInWorktree {
+                    TextField("Allowed commands and tools", text: allowedToolsBinding,
+                              prompt: Text("git status, npm test, mcp:github"))
+                    Text("Edits inside its worktree are allowed. Commands run only if they start with one of these; MCP tools need mcp:<server>. Everything else is refused.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Picker("Isolation", selection: $edited.isolation) {
+                    Text("Its own git worktree").tag(IsolationMode.worktree)
+                    Text("The folder itself").tag(IsolationMode.none)
+                }
+                .disabled(edited.transport == .a2a)
+                Stepper(value: timeoutMinutes, in: 1...360) {
+                    Text("Time limit: \(timeoutMinutes.wrappedValue) min")
+                }
+                if edited.transport == .acp {
+                    HStack {
+                        Toggle("Spending limit", isOn: budgetEnabled)
+                        Spacer()
+                        if edited.maxCostUSD != nil {
+                            TextField("Spending limit", value: budgetAmount, format: .currency(code: "USD"))
+                                .labelsHidden()
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 96)
+                            Text("per run").foregroundStyle(.secondary)
+                        }
+                    }
+                    .help("Stops a run once its agent reports spending this much. Agents that don't report cost aren't limited.")
+                    Picker("Agent mode", selection: modeBinding) {
+                        Text("Agent default").tag("")
+                        ForEach(ProviderCatalog.profile(for: edited.provider).knownModes) { Text($0.name).tag($0.id) }
+                    }
+                    if !modelChoices.isEmpty {
+                        Picker("Model", selection: modelBinding) {
+                            Text("Default").tag("")
+                            Divider()
+                            ForEach(modelChoices) { Text($0.name).tag($0.id) }
+                        }
+                    }
+                    Picker("MCP tools", selection: profileBinding) {
+                        Text("Default").tag("")
+                        ForEach(profiles) { Text($0.name).tag($0.id) }
+                    }
+                }
+                Toggle("Offer it to remote agents (A2A)", isOn: $edited.exposed)
+            } header: {
+                Text("Safety")
+            } footer: {
+                Text("Runs nobody watches answer the agent's requests with these rules. With “Ask me”, a request waits 5 minutes in the island, then is refused. A spending limit stops a run once its agent reports spending that much (agents that don't report cost aren't limited). Your Mac stays awake while it runs.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        // Save and Revert float over the form's end: glass on macOS 26, a bar before.
+        .bottomBar {
             HStack {
                 if let message = error ?? edited.validationError(), changed {
-                    Label(message, systemImage: error == nil ? "info.circle" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(error == nil ? Color.secondary : Color.red)
+                    StatusNote(text: message, kind: error == nil ? .info : .error)
                         .font(.callout)
                         .lineLimit(2)
                 }
                 Spacer()
                 if isNew {
-                    Button("Cancel") { model.automationDraft = nil }
+                    Button("Cancel") { model.automationDraft = nil }.glassButtonStyle()
                 } else if changed {
-                    Button("Revert") { edited = item.automation; error = nil }
+                    Button("Revert") { edited = item.automation; error = nil }.glassButtonStyle()
                 }
                 Button(action: save) {
                     if saving { ProgressView().controlSize(.small) } else { Text(isNew ? "Create" : "Save") }
                 }
-                .buttonStyle(.borderedProminent)
+                .prominentGlassButtonStyle()
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!changed || saving || edited.validationError() != nil)
             }
-            .padding(12)
+            .padding(DS.Space.m)
         }
     }
 
@@ -204,8 +226,13 @@ struct AutomationDetailView: View {
                 .font(.caption).foregroundStyle(.secondary)
         case .cron:
             HStack {
-                TextField("Schedule", text: configString("expression"), prompt: Text("0 9 * * 1-5"))
-                    .font(.system(.body, design: .monospaced))
+                // The label in the body font; only the expression is monospaced.
+                LabeledContent("Schedule") {
+                    TextField("Schedule", text: configString("expression"), prompt: Text("0 9 * * 1-5"))
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .font(.system(.body, design: .monospaced))
+                }
                 Menu("Presets") {
                     ForEach(AutomationDraftFactory.cronPresets, id: \.expression) { preset in
                         Button(preset.title) { setConfig("expression", .string(preset.expression)) }
@@ -270,24 +297,26 @@ struct AutomationDetailView: View {
                     Spacer()
                     Button("Open Chat") { openChat(sessionID) }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
+                .padding(.horizontal, DS.Space.l)
+                .padding(.top, DS.Space.m)
                 LiveTail(chat: chat, hub: hub)
                     .frame(height: 260)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.06)))
-                    .padding(12)
+                    .contentCard(padding: 0)
+                    .padding(DS.Space.m)
                 Divider()
             }
-            Text("Runs").font(.headline).padding(.horizontal, 12).padding(.top, 10)
+            Text("Runs").font(.headline).padding(.horizontal, DS.Space.l).padding(.top, DS.Space.m)
             if runs.isEmpty {
-                Text("No runs yet.").foregroundStyle(.secondary).padding(12)
+                Text("No runs yet. Run Now in the toolbar starts one.")
+                    .font(.callout).foregroundStyle(.secondary).padding(DS.Space.l)
                 Spacer()
             } else {
                 List(runs) { run in RunRow(run: run, hub: hub, openChat: openChat) }
                     .listStyle(.inset)
             }
         }
-        .frame(minWidth: 300, idealWidth: 360)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func openChat(_ id: String) {
@@ -322,6 +351,14 @@ struct AutomationDetailView: View {
         Binding(get: { edited.allowedTools.joined(separator: ", ") }, set: { text in
             edited.allowedTools = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         })
+    }
+
+    private var budgetEnabled: Binding<Bool> {
+        Binding(get: { edited.maxCostUSD != nil }, set: { on in edited.maxCostUSD = on ? (edited.maxCostUSD ?? 5) : nil })
+    }
+
+    private var budgetAmount: Binding<Double> {
+        Binding(get: { edited.maxCostUSD ?? 5 }, set: { edited.maxCostUSD = min(max($0, 0.01), 10_000) })
     }
 
     private var timeoutMinutes: Binding<Int> {
@@ -438,32 +475,11 @@ struct AutomationDetailView: View {
 }
 
 /// The editor beside the runs when the window is wide enough, else one under the other.
-private struct HSplitOrStack<Leading: View, Trailing: View>: View {
-    @ViewBuilder var leading: () -> Leading
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        GeometryReader { geometry in
-            if geometry.size.width > 860 {
-                HStack(spacing: 0) {
-                    leading().frame(maxWidth: .infinity)
-                    Divider()
-                    trailing().frame(width: min(420, geometry.size.width * 0.42))
-                }
-            } else {
-                VSplitView {
-                    leading().frame(minHeight: 280)
-                    trailing().frame(minHeight: 160)
-                }
-            }
-        }
-    }
-}
-
 struct RunRow: View {
     let run: AutomationRun
     @ObservedObject var hub: AgentHub
     let openChat: (String) -> Void
+    @State private var confirmDiscard = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -474,19 +490,20 @@ struct RunRow: View {
                     Image(systemName: HubFormat.symbol(for: run.status)).foregroundStyle(HubFormat.color(for: run.status))
                 }
                 Text(HubFormat.title(for: run.status)).fontWeight(.medium)
-                Text("· \(run.trigger)").foregroundStyle(.secondary)
-                Spacer()
-                Text(run.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: DS.Space.xs)
+                Text(run.startedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(run.startedAt.formatted(date: .complete, time: .shortened))
             }
             if let summary = run.summary ?? run.error, !summary.isEmpty {
-                Text(summary).font(.caption).foregroundStyle(run.error == nil ? Color.secondary : Color.red).lineLimit(3)
+                Text(summary).font(.caption).foregroundStyle(run.error == nil ? Color.secondary : Color.failure).lineLimit(3)
                     .textSelection(.enabled)
             }
-            HStack(spacing: 10) {
-                if let finished = run.finishedAt {
-                    Text(Format.duration(finished.timeIntervalSince(run.startedAt))).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
+            HStack(spacing: DS.Space.s) {
+                Text([run.trigger, run.finishedAt.map { Format.duration($0.timeIntervalSince(run.startedAt)) }]
+                        .compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: DS.Space.xs)
                 if let sessionID = run.sessionID {
                     Button("Transcript") { openChat(sessionID) }.buttonStyle(.link).font(.caption)
                 }
@@ -494,13 +511,18 @@ struct RunRow: View {
                     Button("Show Changes") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree)]) }
                         .buttonStyle(.link).font(.caption)
                         .help("Its worktree: \(worktree)")
-                    Button("Discard") {
-                        hub.call(DaemonMethod.automationsDiscardWorktree, ["runId": .string(run.id)], timeout: 60) { result in
-                            if case let .failure(error) = result { hub.reportError("Couldn't remove the worktree", error) }
+                    Button("Discard…") { confirmDiscard = true }
+                        .buttonStyle(.link).font(.caption)
+                        .help("Remove the worktree and its changes")
+                        .confirmationDialog("Discard this run's changes?", isPresented: $confirmDiscard) {
+                            Button("Discard Changes", role: .destructive) {
+                                hub.call(DaemonMethod.automationsDiscardWorktree, ["runId": .string(run.id)], timeout: 60) { result in
+                                    if case let .failure(error) = result { hub.reportError("Couldn't remove the worktree", error) }
+                                }
+                            }
+                        } message: {
+                            Text("The worktree and everything the agent changed in it are deleted. Your own working copy isn't touched.")
                         }
-                    }
-                    .buttonStyle(.link).font(.caption)
-                    .help("Remove the worktree and its changes")
                 }
                 if run.status == .running {
                     Button("Stop") { hub.cancelRun(run.id) }.buttonStyle(.link).font(.caption)
@@ -570,12 +592,7 @@ struct CopyRow: View {
                     .buttonStyle(.borderless)
                     .help(revealed ? "Hide" : "Show")
             }
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(value, forType: .string)
-            } label: { Image(systemName: "doc.on.doc") }
-            .buttonStyle(.borderless)
-            .help("Copy")
+            CopyButton(text: { value }, label: "Copy \(title.lowercased())", concealed: secret)
         }
     }
 }

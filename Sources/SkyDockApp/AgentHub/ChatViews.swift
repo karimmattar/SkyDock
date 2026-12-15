@@ -6,27 +6,49 @@ import SkyDockKit
 
 // MARK: - Transcript model
 
+/// Text and thinking that are still streaming. Kept apart from the transcript so a streamed
+/// word redraws only the live reply, not every row.
+final class LiveOutput: ObservableObject {
+    @Published fileprivate(set) var text = ""
+    @Published fileprivate(set) var thought = ""
+}
+
 /// Follows one chat: loads its recent events, then applies live output as it arrives.
-/// The folding itself is `TranscriptBuilder` (SkyDockKit), which is unit-tested.
+/// The folding itself is `TranscriptBuilder` and `TranscriptLayout` (SkyDockKit, unit-tested).
 final class ChatTranscriptModel: ObservableObject {
-    @Published private(set) var transcript = TranscriptBuilder()
+    @Published private(set) var rows: [TranscriptLayout.Row] = []
+    /// Rows that start the agent's answer to a message (they carry its name).
+    @Published private(set) var turnStarts: Set<String> = []
+    /// The last row is your message: the agent hasn't answered yet.
+    @Published private(set) var awaitingFirstOutput = false
     @Published private(set) var modes: [SessionModeInfo] = []
     @Published private(set) var models: [AgentModelInfo] = []
+    @Published private(set) var usage: ChatUsage?
     @Published private(set) var loading = true
     @Published private(set) var loadError: String?
     /// True when older events weren't loaded.
     @Published private(set) var truncated = false
+    let live = LiveOutput()
 
-    var items: [TranscriptItem] { transcript.items }
-    var liveText: String { transcript.liveText }
-    var liveThought: String { transcript.liveThought }
-    var markdown: String { transcript.markdown }
+    var items: [TranscriptItem] { builder.items }
+    var markdown: String { builder.markdown }
+    var isEmpty: Bool { rows.isEmpty && live.text.isEmpty && live.thought.isEmpty }
+
+    /// Your last message, for ↑ in the message box.
+    var lastUserMessage: String? {
+        for item in builder.items.reversed() {
+            if case let .user(text, _) = item.content, !text.isEmpty { return text }
+        }
+        return nil
+    }
 
     let chatID: String
     private weak var hub: AgentHub?
+    private var builder = TranscriptBuilder()
     private var subscription: AnyCancellable?
     private var loaded = false
     private var buffered: [SessionEvent] = []
+    private var liveWork: DispatchWorkItem?
     static let pageSize = 400
 
     init(chatID: String, hub: AgentHub) {
@@ -55,10 +77,11 @@ final class ChatTranscriptModel: ObservableObject {
                               liveThought: value[path: "live", "thought"]?.stringValue ?? "")
                 for event in self.buffered { builder.apply(event) }
                 self.buffered = []
-                self.transcript = builder
+                self.builder = builder
                 self.truncated = events.count >= Self.pageSize
                 self.loaded = true
                 self.loadError = nil
+                self.itemsChanged()
             case let .failure(error):
                 self.loadError = AgentHub.message(for: error)
             }
@@ -66,26 +89,78 @@ final class ChatTranscriptModel: ObservableObject {
         refreshOptions()
     }
 
-    /// The modes and models the chat's agent offers (they're known once its session is open).
+    /// The modes and models the chat's agent offers (they're known once its session is open),
+    /// and what it has spent.
     func refreshOptions() {
         hub?.call(DaemonMethod.sessionsGet, ["id": .string(chatID)]) { [weak self] result in
             guard let self, case let .success(value) = result else { return }
             self.modes = (try? value["modes"]?.decode([SessionModeInfo].self)) ?? []
             self.models = (try? value["models"]?.decode([AgentModelInfo].self)) ?? []
+            if let usage = try? value["usage"]?.decode(ChatUsage.self) { self.usage = usage }
         }
     }
 
     private func receive(_ event: HubStreamEvent) {
         switch event {
         case let .event(saved) where saved.sessionID == chatID:
-            if loaded { transcript.apply(saved) } else { buffered.append(saved) }
+            if loaded {
+                if builder.apply(saved) { itemsChanged() }
+            } else {
+                buffered.append(saved)
+            }
         case let .delta(sessionID, kind, text) where sessionID == chatID && loaded:
-            transcript.appendLive(kind: kind, text: text)
+            builder.appendLive(kind: kind, text: text)
+            scheduleLive()
         case let .tool(sessionID, call) where sessionID == chatID && loaded:
-            transcript.updateTool(call)
+            builder.updateTool(call)
+            itemsChanged()
+        case let .usage(sessionID, usage) where sessionID == chatID:
+            self.usage = usage
         default:
             break
         }
+    }
+
+    private func itemsChanged() {
+        let rows = TranscriptLayout.rows(builder.items)
+        self.rows = rows
+        var starts = Set<String>()
+        var afterPrompt = false
+        for row in rows {
+            if case let .item(item) = row {
+                switch item.content {
+                case .user, .handoff:
+                    afterPrompt = true
+                    continue
+                case .info, .turnEnd, .handoffSent, .error:
+                    continue
+                default:
+                    break
+                }
+            }
+            if afterPrompt {
+                starts.insert(row.id)
+                afterPrompt = false
+            }
+        }
+        turnStarts = starts
+        awaitingFirstOutput = afterPrompt
+        flushLive()
+    }
+
+    /// Streamed text arrives word by word: redraw at most twenty times a second.
+    private func scheduleLive() {
+        guard liveWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in self?.flushLive() }
+        liveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
+    }
+
+    private func flushLive() {
+        liveWork?.cancel()
+        liveWork = nil
+        if live.text != builder.liveText { live.text = builder.liveText }
+        if live.thought != builder.liveThought { live.thought = builder.liveThought }
     }
 }
 
@@ -100,6 +175,13 @@ struct ChatDetailView: View {
     @State private var attachments: [URL] = []
     @State private var sending = false
     @State private var confirmDelete = false
+    @State private var showHandoff = false
+    @State private var renaming = false
+    @State private var renameText = ""
+    @State private var focusToken = 0
+    @State private var scrollToken = 0
+    @AppStorage("SkyDock.agentHub.showContext") private var showContext = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(chat: ChatSession, hub: AgentHub, model: HubWindowModel) {
         self.chat = chat
@@ -112,90 +194,136 @@ struct ChatDetailView: View {
 
     private var placeholder: String {
         let name = chat.provider.displayName
-        if chat.status == .awaitingApproval || hub.pending.contains(where: { $0.sessionID == chat.id }) {
-            return "\(name) is waiting for your answer above"
-        }
+        if waiting { return "\(name) is waiting for your answer above" }
         return chat.status.isActive ? "\(name) is working…" : "Message \(name)"
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            TranscriptView(transcript: transcript, hub: hub, chat: chat)
-            Divider()
-            ChatComposer(text: $draft, attachments: $attachments, running: chat.status.isActive, sending: sending,
-                         placeholder: placeholder, send: send, stop: { hub.cancel(chat) })
-        }
-        .onAppear(perform: takePendingAttachments)
-        .onChange(of: model.pendingAttachments[chat.id]?.count ?? 0) { _ in takePendingAttachments() }
-        .onChange(of: chat.status) { _ in transcript.refreshOptions() }
-        .onChange(of: chat.model) { _ in transcript.refreshOptions() }
-        .confirmationDialog("Delete “\(chat.title)”?", isPresented: $confirmDelete) {
-            Button("Delete", role: .destructive) {
-                model.selectedChatID = nil
-                hub.delete(chat)
+        TranscriptView(transcript: transcript, hub: hub, chat: chat,
+                       actions: TranscriptActions(openChat: open, reuse: { text in
+                           draft = text
+                           focusToken += 1
+                       }),
+                       scrollToken: scrollToken,
+                       accessory: AnyView(composer))
+            .frame(minWidth: 380)
+            .sidePanel(isPresented: contextShown) { ChatContextInspector(chat: chat, hub: hub) }
+            .detailChrome(title: chat.title, subtitle: subtitle) {
+                AgentIcon(kind: chat.provider.agentKind, size: 28)
+            } actions: {
+                actions
             }
-        } message: {
-            Text("The transcript is removed from this Mac, and the agent's own copy is deleted where it supports that.")
-        }
+            .onAppear(perform: takePendingAttachments)
+            .onChange(of: model.pendingAttachments[chat.id]?.count ?? 0) { _ in takePendingAttachments() }
+            .onChange(of: chat.status) { _ in transcript.refreshOptions() }
+            .onChange(of: chat.model) { _ in transcript.refreshOptions() }
+            .sheet(isPresented: $showHandoff) {
+                HandoffSheet(chat: chat, hub: hub) { created in
+                    showHandoff = false
+                    if let created { model.selectedChatID = created.id }
+                }
+            }
+            .alert("Rename Chat", isPresented: $renaming) {
+                TextField("Title", text: $renameText)
+                Button("Rename") { hub.rename(chat, to: renameText) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Delete “\(chat.title)”?", isPresented: $confirmDelete) {
+                Button("Delete", role: .destructive) {
+                    model.selectedChatID = nil
+                    hub.delete(chat)
+                }
+            } message: {
+                Text("The transcript is removed from this Mac, and the agent's own copy is deleted where it supports that.")
+            }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            AgentIcon(kind: chat.provider.agentKind, size: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(chat.title).font(.headline).lineLimit(1)
-                    ChatStatusChip(status: chat.status, waiting: waiting)
-                }
-                HStack(spacing: 6) {
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)])
-                    } label: {
-                        Label((chat.workspacePath as NSString).abbreviatingWithTildeInPath, systemImage: "folder")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .buttonStyle(.link)
-                    .help("Show in Finder")
-                    if let error = chat.lastError, chat.status == .error {
-                        Text(error).foregroundStyle(.red).lineLimit(1).help(error)
-                    }
-                }
-                .font(.caption)
-            }
-            Spacer(minLength: 8)
-            if chat.transport == .acp {
-                modelPicker
-                modePicker
-            }
-            if chat.status.isActive {
-                Button { hub.cancel(chat) } label: { Label("Stop", systemImage: "stop.fill") }
-                    .help("Stop the agent (⌘.)")
-                    .keyboardShortcut(".", modifiers: .command)
-            }
-            Menu {
-                Button("Fork") { hub.fork(chat) { model.selectedChatID = $0.id } }
-                Button("Resume") { hub.resume(chat) }.disabled(chat.status.isActive)
-                Divider()
-                Button("Copy Transcript") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(transcript.markdown, forType: .string)
-                }
-                Button("Reload") { transcript.load() }
-                Divider()
-                Button(chat.archived ? "Unarchive" : "Archive") { hub.archive(chat, !chat.archived) }
-                Button("Delete…", role: .destructive) { confirmDelete = true }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
+    private func open(_ chatID: String) {
+        guard hub.chats.contains(where: { $0.id == chatID }) else { return }
+        model.selectedChatID = chatID
+    }
+
+    /// The message box, floating over the end of the transcript.
+    private var composer: some View {
+        ChatComposer(text: $draft, attachments: $attachments, running: chat.status.isActive, sending: sending,
+                     placeholder: placeholder, send: send, stop: { hub.cancel(chat) },
+                     lastMessage: { transcript.lastUserMessage }, focusToken: focusToken)
+    }
+
+    private var contextShown: Binding<Bool> {
+        Binding(get: { showContext }, set: { on in
+            withAnimation(reduceMotion ? nil : DS.Motion.content) { showContext = on }
+        })
+    }
+
+    // MARK: Title and actions
+
+    /// Under the title: the agent, the folder, what it's doing and what it has used.
+    private var subtitle: String {
+        var parts = [chat.provider.displayName, (chat.workspacePath as NSString).lastPathComponent]
+        if waiting {
+            parts.append("Needs you")
+        } else if chat.status == .running {
+            parts.append("Working…")
+        } else if chat.status == .error {
+            parts.append(chat.lastError.map { "Error: " + Format.summarize($0, limit: 60) } ?? "Error")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        if chat.origin == .automation { parts.append("Automation") } else if chat.origin == .mcp { parts.append("Started by an agent") }
+        if chat.taskID != nil { parts.append("Shared task") }
+        if let usage = transcript.usage {
+            if let used = usage.contextTokens, let size = usage.contextSize, size > 0 {
+                parts.append("\(Int((min(1, Double(used) / Double(size)) * 100).rounded()))% of context")
+            }
+            if let amount = usage.costAmount { parts.append(UsageBadge.cost(amount, currency: usage.costCurrency)) }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if chat.transport == .acp {
+            modelPicker
+            modePicker
+        }
+        if chat.status.isActive {
+            Button { hub.cancel(chat) } label: { Label("Stop", systemImage: "stop.fill") }
+                .help("Stop the agent (⌘.)")
+                .keyboardShortcut(".", modifiers: .command)
+        }
+        Button { showHandoff = true } label: { Label("Hand Off", systemImage: "arrowshape.turn.up.right") }
+            .help(chat.status.isActive ? "Hand off once \(chat.provider.displayName) has finished"
+                                       : "Hand this work to another agent")
+            .disabled(chat.transport != .acp || chat.status.isActive)
+        Toggle(isOn: contextShown) {
+            Label("Notes & Files", systemImage: "sidebar.trailing")
+        }
+        .toggleStyle(.button)
+        .help(showContext ? "Hide notes and files" : "Show the notes and files agents share")
+        moreMenu
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button("Rename…", action: startRename)
+            Button("Show Folder in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)])
+            }
+            Button("Fork") { hub.fork(chat) { model.selectedChatID = $0.id } }
+            Button("Resume") { hub.resume(chat) }.disabled(chat.status.isActive)
+            Button("Hand Off…") { showHandoff = true }.disabled(chat.transport != .acp || chat.status.isActive)
+            Divider()
+            Button("Copy Transcript") { HubPasteboard.copy(transcript.markdown) }
+            Button("Save Transcript…", action: saveTranscript)
+            Button("Reload") { transcript.load() }
+            Divider()
+            Button(chat.archived ? "Unarchive" : "Archive") { hub.archive(chat, !chat.archived) }
+            Button("Delete…", role: .destructive) { confirmDelete = true }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More")
     }
 
     @ViewBuilder
@@ -214,6 +342,7 @@ struct ChatDetailView: View {
             } label: {
                 Label(modes.first { $0.id == chat.permissionMode }?.name ?? chat.permissionMode ?? "Mode",
                       systemImage: "shield.lefthalf.filled")
+                    .labelStyle(.titleAndIcon)
             }
             .fixedSize()
             .help("What the agent may do without asking")
@@ -235,29 +364,54 @@ struct ChatDetailView: View {
                 }
             } label: {
                 Label(AgentModelInfo.name(of: chat.model, in: models) ?? "Model", systemImage: "cpu")
+                    .labelStyle(.titleAndIcon)
             }
             .fixedSize()
             .help("The model \(chat.provider.agentName) uses in this chat")
         }
     }
 
+    // MARK: Actions
+
+    private func startRename() {
+        renameText = chat.title
+        renaming = true
+    }
+
+    private func saveTranscript() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = chat.title.replacingOccurrences(of: "/", with: "-") + ".md"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try ("# " + chat.title + "\n\n" + transcript.markdown + "\n").write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            hub.reportError("Couldn't save the transcript", error)
+        }
+    }
+
     private func takePendingAttachments() {
         guard let urls = model.pendingAttachments.removeValue(forKey: chat.id), !urls.isEmpty else { return }
         for url in urls where !attachments.contains(url) { attachments.append(url) }
+        focusToken += 1
     }
 
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !attachments.isEmpty, !chat.status.isActive else { return }
+        guard !text.isEmpty || !attachments.isEmpty, !chat.status.isActive, !sending else { return }
         sending = true
+        let sentDraft = draft
         let files = attachments
+        scrollToken += 1
         hub.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": .string(text),
                                                "attachments": ChatComposer.json(for: files)], timeout: 60) { result in
             sending = false
             switch result {
             case .success:
-                draft = ""
-                attachments = []
+                if draft == sentDraft { draft = "" }
+                attachments.removeAll { files.contains($0) }
+                focusToken += 1
             case let .failure(error):
                 hub.reportError("Couldn't send the message", error)
             }
@@ -265,25 +419,12 @@ struct ChatDetailView: View {
     }
 }
 
-struct ChatStatusChip: View {
-    let status: ChatStatus
-    let waiting: Bool
-
-    var body: some View {
-        let (title, color): (String, Color) = waiting ? ("Needs you", .orange) : {
-            switch status {
-            case .idle: return ("Ready", .secondary)
-            case .running: return ("Working", .blue)
-            case .awaitingApproval: return ("Needs you", .orange)
-            case .error: return ("Error", .red)
-            }
-        }()
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(color.opacity(0.14)))
+/// What an agent reported spending, as text.
+enum UsageBadge {
+    static func cost(_ amount: Double, currency: String?) -> String {
+        let code = (currency ?? "USD").uppercased()
+        if amount > 0 && amount < 0.01 { return "<" + 0.01.formatted(.currency(code: code)) }
+        return amount.formatted(.currency(code: code).precision(.fractionLength(2)))
     }
 }
 
@@ -294,404 +435,235 @@ struct TranscriptView: View {
     @ObservedObject var hub: AgentHub
     let chat: ChatSession
     var compact = false
-    @State private var follow = true
+    var actions = TranscriptActions()
+    /// Bumped to jump to the end (you just sent a message).
+    var scrollToken = 0
+    /// Shown in a bar over the end of the transcript, such as the message box. On macOS 26 the
+    /// transcript scrolls under it, behind the system's scroll edge effect.
+    var accessory: AnyView?
+    /// Following new output: true while the end is in view.
+    @State private var pinned = true
+    @State private var tracker = ScrollTracker()
+    @State private var viewport: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let columnWidth: CGFloat = 820
+    private static let bottomID = "transcript-bottom"
+    private static let space = "transcript"
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: compact ? 8 : 12) {
-                    if transcript.truncated {
-                        Text("Showing the latest \(ChatTranscriptModel.pageSize) events.")
-                            .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            if let accessory {
+                scroller(proxy).bottomBar {
+                    VStack(spacing: DS.Space.s) {
+                        if showsJump { jumpButton(proxy) }
+                        accessory
+                            .frame(maxWidth: Self.columnWidth)
                     }
-                    if let error = transcript.loadError {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    }
-                    ForEach(transcript.items) { item in
-                        TranscriptRow(item: item, hub: hub, compact: compact)
-                    }
-                    if !transcript.liveThought.isEmpty {
-                        ThoughtView(text: transcript.liveThought, live: true)
-                    }
-                    if !transcript.liveText.isEmpty {
-                        MarkdownText(text: transcript.liveText)
-                    }
-                    if chat.status == .running && transcript.liveText.isEmpty {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("\(chat.provider.displayName) is working…").font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    if transcript.loading && transcript.items.isEmpty {
-                        ProgressView().frame(maxWidth: .infinity)
-                    }
-                    // Room under the last row for the follow button, so it never covers a button.
-                    Color.clear.frame(height: chat.status.isActive ? 36 : 1).id("bottom")
-                }
-                .padding(compact ? 10 : 16)
-                .frame(maxWidth: 820, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
-                    .toggleStyle(.button)
-                    .help(follow ? "Following new output (click to stop)" : "Follow new output")
-                    .padding(10)
-                    .opacity(chat.status.isActive ? 1 : 0)
-            }
-            .onChange(of: transcript.items.count) { _ in scroll(proxy) }
-            .onChange(of: transcript.liveText.count / 200) { _ in scroll(proxy) }
-            .onAppear { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
-            .onChange(of: transcript.loading) { loading in
-                if !loading { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
-            }
-        }
-    }
-
-    private func scroll(_ proxy: ScrollViewProxy) {
-        guard follow else { return }
-        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("bottom", anchor: .bottom) }
-    }
-}
-
-struct TranscriptRow: View {
-    let item: TranscriptItem
-    @ObservedObject var hub: AgentHub
-    var compact = false
-
-    var body: some View {
-        switch item.content {
-        case let .user(text, attachments):
-            VStack(alignment: .trailing, spacing: 4) {
-                if !text.isEmpty {
-                    Text(text)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.16)))
-                }
-                if !attachments.isEmpty {
-                    Label(attachments.joined(separator: ", "), systemImage: "paperclip")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.leading, 60)
-        case let .assistant(text):
-            MarkdownText(text: text)
-        case let .thought(text):
-            ThoughtView(text: text, live: false)
-        case let .tool(entry):
-            ToolRow(entry: entry)
-        case let .plan(lines):
-            VStack(alignment: .leading, spacing: 3) {
-                Label("Plan", systemImage: "list.bullet.clipboard").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: line.status == "completed" ? "checkmark.circle.fill"
-                              : line.status == "in_progress" ? "circle.dotted" : "circle")
-                            .foregroundStyle(line.status == "completed" ? .green : .secondary)
-                            .font(.caption)
-                        Text(line.content).font(.callout)
-                            .strikethrough(line.status == "completed", color: .secondary)
-                            .foregroundStyle(line.status == "completed" ? .secondary : .primary)
-                    }
-                }
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.secondary.opacity(0.08)))
-        case let .permission(request, decision, decidedBy):
-            ChatPermissionRow(request: request, decision: decision, decidedBy: decidedBy, hub: hub)
-        case let .error(message):
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-                .textSelection(.enabled)
-        case let .info(message):
-            Text(message).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center)
-        case let .turnEnd(reason):
-            HStack {
-                VStack { Divider() }
-                Text(Self.title(forStop: reason)).font(.caption).foregroundStyle(.secondary).fixedSize()
-                VStack { Divider() }
-            }
-        }
-    }
-
-    static func title(forStop reason: String) -> String {
-        switch reason {
-        case "cancelled": return "Stopped"
-        case "max_tokens": return "Stopped: reached its output limit"
-        case "max_turn_requests": return "Stopped: reached its step limit"
-        case "refusal": return "The agent declined"
-        default: return "Stopped (\(reason))"
-        }
-    }
-}
-
-struct ThoughtView: View {
-    let text: String
-    let live: Bool
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            Text(text).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } label: {
-            Label(live ? "Thinking…" : "Thought", systemImage: "brain").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct ToolRow: View {
-    let entry: ToolEntry
-    @State private var expanded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    statusIcon.frame(width: 14)
-                    Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 14)
-                    Text(entry.title).font(.callout).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    if entry.output != nil || !entry.locations.isEmpty {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.tertiary)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if expanded {
-                ForEach(entry.locations, id: \.self) { path in
-                    Text(path).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                if let output = entry.output, !output.isEmpty {
-                    ScrollView(.horizontal) {
-                        Text(String(output.prefix(8000)))
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(8)
-                    }
-                    .frame(maxHeight: 220)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
-                }
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.secondary.opacity(0.18)))
-    }
-
-    @ViewBuilder
-    private var statusIcon: some View {
-        switch entry.status {
-        case "completed": Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-        case "in_progress": ProgressView().controlSize(.mini)
-        default: Image(systemName: "circle.dotted").foregroundStyle(.secondary)
-        }
-    }
-
-    private var symbol: String {
-        switch entry.kind {
-        case "read": return "doc.text"
-        case "edit": return "pencil"
-        case "delete": return "trash"
-        case "move": return "arrow.right.doc.on.clipboard"
-        case "search": return "magnifyingglass"
-        case "execute": return "terminal"
-        case "fetch": return "globe"
-        case "think": return "brain"
-        default: return "wrench.and.screwdriver"
-        }
-    }
-}
-
-struct ChatPermissionRow: View {
-    let request: PermissionRequest
-    let decision: String?
-    let decidedBy: String?
-    @ObservedObject var hub: AgentHub
-
-    var body: some View {
-        let open = decision == nil && hub.pending.contains { $0.id == request.id }
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                Text(request.action).font(.callout.weight(.semibold)).lineLimit(2)
-            }
-            if let detail = request.detail, !detail.isEmpty {
-                Text(detail).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary).lineLimit(4)
-                    .textSelection(.enabled)
-            }
-            if open {
-                HStack {
-                    Button("Deny", role: .destructive) { hub.respond(request, .deny) }
-                    Spacer()
-                    Button("Allow Session") { hub.respond(request, .allowSession) }
-                        .help("Allow this, and the same kind of request, for the rest of this chat")
-                    Button("Allow Once") { hub.respond(request, .allowOnce) }
-                        .buttonStyle(.borderedProminent)
+                    .padding(.horizontal, DS.Space.xl)
+                    .padding(.top, DS.Space.s)
+                    .padding(.bottom, DS.Space.m)
+                    .frame(maxWidth: .infinity)
                 }
             } else {
-                Text(outcome).font(.caption).foregroundStyle(.secondary)
+                scroller(proxy).overlay(alignment: .bottom) {
+                    if showsJump { jumpButton(proxy).padding(.bottom, 10) }
+                }
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(open ? 0.12 : 0.05)))
     }
 
-    private var outcome: String {
-        let verb: String
-        switch decision {
-        case "allow_once": verb = "Allowed once"
-        case "allow_session": verb = "Allowed for this chat"
-        case "deny": verb = "Denied"
-        default: return "Not answered"
+    private var showsJump: Bool { !pinned && !transcript.rows.isEmpty }
+
+    private func scroller(_ proxy: ScrollViewProxy) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: compact ? 10 : 18) {
+                if transcript.truncated {
+                    Text("Showing the latest \(ChatTranscriptModel.pageSize) events.")
+                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                }
+                if let error = transcript.loadError {
+                    HStack {
+                        StatusNote(text: error)
+                        Button("Try Again") { transcript.load() }
+                    }
+                }
+                ForEach(transcript.rows) { row in
+                    TranscriptRowView(row: row, chat: chat, startsTurn: transcript.turnStarts.contains(row.id),
+                                      isLive: row.id == transcript.rows.last?.id, hub: hub, compact: compact,
+                                      actions: actions)
+                        .id(row.id)
+                }
+                LiveOutputView(live: transcript.live, chat: chat,
+                               showsHeader: transcript.awaitingFirstOutput && !compact,
+                               waiting: chat.status == .awaitingApproval || hub.hasPending(chat.id)) {
+                    if pinned { scrollToEnd(proxy, animated: false) }
+                }
+                if transcript.loading && transcript.rows.isEmpty {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                } else if !compact && transcript.isEmpty && !chat.status.isActive && transcript.loadError == nil {
+                    EmptyChatView(chat: chat)
+                }
+                Color.clear.frame(height: 1).id(Self.bottomID)
+            }
+            .padding(.horizontal, compact ? 10 : DS.Space.xxl)
+            .padding(.vertical, compact ? 10 : DS.Space.xl)
+            .frame(maxWidth: compact ? .infinity : Self.columnWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: TranscriptFrameKey.self, value: geometry.frame(in: .named(Self.space)))
+            })
         }
-        switch decidedBy {
-        case "policy": return verb + " by the automation's rules"
-        case "timeout": return verb + " (no answer in time)"
-        default: return verb
+        .coordinateSpace(name: Self.space)
+        .background(GeometryReader { geometry in
+            Color.clear.preference(key: TranscriptViewportKey.self, value: geometry.size.height)
+        })
+        .onPreferenceChange(TranscriptViewportKey.self) { viewport = $0 }
+        .onPreferenceChange(TranscriptFrameKey.self) { frame in track(frame) }
+        .modifier(ScrollEndObserver { atEnd in if atEnd != pinned { pinned = atEnd } })
+        .onChange(of: transcript.rows.count) { _ in if pinned { scrollToEnd(proxy, animated: false) } }
+        .onChange(of: transcript.rows.last) { _ in if pinned { scrollToEnd(proxy, animated: false) } }
+        .onChange(of: scrollToken) { _ in
+            pinned = true
+            scrollToEnd(proxy, animated: true)
+        }
+        .onChange(of: transcript.loading) { loading in
+            if !loading { DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
+        }
+        .onAppear { DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
+    }
+
+    private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            pinned = true
+            scrollToEnd(proxy, animated: true)
+        } label: {
+            Label(chat.status.isActive ? "New output" : "Jump to latest", systemImage: "arrow.down")
+        }
+        .glassButtonStyle()
+        .controlSize(.small)
+        .transition(.opacity)
+        .help("Scroll to the newest message")
+    }
+
+    private func scrollToEnd(_ proxy: ScrollViewProxy, animated: Bool) {
+        DispatchQueue.main.async {
+            if animated && !reduceMotion {
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+            } else {
+                proxy.scrollTo(Self.bottomID, anchor: .bottom)
+            }
+        }
+    }
+
+    /// Before macOS 15: stops following when you scroll up, and follows again when you scroll
+    /// back to the end. Changes in the content's height (new output) aren't scrolling, so they
+    /// don't count. (macOS 15 and later use `ScrollEndObserver`.)
+    private func track(_ frame: CGRect) {
+        if #available(macOS 15.0, *) { return }
+        defer { tracker.height = frame.height }
+        guard abs(frame.height - tracker.height) < 0.5, viewport > 0 else { return }
+        let atEnd = frame.maxY - viewport < 80
+        if atEnd != pinned { pinned = atEnd }
+    }
+}
+
+/// Whether the end of a scroll view is in sight, from the scroll view itself (macOS 15 and
+/// later), so a bar the content scrolls under is accounted for. Content growing (new output)
+/// isn't the person scrolling, so it doesn't count.
+private struct ScrollEndObserver: ViewModifier {
+    let changed: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.onScrollGeometryChange(for: ScrollEndState.self) { geometry in
+                ScrollEndState(contentHeight: geometry.contentSize.height,
+                               remaining: geometry.contentSize.height
+                                   - (geometry.visibleRect.maxY - geometry.contentInsets.bottom))
+            } action: { old, new in
+                guard abs(old.contentHeight - new.contentHeight) < 0.5 else { return }
+                changed(new.remaining < 80)
+            }
+        } else {
+            content
         }
     }
 }
 
-/// Markdown for agent replies: paragraphs with inline styles, and fenced code blocks.
-struct MarkdownText: View {
-    let text: String
+private struct ScrollEndState: Equatable {
+    var contentHeight: CGFloat
+    var remaining: CGFloat
+}
+
+private final class ScrollTracker {
+    var height: CGFloat = 0
+}
+
+private struct TranscriptFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+private struct TranscriptViewportKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// The reply still streaming, the agent's thinking, or a sign that it's working.
+struct LiveOutputView: View {
+    @ObservedObject var live: LiveOutput
+    let chat: ChatSession
+    let showsHeader: Bool
+    let waiting: Bool
+    let grew: () -> Void
 
     var body: some View {
+        let working = chat.status == .running && !waiting
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(HubText.blocks(text).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case let .code(code, language):
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack {
-                            Text(language.isEmpty ? "code" : language).font(.caption2).foregroundStyle(.secondary)
-                            Spacer()
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(code, forType: .string)
-                            } label: { Image(systemName: "doc.on.doc").font(.caption) }
-                            .buttonStyle(.borderless)
-                            .help("Copy")
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.top, 5)
-                        ScrollView(.horizontal) {
-                            Text(code).font(.system(.callout, design: .monospaced)).textSelection(.enabled).padding(8)
-                        }
-                    }
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.secondary.opacity(0.1)))
-                case let .prose(prose):
-                    Text(Self.attributed(prose)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
+            if showsHeader && (working || !live.text.isEmpty || !live.thought.isEmpty) {
+                AgentTurnHeader(provider: chat.provider, date: nil)
+            }
+            if !live.thought.isEmpty {
+                ThoughtView(text: live.thought, live: true)
+            }
+            if !live.text.isEmpty {
+                LiveMarkdown(text: live.text)
+            }
+            if working && live.text.isEmpty {
+                WorkingIndicator(text: "\(chat.provider.displayName) is working…")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    static func attributed(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        .onChange(of: live.text.count / 160) { _ in grew() }
+        .onChange(of: live.thought.isEmpty) { _ in grew() }
     }
 }
 
-// MARK: - Composer
-
-struct ChatComposer: View {
-    @Binding var text: String
-    @Binding var attachments: [URL]
-    let running: Bool
-    let sending: Bool
-    let placeholder: String
-    let send: () -> Void
-    let stop: () -> Void
-    @State private var dropTargeted = false
+/// Markdown that changes as it streams: parsed each time instead of cached.
+struct LiveMarkdown: View {
+    let text: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !attachments.isEmpty { AttachmentChips(attachments: $attachments) }
-            HStack(alignment: .bottom, spacing: 8) {
-                Button(action: chooseFiles) { Image(systemName: "paperclip") }
-                    .buttonStyle(.borderless)
-                    .help("Attach files, screenshots or folders")
-                ZStack(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text(placeholder).foregroundStyle(.tertiary).padding(.top, 1).padding(.leading, 5).allowsHitTesting(false)
-                    }
-                    TextEditor(text: $text)
-                        .font(.body)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 40, maxHeight: 160)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if running {
-                    Button(action: stop) { Label("Stop", systemImage: "stop.fill") }
-                        .help("Stop the agent")
-                } else {
-                    Button(action: send) {
-                        if sending { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    }
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(sending || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty))
-                    .help("Send (⌘↵)")
-                }
-            }
-        }
-        .padding(10)
-        .background(dropTargeted ? Color.accentColor.opacity(0.1) : Color.clear)
-        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
-            FileDrops.load(providers) { urls in
-                for url in urls where !attachments.contains(url) { attachments.append(url) }
-            }
-            return true
-        }
-    }
-
-    private func chooseFiles() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Attach"
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls where !attachments.contains(url) { attachments.append(url) }
-    }
-
-    static func json(for urls: [URL]) -> JSONValue {
-        .array(urls.map { ["path": .string($0.path), "name": .string($0.lastPathComponent)] })
+        MarkdownBlocksView(blocks: RenderedBlock.make(text))
     }
 }
 
-struct AttachmentChips: View {
-    @Binding var attachments: [URL]
+/// A new chat before its first message.
+struct EmptyChatView: View {
+    let chat: ChatSession
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(attachments, id: \.self) { url in
-                    HStack(spacing: 4) {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 14, height: 14)
-                        Text(url.lastPathComponent).font(.caption).lineLimit(1)
-                        Button {
-                            attachments.removeAll { $0 == url }
-                        } label: { Image(systemName: "xmark.circle.fill").font(.caption) }
-                        .buttonStyle(.borderless)
-                        .help("Remove")
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
-                    .help(url.path)
-                }
-            }
+        VStack(spacing: 10) {
+            AgentIcon(kind: chat.provider.agentKind, size: 44)
+            Text("Start working with \(chat.provider.displayName)").font(.title3.weight(.semibold))
+            Text("It works in \((chat.workspacePath as NSString).lastPathComponent). Describe what you want, attach files or screenshots, and approve what it asks to do.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 60)
     }
 }
 
@@ -792,9 +764,8 @@ struct NewChatSheet: View {
                     .disabled(profiles.isEmpty)
                 }
                 Section("First message") {
-                    TextEditor(text: $prompt)
-                        .font(.body)
-                        .frame(minHeight: 90)
+                    TextArea(text: $prompt, prompt: "What would you like done? You can also send it later.",
+                             minHeight: 96)
                     HStack {
                         if !attachments.isEmpty { AttachmentChips(attachments: $attachments) }
                         Spacer()
@@ -804,10 +775,9 @@ struct NewChatSheet: View {
             }
             .formStyle(.grouped)
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).padding(.horizontal, 20)
+                StatusNote(text: error, kind: .error).padding(.horizontal, DS.Space.xl)
             }
-            HStack {
-                Spacer()
+            SheetButtons {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button(action: start) {
                     if starting { ProgressView().controlSize(.small) } else { Text("Start Chat") }
@@ -816,10 +786,10 @@ struct NewChatSheet: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(starting || (!isRemote && folder.isEmpty))
             }
-            .padding(20)
         }
         .frame(width: 560)
-        .frame(minHeight: 520)
+        .frame(minHeight: 600)
+        .capsuleButtons()
         .onAppear(perform: setUp)
         .onChange(of: target) { _ in
             mode = defaultMode()
@@ -844,28 +814,33 @@ struct NewChatSheet: View {
                 }
             } else if let adapter = status.adapter, adapter.testedVersion != nil {
                 HStack {
-                    Label(adapter.state == .failed ? (adapter.detail ?? "\(provider.agentName) didn't install.")
-                                                   : "\(provider.agentName) isn't installed yet.",
-                          systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+                    StatusNote(text: adapter.state == .failed ? (adapter.detail ?? "\(provider.agentName) didn't install.")
+                                                              : "\(provider.agentName) isn't installed yet.")
+                        .font(.caption)
                     Spacer()
                     Button(adapter.state == .failed ? "Try Again" : "Install") { hub.installAdapter(provider) }
                         .help(adapter.size.map { "Downloads about \($0)" } ?? "")
                 }
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label("\(provider.agentName) isn't installed.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    StatusNote(text: "\(provider.agentName) isn't installed.")
                     Text(status.installHint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 }
             }
         case .needsAuth:
             VStack(alignment: .leading, spacing: 4) {
-                Label("\(provider.agentName) needs you to sign in.", systemImage: "person.crop.circle.badge.exclamationmark")
-                    .foregroundStyle(.orange)
+                HStack {
+                    StatusNote(text: "\(provider.agentName) needs you to sign in.", symbol: "person.crop.circle.badge.exclamationmark")
+                    Spacer()
+                    if status.canSignInInTerminal {
+                        Button("Sign In…") { hub.signIn(provider) }
+                            .help("Opens \(provider.agentName)'s sign-in in Terminal; check again when you're done")
+                    }
+                }
                 Text(status.detail ?? ProviderCatalog.profile(for: provider).signInHint).font(.caption).textSelection(.enabled)
             }
         case .failed:
-            Label(status.detail ?? "\(provider.agentName) didn't start last time.", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+            StatusNote(text: status.detail ?? "\(provider.agentName) didn't start last time.")
                 .font(.caption)
         }
     }

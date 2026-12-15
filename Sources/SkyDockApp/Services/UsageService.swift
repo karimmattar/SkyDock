@@ -113,14 +113,26 @@ final class UsageService: ObservableObject {
 
     /// "4:10 PM" today, "Fri 9:00 AM" later.
     static func resetText(_ date: Date, now: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        if Calendar.current.isDate(date, inSameDayAs: now) {
-            formatter.timeStyle = .short
-        } else {
-            formatter.setLocalizedDateFormatFromTemplate("EEE j:mm")
-        }
+        let formatter = Calendar.current.isDate(date, inSameDayAs: now) ? todayFormatter : laterFormatter
         return formatter.string(from: date)
     }
+
+    /// Made once each: views call `resetText` from `body`.
+    private static let todayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    private static let laterFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.setLocalizedDateFormatFromTemplate("EEE j:mm")
+        return formatter
+    }()
 
     // MARK: Demo
 

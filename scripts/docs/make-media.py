@@ -62,6 +62,7 @@ ISLAND_IMAGES = {
     "34-approval": "approval",
     "35-expanded-agents-hub": "agents-hub",
     "36-banner-agent-finished": "banner-agent-finished",
+    "37-expanded-agents-terminal": "agents-terminal",
     "71-hud-volume": "hud-volume",
     "72-hud-brightness": "hud-brightness",
     "73-compact-charging": "activity-charging",
@@ -110,6 +111,8 @@ WINDOW_IMAGES = {
     "91-hub-chat-dark": "agents-window-chat",
     "92-hub-automation": "agents-window-automation",
     "93-hub-new-chat": "agents-new-chat",
+    "94-hub-chat-notes": "agents-window-notes",
+    "95-hub-handoff": "agents-handoff",
 }
 
 
@@ -218,22 +221,24 @@ STORY: list[Shot] = [
 ]
 
 
-def load_font(size: int, weight: str) -> ImageFont.FreeTypeFont:
-    """San Francisco when available (macOS), otherwise the bundled Inter."""
-    try:
-        font = ImageFont.truetype("/System/Library/Fonts/SFNS.ttf", size)
-        font.set_variation_by_name(weight)
-        return font
-    except (OSError, ValueError, AttributeError):
-        return ImageFont.truetype(str(ROOT / "Brand" / "fonts" / "Inter-Medium.ttf"), size)
+FONTS = {
+    "title": ROOT / "Brand" / "fonts" / "InterDisplay-SemiBold.ttf",
+    "text": ROOT / "Brand" / "fonts" / "Inter-Medium.ttf",
+}
+
+
+def load_font(size: int, role: str) -> ImageFont.FreeTypeFont:
+    """The bundled Inter (SIL OFL, Brand/fonts). Apple's SF fonts may not be used in images or
+    videos, so captions never use the system font (see docs/DesignSystem.md)."""
+    return ImageFont.truetype(str(FONTS[role]), size)
 
 
 class Renderer:
     def __init__(self, renders: Path):
         self.renders = renders
         self.cache: dict[str, Image.Image] = {}
-        self.title_font = load_font(52, "Bold")
-        self.sub_font = load_font(27, "Regular")
+        self.title_font = load_font(52, "title")
+        self.sub_font = load_font(27, "text")
         self.lockup = Image.open(ROOT / "Brand" / "lockup-dark.png").convert("RGBA")
         self.caption_cache: dict[tuple[str, str], Image.Image] = {}
 
@@ -380,10 +385,17 @@ def gif_frames(renderer: Renderer):
 
 
 def encoder_path() -> Path:
-    binary = Path(tempfile.gettempdir()) / "skydock-encode-video"
+    """The video encoder, compiled once into the repository's ignored .build folder (not a
+    shared temporary folder, where another user could plant a binary of the same name)."""
+    folder = ROOT / ".build" / "docs-tools"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    binary = folder / "encode-video"
     source = ROOT / "scripts" / "docs" / "encode-video.swift"
     if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
-        subprocess.run(["swiftc", "-O", str(source), "-o", str(binary)], check=True)
+        with tempfile.TemporaryDirectory(dir=folder) as scratch:
+            built = Path(scratch) / "encode-video"
+            subprocess.run(["swiftc", "-O", str(source), "-o", str(built)], check=True)
+            built.replace(binary)
     return binary
 
 

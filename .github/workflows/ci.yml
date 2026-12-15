@@ -34,6 +34,8 @@ jobs:
     # rename them in both places.
     name: Core tests (Linux)
     runs-on: ubuntu-latest
+    # TODO(supply chain): pin by digest (swift:6.1@sha256:…) and let Dependabot's docker
+    # ecosystem bump it. This job only builds and tests; it has no secrets and no write token.
     container: swift:6.1
     timeout-minutes: 20
     permissions:
@@ -148,10 +150,21 @@ jobs:
           # The native (libproc) scan must find the test server, as lsof does.
           awk '/^lsof/ { exit } { print }' ports.txt | grep -q '^8765 '
       - name: Media bridge self-test
+        # The bridge prints {"type":"test","ok":…} and exits 0 when MediaRemote answered, or 3
+        # when it loaded but didn't answer in time (normal on a runner with no audio session).
+        # Anything else (2: MediaRemote missing, 255: the script refused or couldn't load the
+        # dylib, a signal: a crash) is a broken bridge.
         run: |
           set +e
-          /usr/bin/perl "$APP/Contents/Resources/media-bridge.pl" "$APP/Contents/Frameworks/libSkyDockMediaBridge.dylib" test
-          echo "bridge exit code: $?"
+          output="$(/usr/bin/perl "$APP/Contents/Resources/media-bridge.pl" "$APP/Contents/Frameworks/libSkyDockMediaBridge.dylib" test)"
+          code=$?
+          set -e
+          echo "$output"
+          echo "bridge exit code: $code"
+          case "$code" in
+            0|3) grep -q '"type":"test"' <<<"$output" || { echo "::error::The bridge exited $code without its test line"; exit 1; } ;;
+            *) echo "::error::The media bridge failed its self-test (exit $code)"; exit 1 ;;
+          esac
       - name: Render UI snapshots
         run: |
           "$APP/Contents/MacOS/SkyDock" --render-snapshots "$PWD/snapshots/${{ matrix.arch }}"

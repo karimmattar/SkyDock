@@ -5,9 +5,9 @@ import SkyDockKit
 
 /// Removes SkyDock from this Mac, or erases everything it stored and starts it fresh.
 ///
-/// While the app runs it undoes what it added (Open at Login, the `skydock` link, hooks earlier
-/// versions put in coding agents' settings, shell setup lines, privacy permissions) and, when uninstalling, moves itself to the
-/// Trash. Then a detached cleanup waits for the app to quit and deletes its data, so nothing it
+/// While the app runs it undoes what it added (Open at Login, the agent service, the `skydock`
+/// link, coding-agent hooks, shell setup lines, privacy permissions) and, when uninstalling,
+/// moves itself to the Trash. Then a detached cleanup waits for the app to quit and deletes its data, so nothing it
 /// saves on the way out survives. See `Uninstaller` for the parts that run anywhere.
 final class UninstallService: ObservableObject {
     enum Mode: String, Identifiable {
@@ -24,7 +24,7 @@ final class UninstallService: ObservableObject {
             case .loginItem: return "Turn off Open at Login"
             case .agentService: return "Stop the agent service and remove its keys"
             case .commandLine: return "Remove the skydock command"
-            case .agentHooks: return "Remove old coding-agent hooks"
+            case .agentHooks: return "Remove coding-agent hooks"
             case .shellSetup: return "Remove shell setup lines"
             case .permissions: return "Reset privacy permissions"
             case .trash: return "Move SkyDock to the Trash"
@@ -166,13 +166,15 @@ final class UninstallService: ObservableObject {
                 .init(kind: .windowState, path: library + "/Saved Application State/\(SkyDockInfo.bundleIdentifier).savedState", bytes: 9_800),
                 .init(kind: .agentHub, path: home + "/.skydock", bytes: 868_000_000),
             ],
+            agentHooks: [.init(agent: .claude, path: home + "/.claude/settings.json"),
+                         .init(agent: .codex, path: home + "/.codex/config.toml")],
             shellSetup: [.init(path: home + "/.zshrc", lines: [#"eval "$(skydock shell-init zsh)""#], otherMentions: [])],
             commandLineLinks: ["/usr/local/bin/skydock"])
         loginItemEnabled = true
         mode = demoMode
         phase = demoPhase
         if demoPhase != .idle {
-            states = [.loginItem: .done, .commandLine: .done, .shellSetup: .done,
+            states = [.loginItem: .done, .agentService: .done, .commandLine: .done, .agentHooks: .done, .shellSetup: .done,
                       .permissions: .attention("Remove SkyDock in System Settings → Privacy & Security → Accessibility."),
                       .trash: .done, .data: .waiting]
             if demoMode == .erase { states[.trash] = nil }
@@ -261,6 +263,7 @@ struct UninstallRunner {
         }
 
         var trashed: URL?
+        var stage: String?
         if mode == .uninstall {
             step(.trash) {
                 if let blocker = Self.trashBlocker(for: appURL) { return .attention(blocker) }
@@ -270,10 +273,11 @@ struct UninstallRunner {
                     trashed = result as URL?
                     return .done
                 } catch {
-                    let destination = Self.trashDestination(for: appURL, home: home)
-                    let q = Format.shellQuoted
-                    privileged.append((step: .trash, command: "mv -- \(q(appURL.path)) \(q(destination)) && chown -R \(q(NSUserName())) \(q(destination))"))
-                    trashed = URL(fileURLWithPath: destination)
+                    // The app belongs to another user (often root, from an installer). An
+                    // administrator hands it over; SkyDock then moves it to the Trash itself.
+                    let staging = Self.stagingDirectory()
+                    stage = staging
+                    privileged.append((step: .trash, command: Self.handOverCommand(app: appURL, stage: staging, user: NSUserName())))
                     return .running
                 }
             }
@@ -282,13 +286,25 @@ struct UninstallRunner {
         // One password prompt covers the rest: macOS keeps the authorization for a few minutes.
         for (step, command) in privileged {
             guard let administrator else {
-                report(step, .attention("Needs an administrator. Run: sudo sh -c \(Format.shellQuoted(command))"))
-                if step == .trash { trashed = nil }
+                if step == .trash {
+                    report(step, .attention("Needs an administrator. Drag SkyDock to the Trash in Finder and enter your password."))
+                } else {
+                    report(step, .attention("Needs an administrator. Run: sudo sh -c \(Format.shellQuoted(command))"))
+                }
                 continue
             }
             if let message = administrator(command) {
                 report(step, .attention(message))
-                if step == .trash { trashed = nil }
+                // The move didn't happen (or the prompt was cancelled): the folder is empty or absent.
+                if step == .trash, let stage { rmdir(stage) }
+            } else if step == .trash, let stage {
+                switch Self.trashHandedOver(app: appURL, stage: stage, home: home) {
+                case let .success(url):
+                    trashed = url
+                    report(step, .done)
+                case let .failure(message):
+                    report(step, .attention(message))
+                }
             } else {
                 report(step, .done)
             }
@@ -335,11 +351,55 @@ struct UninstallRunner {
         let name = app.deletingPathExtension().lastPathComponent
         var candidate = trash + name + ".app"
         var index = 2
-        while FileManager.default.fileExists(atPath: candidate) {
+        // lstat, not stat: a dangling link still takes the name.
+        while (try? FileManager.default.attributesOfItem(atPath: candidate)) != nil {
             candidate = trash + "\(name) \(index).app"
             index += 1
         }
         return candidate
+    }
+
+    /// A new folder for the hand-over: in /private/tmp, whose sticky bit stops other users'
+    /// processes from renaming or replacing what root creates there.
+    static func stagingDirectory() -> String {
+        "/private/tmp/skydock-uninstall-" + UUID().uuidString.lowercased()
+    }
+
+    /// What runs as root when the app isn't the person's to move. Root never touches a path the
+    /// person can write to after the move: it makes a fresh 0700 folder (failing if anything is
+    /// already there), moves the app into it, gives the person the app's files (not ones also
+    /// linked from elsewhere, and never following links), and last the folder itself. SkyDock
+    /// then moves the app to the Trash with the person's own permissions.
+    static func handOverCommand(app: URL, stage: String, user: String) -> String {
+        let q = Format.shellQuoted
+        let staged = stage + "/" + app.lastPathComponent
+        return "/bin/mkdir -m 700 \(q(stage)) && /bin/mv -- \(q(app.path)) \(q(stage + "/"))"
+            + " && /usr/bin/find \(q(staged)) -xdev \\( -type d -o -links 1 \\) -exec /usr/sbin/chown -h \(q(user)) {} +"
+            + " && /usr/sbin/chown -h \(q(user)) \(q(stage))"
+    }
+
+    enum HandOverResult { case success(URL), failure(String) }
+
+    /// Moves the handed-over app from its staging folder to the Trash, as the person.
+    static func trashHandedOver(app: URL, stage: String, home: String) -> HandOverResult {
+        let fm = FileManager.default
+        let staged = URL(fileURLWithPath: stage).appendingPathComponent(app.lastPathComponent)
+        // Only once the app is out: the folder is empty then (rmdir, so nothing else goes).
+        func removeStage() { rmdir(stage) }
+        var result: NSURL?
+        if (try? fm.trashItem(at: staged, resultingItemURL: &result)) != nil, let url = result as URL? {
+            removeStage()
+            return .success(url)
+        }
+        let destination = trashDestination(for: app, home: home)
+        do {
+            try fm.moveItem(atPath: staged.path, toPath: destination)
+            removeStage()
+            return .success(URL(fileURLWithPath: destination))
+        } catch {
+            // Leave the app where it is rather than delete it; macOS clears /private/tmp on restart.
+            return .failure("SkyDock was moved to \(stage) but couldn't go to the Trash. Drag it there in Finder.")
+        }
     }
 
     /// `do shell script … with administrator privileges`. Call on the main thread.

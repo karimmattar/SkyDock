@@ -233,6 +233,8 @@ final class CalendarService: ObservableObject {
         let now = Date()
         let lead = TimeInterval(max(0, settings.prefs.meetingLeadMinutes) * 60)
         // Wake exactly when something changes: lead time, start, or end of the next event.
+        // Calendar edits arrive through EKEventStoreChanged and a new day through
+        // NSCalendarDayChanged, so nothing else needs polling.
         let candidates = upcoming.prefix(3).flatMap { [$0.start.addingTimeInterval(-lead), $0.start, $0.end] }
             .filter { $0 > now }
         guard let next = candidates.min() else { return }

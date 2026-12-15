@@ -384,3 +384,35 @@ final class LockedBox<Value>: @unchecked Sendable {
         #expect(args.options.isEmpty)
     }
 }
+
+// MARK: - Repairing hooks after the app moves
+
+@Suite struct HookExecutableTests {
+    @Test func readsTheExecutableBackFromAHookCommand() {
+        for path in ["/usr/local/bin/skydock", "/Applications/My Apps/SkyDock.app/Contents/MacOS/skydock",
+                     "/Users/o'neil/bin/skydock"] {
+            let command = HookInstaller.hookCommand(cliPath: path, agent: .claude)
+            #expect(HookInstaller.executable(ofHookCommand: command) == path, "\(command)")
+        }
+        #expect(HookInstaller.executable(ofHookCommand: "echo hi") == nil)
+    }
+
+    @Test func findsTheInstalledHook() throws {
+        let path = "/Applications/SkyDock.app/Contents/MacOS/skydock"
+        let installed = HookInstaller.install(into: .object([]),
+                                              command: HookInstaller.hookCommand(cliPath: path, agent: .claude),
+                                              events: HookInstaller.claudeEvents, agent: .claude)
+        #expect(HookInstaller.installedHookExecutable(in: installed, events: HookInstaller.claudeEvents) == path)
+        #expect(HookInstaller.installedHookExecutable(in: .object([]), events: HookInstaller.claudeEvents) == nil)
+    }
+
+    @Test func findsTheCodexNotifyProgram() throws {
+        let path = #"/Users/me/My "Apps"/skydock"#
+        guard case let .updated(config) = HookInstaller.installCodex(config: "model = \"o3\"\n", cliPath: path) else {
+            Issue.record("expected an update")
+            return
+        }
+        #expect(HookInstaller.installedCodexExecutable(config: config) == path)
+        #expect(HookInstaller.installedCodexExecutable(config: "notify = [\"/usr/bin/other\"]\n") == nil)
+    }
+}

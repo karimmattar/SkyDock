@@ -3,7 +3,8 @@ import Foundation
 // The agent hub's data model, shared by the daemon (`skydockd`), the app and the CLI. The
 // daemon's SQLite database is the single source of truth for everything here.
 
-/// The three model providers SkyDock drives.
+/// The model providers SkyDock drives: Claude, GPT (Codex), Gemini (Gemini CLI) and
+/// Antigravity (Antigravity CLI).
 public enum AgentProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     case claude, gpt, gemini, antigravity
 
@@ -66,6 +67,27 @@ public enum ChatStatus: String, Codable, CaseIterable, Sendable {
     public var isActive: Bool { self == .running || self == .awaitingApproval }
 }
 
+/// Where an agent's sign-in comes from. People with both a subscription and an API key can
+/// keep chats on the subscription and run automations on the key (or the other way round).
+public enum AuthSource: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// The API key saved in SkyDock when there is one, otherwise the agent's own sign-in.
+    case auto
+    /// Always the agent's own sign-in (your Claude, ChatGPT or Google plan); the key is never passed.
+    case subscription
+    /// Always the API key saved in SkyDock; nothing runs without one.
+    case apiKey = "api_key"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: return "API key if saved, else my sign-in"
+        case .subscription: return "My subscription sign-in"
+        case .apiKey: return "API key"
+        }
+    }
+}
+
 /// Who started a chat. Chats that agents start through SkyDock's MCP tools are marked so
 /// that agents can only delete those, never yours.
 public enum SessionOrigin: String, Codable, CaseIterable, Sendable {
@@ -96,6 +118,8 @@ public struct ChatSession: Codable, Equatable, Identifiable, Sendable {
     public var lastError: String?
     /// The person (or an automation) named the chat: titles the agent suggests don't replace it.
     public var customTitle: Bool
+    /// The shared task this chat works on with others (set by handoffs), for task-scoped memory.
+    public var taskID: String?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -104,7 +128,8 @@ public struct ChatSession: Codable, Equatable, Identifiable, Sendable {
                 permissionMode: String? = nil, model: String? = nil, mcpProfileID: String? = nil,
                 status: ChatStatus = .idle, origin: SessionOrigin = .user, parentID: String? = nil,
                 a2aAgentID: String? = nil, archived: Bool = false, lastMessage: String? = nil,
-                lastError: String? = nil, customTitle: Bool = false, createdAt: Date = Date(), updatedAt: Date = Date()) {
+                lastError: String? = nil, customTitle: Bool = false, taskID: String? = nil,
+                createdAt: Date = Date(), updatedAt: Date = Date()) {
         self.id = id
         self.title = title
         self.provider = provider
@@ -122,6 +147,7 @@ public struct ChatSession: Codable, Equatable, Identifiable, Sendable {
         self.lastMessage = lastMessage
         self.lastError = lastError
         self.customTitle = customTitle
+        self.taskID = taskID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -258,7 +284,8 @@ public enum PermissionPolicy: String, Codable, CaseIterable, Identifiable, Senda
     case denyAll = "deny_all"
     /// Allow reading, searching and fetching; refuse edits and commands.
     case readOnly = "read_only"
-    /// Allow everything except deleting and moving files; only with worktree isolation.
+    /// Allow reading and changing files (editing, deleting, moving) inside the run's own
+    /// worktree, plus the commands and MCP servers on its allowlist; only with worktree isolation.
     case allowEditsInWorktree = "allow_edits_in_worktree"
     /// Ask in the notch; refuse if nobody answers within five minutes.
     case ask
@@ -280,27 +307,36 @@ public enum PermissionPolicy: String, Codable, CaseIterable, Identifiable, Senda
     /// own tools, so a path outside the run's folder is refused even when edits are allowed.
     public func decision(for request: ToolRequestFacts) -> PermissionDecision? {
         let kind = request.kind ?? "other"
-        let readOnlyKinds: Set<String> = ["read", "search", "fetch", "think"]
         let insideFolder = request.paths.allSatisfy { WorkspacePolicy.contains(root: request.workspace, path: $0) }
+        /// Reading a file needs to name it: a read whose path SkyDock can't see could be anywhere.
+        func readAllowed() -> Bool {
+            switch kind {
+            case "read": return !request.paths.isEmpty && insideFolder
+            case "search", "fetch", "think": return insideFolder
+            default: return false
+            }
+        }
         switch self {
         case .denyAll:
             return .deny
         case .ask:
             return nil
         case .readOnly:
-            return readOnlyKinds.contains(kind) && insideFolder ? .allowOnce : .deny
+            return readAllowed() ? .allowOnce : .deny
         case .allowEditsInWorktree:
-            guard request.isolated else { return readOnlyKinds.contains(kind) && insideFolder ? .allowOnce : .deny }
+            guard request.isolated else { return readAllowed() ? .allowOnce : .deny }
             switch kind {
             case "read", "search", "fetch", "think":
-                return insideFolder ? .allowOnce : .deny
+                return readAllowed() ? .allowOnce : .deny
             case "edit", "delete", "move":
                 return !request.paths.isEmpty && insideFolder ? .allowOnce : .deny
             case "execute":
                 guard let command = request.command else { return .deny }
-                return ToolAllowlist.allowsCommand(command, allowlist: request.allowlist) ? .allowOnce : .deny
+                return ToolAllowlist.allowsCommand(command, allowlist: request.allowlist, workspace: request.workspace)
+                    ? .allowOnce : .deny
             default:
-                return ToolAllowlist.allowsMCPTool(title: request.title, allowlist: request.allowlist) ? .allowOnce : .deny
+                return ToolAllowlist.allowsMCPTool(title: request.title, server: request.mcpServer, allowlist: request.allowlist)
+                    ? .allowOnce : .deny
             }
         }
     }
@@ -314,48 +350,141 @@ public struct ToolRequestFacts: Equatable, Sendable {
     /// The shell command, for `execute`.
     public var command: String?
     public var title: String?
+    /// The MCP server a tool call belongs to, when the agent says so in structured form.
+    public var mcpServer: String?
     /// The run's folder (its worktree).
     public var workspace: String
     public var isolated: Bool
     public var allowlist: [String]
 
-    public init(kind: String?, paths: [String] = [], command: String? = nil, title: String? = nil, workspace: String,
-                isolated: Bool, allowlist: [String] = []) {
+    public init(kind: String?, paths: [String] = [], command: String? = nil, title: String? = nil, mcpServer: String? = nil,
+                workspace: String, isolated: Bool, allowlist: [String] = []) {
         self.kind = kind
         self.paths = paths
         self.command = command
         self.title = title
+        self.mcpServer = mcpServer
         self.workspace = workspace
         self.isolated = isolated
         self.allowlist = allowlist
     }
 }
 
-/// An automation's tool allowlist: command prefixes (`npm test`, `swift build`, `pytest`) and
-/// MCP servers (`mcp:github`, or `mcp:*` for all of the run's servers).
+/// An automation's tool allowlist: commands (`npm test`, `swift build`, `pytest`) and MCP
+/// servers (`mcp:github`, or `mcp:*` for all of the run's servers).
+///
+/// A command matches when its first words are exactly an entry's words. The rest may add
+/// arguments, but never anything the shell would expand or chain (`$`, backticks, `;`, `|`,
+/// redirections, backslashes, `~`), nor a path that leaves the run's folder (`..`, or an
+/// absolute path outside it, also as `--flag=/path`).
 public enum ToolAllowlist {
-    /// Characters that chain or redirect commands; a command with any of them is never matched.
-    static let shellControl = [";", "&", "|", "`", "$(", ">", "<", "\n", "\r"]
+    /// Characters that chain, redirect, substitute or escape; a command with any is never matched.
+    static let shellControl = [";", "&", "|", "`", "$", ">", "<", "\\", "\n", "\r", "\u{0}"]
 
-    public static func allowsCommand(_ command: String, allowlist: [String]) -> Bool {
+    /// Splits a command into words the way a shell would for simple cases: spaces separate,
+    /// quotes group. Nil when quotes don't balance.
+    static func words(_ command: String) -> [String]? {
+        var words: [String] = []
+        var current = ""
+        var quote: Character?
+        var inWord = false
+        for character in command {
+            if let open = quote {
+                if character == open { quote = nil } else { current.append(character) }
+                continue
+            }
+            if character == "'" || character == "\"" {
+                quote = character
+                inWord = true
+            } else if character == " " || character == "\t" {
+                if inWord { words.append(current) }
+                current = ""
+                inWord = false
+            } else {
+                current.append(character)
+                inWord = true
+            }
+        }
+        guard quote == nil else { return nil }
+        if inWord { words.append(current) }
+        return words
+    }
+
+    /// True when an argument stays inside `workspace`: no `..` steps, no home-folder shortcut,
+    /// and absolute paths (also after `=`) only inside it.
+    static func argumentStaysInside(_ argument: String, workspace: String?) -> Bool {
+        var candidates = [argument]
+        if let equals = argument.firstIndex(of: "=") { candidates.append(String(argument[argument.index(after: equals)...])) }
+        for value in candidates {
+            if value.hasPrefix("~") { return false }
+            let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+            if parts.contains("..") { return false }
+            if value.hasPrefix("/") {
+                guard let workspace, WorkspacePolicy.contains(root: workspace, path: value) else { return false }
+            }
+        }
+        return true
+    }
+
+    public static func allowsCommand(_ command: String, allowlist: [String], workspace: String? = nil) -> Bool {
         let trimmed = command.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !shellControl.contains(where: { trimmed.contains($0) }) else { return false }
+        guard !trimmed.isEmpty, !shellControl.contains(where: { trimmed.contains($0) }),
+              let words = words(trimmed), !words.isEmpty else { return false }
         return allowlist.contains { entry in
             let prefix = entry.trimmingCharacters(in: .whitespaces)
-            guard !prefix.isEmpty, !prefix.hasPrefix("mcp:") else { return false }
-            return trimmed == prefix || trimmed.hasPrefix(prefix + " ")
+            guard !prefix.isEmpty, !prefix.hasPrefix("mcp:"), let entryWords = Self.words(prefix), !entryWords.isEmpty,
+                  words.count >= entryWords.count, Array(words.prefix(entryWords.count)) == entryWords else { return false }
+            return words.dropFirst(entryWords.count).allSatisfy { argumentStaysInside($0, workspace: workspace) }
         }
     }
 
-    /// MCP tool calls are named `mcp__server__tool` (Claude), `server.tool` or `Use server.tool`.
-    public static func allowsMCPTool(title: String?, allowlist: [String]) -> Bool {
+    /// MCP tool calls are titled `mcp__server__tool` (Claude), `server.tool` or `Use server.tool`
+    /// (Codex, Gemini); Gemini also names the server in its metadata. Only the start of the
+    /// title counts, so a tool named after another server can't borrow its permission.
+    public static func allowsMCPTool(title: String?, server: String? = nil, allowlist: [String]) -> Bool {
         let servers = allowlist.compactMap { $0.hasPrefix("mcp:") ? String($0.dropFirst(4)).lowercased() : nil }
         guard !servers.isEmpty else { return false }
         if servers.contains("*") { return true }
-        guard let title = title?.lowercased() else { return false }
-        return servers.contains { server in
-            title.contains("mcp__\(server)__") || title.hasPrefix("use \(server).") || title.hasPrefix("\(server).")
+        if let server = server?.lowercased() { return servers.contains(server) }
+        guard let named = mcpServer(fromTitle: title) else { return false }
+        return servers.contains(named)
+    }
+
+    /// The server a tool call's title names, in any of the agents' styles.
+    public static func mcpServer(fromTitle title: String?) -> String? {
+        guard var text = title?.lowercased().trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+        if text.hasPrefix("mcp__") {
+            let rest = text.dropFirst(5)
+            guard let end = rest.range(of: "__") else { return nil }
+            let name = String(rest[..<end.lowerBound])
+            return name.isEmpty ? nil : name
         }
+        if text.hasPrefix("use ") { text = String(text.dropFirst(4)) }
+        guard let dot = text.firstIndex(of: "."), dot != text.startIndex else { return nil }
+        let name = String(text[..<dot])
+        return name.allSatisfy({ $0.isLetter || $0.isNumber || "_-".contains($0) }) ? name : nil
+    }
+
+    /// SkyDock's own tools that only read, which never need a person's approval.
+    public static let skyDockReadOnlyTools: Set<String> = [
+        "skydock_list_chats", "skydock_get_chat", "skydock_memory_search", "skydock_memory_list", "skydock_artifact_get",
+        "skydock_artifact_list",
+    ]
+
+    /// True when a permission request is for one of SkyDock's own read-only tools, as the
+    /// agent names it: `mcp__skydock__skydock_list_chats`, `skydock.skydock_get_chat`, or
+    /// Gemini's metadata naming the server `skydock`.
+    public static func isSkyDockReadOnly(title: String?, server: String?, tool: String?) -> Bool {
+        if let server, let tool {
+            return server.lowercased() == "skydock" && skyDockReadOnlyTools.contains(tool)
+        }
+        guard let title = title?.trimmingCharacters(in: .whitespaces) else { return false }
+        for prefix in ["mcp__skydock__", "skydock.", "Use skydock.", "use skydock."] where title.hasPrefix(prefix) {
+            let rest = String(title.dropFirst(prefix.count))
+            let tool = rest.split(whereSeparator: { $0 == " " || $0 == "(" }).first.map(String.init) ?? rest
+            return skyDockReadOnlyTools.contains(tool)
+        }
+        return false
     }
 }
 
@@ -393,13 +522,16 @@ public struct ProviderStatus: Codable, Equatable, Identifiable, Sendable {
     public var detail: String?
     public var installHint: String
     public var checkedAt: Date?
+    /// Whether SkyDock can open Terminal to sign in with the provider's own account.
+    public var canSignInInTerminal: Bool
 
     public var id: String { provider.rawValue }
 
     public init(provider: AgentProvider, state: State, command: [String] = [], version: String? = nil,
                 protocolVersion: Int? = nil, authMethods: [String] = [], hasAPIKey: Bool = false,
                 modes: [SessionModeInfo] = [], models: [AgentModelInfo] = [], currentModel: String? = nil,
-                adapter: AdapterStatus? = nil, detail: String? = nil, installHint: String, checkedAt: Date? = nil) {
+                adapter: AdapterStatus? = nil, detail: String? = nil, installHint: String, checkedAt: Date? = nil,
+                canSignInInTerminal: Bool = false) {
         self.provider = provider
         self.state = state
         self.command = command
@@ -414,6 +546,7 @@ public struct ProviderStatus: Codable, Equatable, Identifiable, Sendable {
         self.detail = detail
         self.installHint = installHint
         self.checkedAt = checkedAt
+        self.canSignInInTerminal = canSignInInTerminal
     }
 }
 
@@ -460,13 +593,19 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
     public var defaultMode: String?
     /// The model new chats start with (nil: the agent's own default).
     public var defaultModel: String?
+    /// Where chats you start get their sign-in.
+    public var chatAuth: AuthSource
+    /// Where automations (unattended runs) get theirs.
+    public var automationAuth: AuthSource
 
     public init(provider: AgentProvider, customCommand: [String]? = nil, defaultMode: String? = nil,
-                defaultModel: String? = nil) {
+                defaultModel: String? = nil, chatAuth: AuthSource = .auto, automationAuth: AuthSource = .auto) {
         self.provider = provider
         self.customCommand = customCommand
         self.defaultMode = defaultMode
         self.defaultModel = defaultModel
+        self.chatAuth = chatAuth
+        self.automationAuth = automationAuth
     }
 }
 
@@ -524,6 +663,9 @@ public struct MCPServerConfig: Codable, Equatable, Identifiable, Sendable {
         if trimmed.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) == nil {
             return "Use letters, digits, dots, dashes or underscores in the name."
         }
+        for secret in Array(secretEnv.values) + Array(secretHeaders.values) where !Self.isUserSecretName(secret) {
+            return "Secrets for MCP servers must be ones you saved yourself (named user.<name>); “\(secret)” isn't."
+        }
         switch transport {
         case .stdio:
             if (command ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return "Enter the command that starts the server." }
@@ -534,6 +676,12 @@ public struct MCPServerConfig: Codable, Equatable, Identifiable, Sendable {
             }
         }
         return nil
+    }
+
+    /// Keychain names people choose for their own secrets: `user.<letters, digits, . _ ->`.
+    /// SkyDock's own tokens and the providers' API keys are never handed to MCP servers.
+    public static func isUserSecretName(_ name: String) -> Bool {
+        name.range(of: "^user\\.[A-Za-z0-9_.-]{1,64}$", options: .regularExpression) != nil
     }
 }
 
@@ -613,6 +761,9 @@ public struct Automation: Codable, Equatable, Identifiable, Sendable {
     public var enabled: Bool
     /// Offered to other agents through SkyDock's A2A server.
     public var exposed: Bool
+    /// Stops a run once the agent reports spending more than this, in US dollars (nil: no cap).
+    /// Only agents that report their cost can be held to it.
+    public var maxCostUSD: Double?
     public var lastRunAt: Date?
     public var createdAt: Date
     public var updatedAt: Date
@@ -623,8 +774,8 @@ public struct Automation: Codable, Equatable, Identifiable, Sendable {
                 mcpProfileID: String? = nil, permissionMode: String? = nil, model: String? = nil,
                 permissionPolicy: PermissionPolicy = .readOnly, allowedTools: [String] = [],
                 isolation: IsolationMode = .worktree,
-                timeoutSeconds: Int = 900, enabled: Bool = true, exposed: Bool = false, lastRunAt: Date? = nil,
-                createdAt: Date = Date(), updatedAt: Date = Date()) {
+                timeoutSeconds: Int = 900, enabled: Bool = true, exposed: Bool = false, maxCostUSD: Double? = nil,
+                lastRunAt: Date? = nil, createdAt: Date = Date(), updatedAt: Date = Date()) {
         self.id = id
         self.name = name
         self.provider = provider
@@ -643,6 +794,7 @@ public struct Automation: Codable, Equatable, Identifiable, Sendable {
         self.timeoutSeconds = timeoutSeconds
         self.enabled = enabled
         self.exposed = exposed
+        self.maxCostUSD = maxCostUSD
         self.lastRunAt = lastRunAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -662,6 +814,13 @@ public struct Automation: Codable, Equatable, Identifiable, Sendable {
         }
         if permissionPolicy == .allowEditsInWorktree, isolation != .worktree {
             return "Allowing edits needs worktree isolation."
+        }
+        if transport == .acp, let mode = permissionMode, ProviderCatalog.isUnrestricted(mode, provider: provider) {
+            return "Automations can't use the “\(mode)” mode: it lets the agent act without asking, so the run's "
+                + "permission policy couldn't protect your files. Choose a mode that asks."
+        }
+        if let maxCostUSD, !(maxCostUSD > 0 && maxCostUSD <= 10_000) {
+            return "Choose a spending cap above $0, or none."
         }
         switch trigger {
         case .cron:
@@ -722,6 +881,12 @@ public struct AutomationRun: Codable, Equatable, Identifiable, Sendable {
 // MARK: - Remote agents (A2A)
 
 public struct A2AAgentRecord: Codable, Equatable, Identifiable, Sendable {
+    /// The secrets a remote agent's token may come from: its own (`a2a.<id>`) or one of the
+    /// person's (`user.<name>`), never a provider's API key or SkyDock's own tokens.
+    public static func isAllowedSecretName(_ name: String, agentID: String) -> Bool {
+        name == "a2a.\(agentID)" || MCPServerConfig.isUserSecretName(name)
+    }
+
     public var id: String
     public var name: String
     /// Where the Agent Card is (or the agent's base URL).
@@ -847,7 +1012,7 @@ private func newID() -> String { UUID().uuidString.lowercased() }
 extension ChatSession {
     enum CodingKeys: String, CodingKey {
         case id, title, provider, transport, externalID, workspacePath, permissionMode, model, mcpProfileID, status
-        case origin, parentID, a2aAgentID, archived, lastMessage, lastError, customTitle, createdAt, updatedAt
+        case origin, parentID, a2aAgentID, archived, lastMessage, lastError, customTitle, taskID, createdAt, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -867,6 +1032,7 @@ extension ChatSession {
                   lastMessage: try c.decodeIfPresent(String.self, forKey: .lastMessage),
                   lastError: try c.decodeIfPresent(String.self, forKey: .lastError),
                   customTitle: try c.value(.customTitle, default: false),
+                  taskID: try c.decodeIfPresent(String.self, forKey: .taskID),
                   createdAt: try c.value(.createdAt, default: Date()), updatedAt: try c.value(.updatedAt, default: Date()))
     }
 }
@@ -874,7 +1040,7 @@ extension ChatSession {
 extension ProviderStatus {
     enum CodingKeys: String, CodingKey {
         case provider, state, command, version, protocolVersion, authMethods, hasAPIKey, modes, models, currentModel
-        case adapter, detail, installHint, checkedAt
+        case adapter, detail, installHint, checkedAt, canSignInInTerminal
     }
 
     public init(from decoder: Decoder) throws {
@@ -888,7 +1054,23 @@ extension ProviderStatus {
                   adapter: try c.decodeIfPresent(AdapterStatus.self, forKey: .adapter),
                   detail: try c.decodeIfPresent(String.self, forKey: .detail),
                   installHint: try c.value(.installHint, default: ""),
-                  checkedAt: try c.decodeIfPresent(Date.self, forKey: .checkedAt))
+                  checkedAt: try c.decodeIfPresent(Date.self, forKey: .checkedAt),
+                  canSignInInTerminal: try c.value(.canSignInInTerminal, default: false))
+    }
+}
+
+extension ProviderSettings {
+    enum CodingKeys: String, CodingKey {
+        case provider, customCommand, defaultMode, defaultModel, chatAuth, automationAuth
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(provider: try c.decode(AgentProvider.self, forKey: .provider),
+                  customCommand: try c.decodeIfPresent([String].self, forKey: .customCommand),
+                  defaultMode: try c.decodeIfPresent(String.self, forKey: .defaultMode),
+                  defaultModel: try c.decodeIfPresent(String.self, forKey: .defaultModel),
+                  chatAuth: try c.value(.chatAuth, default: .auto), automationAuth: try c.value(.automationAuth, default: .auto))
     }
 }
 
@@ -896,7 +1078,7 @@ extension Automation {
     enum CodingKeys: String, CodingKey {
         case id, name, provider, transport, a2aAgentID, workspacePath, promptTemplate, trigger, triggerConfig, mcpProfileID
         case permissionMode, model, permissionPolicy, allowedTools, isolation, timeoutSeconds, enabled, exposed, lastRunAt
-        case createdAt, updatedAt
+        case createdAt, updatedAt, maxCostUSD
     }
 
     public init(from decoder: Decoder) throws {
@@ -915,6 +1097,7 @@ extension Automation {
                   allowedTools: try c.value(.allowedTools, default: []),
                   isolation: try c.value(.isolation, default: .worktree), timeoutSeconds: try c.value(.timeoutSeconds, default: 900),
                   enabled: try c.value(.enabled, default: true), exposed: try c.value(.exposed, default: false),
+                  maxCostUSD: try c.decodeIfPresent(Double.self, forKey: .maxCostUSD).flatMap { $0 > 0 ? $0 : nil },
                   lastRunAt: try c.decodeIfPresent(Date.self, forKey: .lastRunAt),
                   createdAt: try c.value(.createdAt, default: Date()), updatedAt: try c.value(.updatedAt, default: Date()))
     }

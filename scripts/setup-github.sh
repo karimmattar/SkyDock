@@ -69,7 +69,7 @@ fi
 
 step "Rulesets"
 for FILE in .github/rulesets/*.json; do
-    NAME="$(sed -n 's/^  "name": "\(.*\)",$/\1/p' "$FILE")"
+    NAME="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$FILE")"
     [ -n "$NAME" ] || { echo "error: no name in $FILE" >&2; exit 65; }
     ID="$(gh api "repos/$REPO/rulesets" --paginate --jq ".[] | select(.name == \"$NAME\") | .id")"
     if [ -n "$ID" ]; then

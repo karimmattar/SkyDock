@@ -121,9 +121,12 @@ func cmdChat(_ rest: [String]) {
     guard let action = rest.first else { printOut(hubUsage); return }
     let raw = Array(rest.dropFirst())
     let files = attachments(raw)
-    let a = Arguments(withoutAttachments(raw), booleanFlags: ["wait", "json", "all"])
+    let a = Arguments(withoutAttachments(raw), booleanFlags: ["wait", "json", "all", "preview"])
 
     switch action {
+    case "handoff", "hand-off":
+        cmdHandoff(a)
+
     case "new", "start":
         guard let providerName = a.positional.first, let provider = AgentProvider(loose: providerName) else {
             fail("usage: skydock chat new <claude|gpt|gemini|antigravity> [prompt…]", code: 64)
@@ -349,11 +352,22 @@ private func runID(matching reference: String) -> String {
 
 func cmdProviders(_ rest: [String]) {
     let a = Arguments(rest, booleanFlags: ["check", "json", "clear", "force"])
+    if a.positional.first == "sign-in" || a.positional.first == "login" {
+        guard a.positional.count == 2, let provider = AgentProvider(loose: a.positional[1]) else {
+            fail("usage: skydock providers sign-in <claude|gpt|antigravity>", code: 64)
+        }
+        cmdSignIn(provider)
+        return
+    }
+    if a.positional.first == "auth" {
+        cmdAuth(a)
+        return
+    }
     if a.positional.first == "install" {
         var params: JSONValue = ["force": .bool(a.flags.contains("force"))]
         if a.positional.count == 2, a.positional[1] != "all" {
             guard let provider = AgentProvider(loose: a.positional[1]) else {
-                fail("usage: skydock providers install [claude|gpt|gemini|all] [--force]", code: 64)
+                fail("usage: skydock providers install [claude|gpt|gemini|antigravity|all] [--force]", code: 64)
             }
             params = params.setting("provider", to: .string(provider.rawValue))
         }
@@ -526,9 +540,11 @@ func startDaemon() {
     kick.arguments = ["kickstart", "gui/\(getuid())/\(DaemonProtocol.launchAgentLabel)"]
     kick.standardOutput = FileHandle.nullDevice
     kick.standardError = FileHandle.nullDevice
-    try? kick.run()
-    kick.waitUntilExit()
-    if kick.terminationStatus == 0 {
+    // waitUntilExit on a process that never started raises (and crashes the CLI).
+    if (try? kick.run()) != nil {
+        kick.waitUntilExit()
+    }
+    if kick.processIdentifier != 0, !kick.isRunning, kick.terminationStatus == 0 {
         for _ in 0..<50 where !daemonIsRunning() { usleep(100_000) }
         if daemonIsRunning() { return }
     }

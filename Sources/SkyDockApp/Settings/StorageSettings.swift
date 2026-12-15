@@ -35,10 +35,9 @@ struct StorageSettings: View {
                 statusRow("Open at Login", uninstaller.loginItemEnabled ? "On" : "Off")
                 statusRow("The skydock command", uninstaller.inventory.commandLineLinks.isEmpty
                           ? "Not installed" : uninstaller.inventory.commandLineLinks.joined(separator: ", "))
-                if !uninstaller.inventory.agentHooks.isEmpty {
-                    // Left by SkyDock 2.0 or earlier; removed at launch unless the file couldn't be edited.
-                    statusRow("Old coding-agent hooks", uninstaller.inventory.agentHooks.map(\.agent.displayName).joined(separator: ", "))
-                }
+                // Turned on in Settings → AI Agents → Terminal Sessions.
+                statusRow("Coding-agent hooks", uninstaller.inventory.agentHooks.isEmpty
+                          ? "None" : uninstaller.inventory.agentHooks.map(\.agent.displayName).joined(separator: ", "))
                 statusRow("Shell setup", shellSummary)
             }
             SettingsGroup(title: "Settings") {
@@ -143,6 +142,7 @@ struct UninstallSheet: View {
         }
         .padding(DS.Space.xl)
         .frame(width: 460)
+        .capsuleButtons()
         .interactiveDismissDisabled(started)
         .animation(reduceMotion ? nil : DS.Motion.content, value: service.phase)
     }
@@ -367,5 +367,6 @@ struct UninstallSheet: View {
                     .disabled(true)
             }
         }
+        .sheetButtonSize()
     }
 }

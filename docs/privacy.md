@@ -21,7 +21,8 @@ SkyDock is built to keep your information on your Mac.
 - **Screen tools look only where you point.** Copy Text and Scan QR Code see only the area you
   select, read it on your Mac, and delete the capture straight away.
 - **AI usage stays local.** The usage panel reads the logs Claude Code and Codex already keep on
-  your Mac; no sign-in, no API key, nothing sent.
+  your Mac; no sign-in, no API key, nothing sent. Terminal session status goes from your
+  agents' hooks to SkyDock over a socket only your account can open.
 - **Copied links can be cleaned** of tracking tags, and the clipboard can empty itself after a
   few minutes or when you lock the screen ([how](clipboard.md#privacy)).
 - **Every permission is optional** ([what each one does](permissions.md)).
@@ -43,8 +44,7 @@ SkyDock is built to keep your information on your Mac.
 It also lists anything SkyDock added to your Mac:
 - Open at Login.
 - The `skydock` command.
-- Coding-agent hooks left by SkyDock 2.0 or earlier, and their backups. SkyDock removes the
-  hooks when it starts, so this is usually empty.
+- Coding-agent hooks you turned on in Settings → AI Agents, and their backups.
 - Shell lines for long-command alerts.
 
 <p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>
@@ -77,8 +77,8 @@ The thorough way, which leaves nothing behind:
 SkyDock then shows each step as it goes:
 - Turns off Open at Login.
 - Stops the Agent Hub's agent service and removes its keys from your Keychain.
-- Removes the `skydock` command, any hooks an earlier SkyDock left in your coding agents and
-  its line from your shell files. Your own settings in those files stay.
+- Removes the `skydock` command, SkyDock's hooks in your coding agents' settings and its line
+  from your shell files. Your own settings in those files stay.
 - Resets its privacy permissions.
 - Moves itself to the Trash.
 - Deletes its data the moment it quits.

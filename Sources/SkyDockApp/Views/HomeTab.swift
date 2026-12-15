@@ -22,6 +22,7 @@ struct HomeTab: View {
 
 struct MediaCard: View {
     @ObservedObject var nowPlaying: NowPlayingService
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Card(padding: 14) {
@@ -107,8 +108,10 @@ struct MediaCard: View {
             .frame(width: side, height: side)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadow(color: tint.opacity(0.35), radius: 10, y: 3)
-            .scaleEffect(info.isPlaying ? 1 : 0.93)
-            .animation(.spring(response: 0.4, dampingFraction: 0.7), value: info.isPlaying)
+            // Paused artwork shrinks a little; with Reduce Motion it stays put and dims instead.
+            .scaleEffect(info.isPlaying || reduceMotion ? 1 : 0.93)
+            .opacity(info.isPlaying || !reduceMotion ? 1 : 0.75)
+            .animation(reduceMotion ? DS.Motion.content : .spring(response: 0.4, dampingFraction: 0.7), value: info.isPlaying)
 
             if let icon = NSWorkspace.shared.appIcon(bundleID: info.bundleID) {
                 Image(nsImage: icon)
@@ -120,6 +123,10 @@ struct MediaCard: View {
         .contentShape(Rectangle())
         .onTapGesture { nowPlaying.openPlayerApp() }
         .help("Open \(NSWorkspace.shared.appName(bundleID: info.bundleID) ?? "player")")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Open \(NSWorkspace.shared.appName(bundleID: info.bundleID) ?? "the player")")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { nowPlaying.openPlayerApp() }
     }
 
     private func controlButton(_ symbol: String, size: CGFloat, help: String, action: @escaping () -> Void) -> some View {
@@ -150,7 +157,7 @@ struct Scrubber: View {
             VStack(spacing: 3) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.16))
+                        Capsule().fill(Color.islandStroke)
                         Capsule().fill(tint).frame(width: max(4, geo.size.width * fraction))
                     }
                     .frame(height: hovering || dragFraction != nil ? 6 : 4)
@@ -168,7 +175,10 @@ struct Scrubber: View {
                             }
                     )
                 }
-                .frame(height: 10)
+                // A full hit target tall (24 pt) for the pointer, while the layout keeps the
+                // slim 10 pt row: the extra height overlaps the labels around it.
+                .frame(height: DS.Size.minHitTarget)
+                .padding(.vertical, -(DS.Size.minHitTarget - 10) / 2)
                 HStack {
                     Text(Format.clock(fraction * info.duration))
                     Spacer()
@@ -181,6 +191,15 @@ struct Scrubber: View {
         }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
+        // A slider for VoiceOver: it reads the position and moves 10 seconds a step.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playback position")
+        .accessibilityValue("\(Format.clock(info.position(at: Date()))) of \(Format.clock(info.duration))")
+        .accessibilityAdjustableAction { direction in
+            guard info.duration > 0 else { return }
+            let step: TimeInterval = direction == .increment ? 10 : -10
+            onSeek(min(max(info.position(at: Date()) + step, 0), info.duration))
+        }
     }
 }
 
@@ -287,12 +306,25 @@ struct EventRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { calendar.open(event) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens it in Calendar")
+        .accessibilityAction { calendar.open(event) }
+        .accessibilityAction(named: "Join") { if event.meeting != nil { calendar.join(event) } }
     }
 
-    private func timeText(now: Date) -> String {
+    /// Made once: building a DateFormatter loads locale data, and this runs in `body`.
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
         formatter.timeStyle = .short
         formatter.dateStyle = .none
+        return formatter
+    }()
+
+    private func timeText(now: Date) -> String {
+        let formatter = Self.timeFormatter
         let range = "\(formatter.string(from: event.start)) – \(formatter.string(from: event.end))"
         if event.isHappening(at: now) { return "Now · ends \(Format.relative(from: now, to: event.end))" }
         if !Calendar.current.isDateInToday(event.start) { return "Tomorrow · \(range)" }
@@ -315,9 +347,12 @@ struct ReminderRow: View {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .font(.body)
                     .foregroundStyle(reminder.color)
+                    .frame(minWidth: DS.Size.minHitTarget, minHeight: DS.Size.minHitTarget)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Mark as completed")
+            .accessibilityLabel("Complete \(reminder.title)")
             Text(reminder.title)
                 .font(.subheadline)
                 .foregroundStyle(done ? Color.islandTertiary : Color.islandPrimary)
@@ -372,13 +407,13 @@ struct BatteryGlyph: View {
         GeometryReader { geo in
             HStack(spacing: 1) {
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3).stroke(Color.white.opacity(0.45), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 3).stroke(Color.islandTertiary, lineWidth: 1)
                     RoundedRectangle(cornerRadius: 1.5)
                         .fill(color)
                         .frame(width: max(1, (geo.size.width - 5) * CGFloat(min(max(level, 0), 1))))
                         .padding(1.5)
                 }
-                RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.45)).frame(width: 1.5, height: geo.size.height * 0.4)
+                RoundedRectangle(cornerRadius: 1).fill(Color.islandTertiary).frame(width: 1.5, height: geo.size.height * 0.4)
             }
         }
     }

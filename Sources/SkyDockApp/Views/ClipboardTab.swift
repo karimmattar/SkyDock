@@ -10,6 +10,8 @@ struct ClipboardTab: View {
     @EnvironmentObject var dock: DockController
     @State private var query = ""
     @State private var selectedID: UUID?
+    /// A clear chosen from the menu, waiting for its confirmation (nil: none). true keeps pinned items.
+    @State private var pendingClear: Bool?
 
     private var results: [ClipboardItem] { clipboard.search(query) }
 
@@ -35,8 +37,8 @@ struct ClipboardTab: View {
                             clipboard.isPaused.toggle()
                         }
                         Menu {
-                            Button("Clear History (Keep Pinned)") { clipboard.clear(keepPinned: true) }
-                            Button("Clear Everything") { clipboard.clear(keepPinned: false) }
+                            Button("Clear History (Keep Pinned)…") { pendingClear = true }
+                            Button("Clear Everything…") { pendingClear = false }
                         } label: {
                             Image(systemName: "ellipsis.circle").font(.body.weight(.semibold))
                         }
@@ -47,6 +49,7 @@ struct ClipboardTab: View {
                         .help("More")
                         .accessibilityLabel("Clipboard options")
                     }
+                    if let keepPinned = pendingClear { clearConfirmation(keepPinned: keepPinned) }
                     list
                 }
                 .frame(maxWidth: .infinity)
@@ -54,6 +57,30 @@ struct ClipboardTab: View {
                     .frame(width: 250)
             }
         }
+    }
+
+    /// Asks in place before clearing: sheets and alerts don't suit the island.
+    private func clearConfirmation(keepPinned: Bool) -> some View {
+        let count = keepPinned ? clipboard.items.filter { !$0.pinned }.count : clipboard.items.count
+        return HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+                .accessibilityHidden(true)
+            Text(count == 1 ? "Delete 1 item\(keepPinned ? " (pinned stay)" : "")?"
+                 : "Delete \(count) items\(keepPinned ? " (pinned stay)" : "")?")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.islandPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            PillButton(title: "Cancel") { pendingClear = nil }
+            PillButton(title: "Delete", tint: .failure, prominent: true) {
+                clipboard.clear(keepPinned: keepPinned)
+                pendingClear = nil
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle.continuous(DS.Radius.control).fill(Color.islandFill))
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
@@ -80,6 +107,8 @@ struct ClipboardTab: View {
                                 }
                                 .accessibilityAddTraits(item.id == selected?.id ? [.isButton, .isSelected] : .isButton)
                                 .accessibilityAction { choose(item) }
+                                .accessibilityAction(named: item.pinned ? "Unpin" : "Pin") { clipboard.togglePin(item) }
+                                .accessibilityAction(named: "Delete") { clipboard.delete(item) }
                         }
                     }
                     .padding(.bottom, 8)
@@ -135,7 +164,7 @@ struct ClipboardRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.white.opacity(0.09) : .clear))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.islandFill : .clear))
         .contentShape(Rectangle())
     }
 
@@ -153,7 +182,7 @@ struct ClipboardRow: View {
             let rgba = RGBA(hex: hex)
             RoundedRectangle(cornerRadius: 5)
                 .fill(rgba.map { Color(.sRGB, red: $0.r, green: $0.g, blue: $0.b, opacity: $0.a) } ?? .gray)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.25), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.islandStroke, lineWidth: 0.5))
                 .frame(width: 16, height: 16)
         default:
             if item.kind == .hexColor, let rgba = item.text.flatMap(RGBA.init(hex:)) {
@@ -173,7 +202,7 @@ struct ClipboardRow: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.islandSecondary)
             .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.islandCard))
     }
 }
 
@@ -276,18 +305,23 @@ struct ClipboardDetail: View {
                 RoundedRectangle(cornerRadius: 10)
                     .fill(Color(.sRGB, red: rgba.r, green: rgba.g, blue: rgba.b, opacity: rgba.a))
                     .frame(width: 46, height: 46)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.2), lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 3) {
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.islandStroke, lineWidth: 0.5))
+                // Each value is its own copy button, a full hit target tall.
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach([rgba.hexString, rgba.rgbString, rgba.hslString], id: \.self) { value in
                         Button {
                             clipboard.copyText(value)
                         } label: {
                             Text(value).font(.system(.caption, design: .monospaced)).foregroundStyle(Color.islandPrimary)
+                                .padding(.horizontal, 4)
+                                .frame(minHeight: DS.Size.minHitTarget)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: 6))
                         .help("Copy \(value)")
+                        .accessibilityLabel("Copy \(value)")
                     }
                 }
+                .padding(.leading, -4)
             }
         }
     }
@@ -319,7 +353,7 @@ struct ClipboardDetail: View {
                             .foregroundStyle(Color.islandPrimary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                            .background(Capsule().fill(Color.islandFill))
                         }
                         .buttonStyle(.plain)
                     }

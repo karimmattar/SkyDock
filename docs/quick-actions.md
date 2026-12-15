@@ -69,7 +69,7 @@ While an action runs, a small spinner shows beside the notch.
 <p align="center"><img src="images/settings-quick-actions.png" width="680" alt="SkyDock Settings, Quick Actions page"></p>
 
 Reorder actions with **▲ ▼**, change one with **Edit** and delete one with the trash button.
-**Restore Defaults** brings back the original set.
+**Restore Defaults…** brings back the original set. Both ask first.
 
 ## Good to know
 

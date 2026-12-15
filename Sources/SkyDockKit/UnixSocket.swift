@@ -260,6 +260,18 @@ public enum UnixSocket {
         #endif
     }
 
+    /// True when the peer runs as this user. On macOS a peer whose uid can't be read is
+    /// refused (fail closed); elsewhere the socket's 0600 mode inside a 0700 folder decides.
+    public static func isSameUserPeer(_ fd: Int32) -> Bool {
+        #if canImport(Darwin)
+        guard let uid = peerUID(fd) else { return false }
+        return uid == getuid()
+        #else
+        if let uid = peerUID(fd) { return uid == getuid() }
+        return true
+        #endif
+    }
+
     /// Serves one accepted connection: read request, ask `handler`, write response, close.
     /// The handler is invoked synchronously on the calling thread.
     public static func serve(connection fd: Int32, timeout: Double = 2, handler: (IPCRequest) -> IPCResponse) {
@@ -267,7 +279,7 @@ public enum UnixSocket {
         disableSigPipe(fd)
         setTimeout(fd, seconds: timeout)
         let response: IPCResponse
-        if let uid = peerUID(fd), uid != getuid() {
+        if !isSameUserPeer(fd) {
             response = .failure("Permission denied")
         } else {
             do {

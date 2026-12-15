@@ -136,6 +136,7 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 760, minHeight: 520)
+        .capsuleButtons()
     }
 
     private var sidebar: some View {
@@ -185,7 +186,7 @@ struct SettingsView: View {
         case .activities: ActivitiesSettings()
         case .clipboard: ClipboardSettings()
         case .developer: DeveloperSettings()
-        case .agents: AgentSettings()
+        case .agents: AgentSettings(agents: services.agents)
         case .agentHub: AgentHubSettings(hub: services.hub)
         case .timers: TimerSettings()
         case .actions: QuickActionsSettings()
@@ -235,6 +236,19 @@ struct SettingsGroup<Content: View>: View {
                     .padding(.horizontal, DS.Space.s + 2)   // in line with the rows and the header
             }
         }
+    }
+}
+
+/// The title of the settings row a control sits in, so a control whose label is hidden still
+/// has a name for VoiceOver.
+private struct SettingRowTitleKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
+extension EnvironmentValues {
+    var settingRowTitle: String {
+        get { self[SettingRowTitleKey.self] }
+        set { self[SettingRowTitleKey.self] = newValue }
     }
 }
 
@@ -431,11 +445,15 @@ struct BehaviorSettings: View {
             SettingsGroup(title: "Opening") {
                 ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
                 SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
-                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200).accessibilityLabel("Hover delay")
+                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200)
+                        .accessibilityLabel("Hover delay")
+                        .accessibilityValue("\(Int(settings.prefs.hoverDelay * 1000)) milliseconds")
                 }
                 .disabled(!settings.prefs.openOnHover)
                 SettingRow(title: "Close delay", subtitle: "\(Int(settings.prefs.collapseDelay * 1000)) ms after the pointer leaves") {
-                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200).accessibilityLabel("Close delay")
+                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200)
+                        .accessibilityLabel("Close delay")
+                        .accessibilityValue("\(Int(settings.prefs.collapseDelay * 1000)) milliseconds")
                 }
             }
             SettingsGroup(title: "Tabs") {
@@ -519,7 +537,9 @@ struct ActivitiesSettings: View {
             }
             SettingsGroup(title: "Details") {
                 SettingRow(title: "Banner duration", subtitle: String(format: "%.1f s", settings.prefs.bannerDuration)) {
-                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200).accessibilityLabel("Banner duration")
+                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200)
+                        .accessibilityLabel("Banner duration")
+                        .accessibilityValue(String(format: "%.1f seconds", settings.prefs.bannerDuration))
                 }
                 ToggleRow(title: "Keep showing media while paused", isOn: $settings.prefs.showMediaWhenPaused)
                 SettingRow(title: "Announce meetings", subtitle: "\(settings.prefs.meetingLeadMinutes) minutes before they start") {
@@ -614,6 +634,8 @@ struct ClipboardSettings: View {
                             settings.prefs.clipboardExcludedApps.removeAll { $0 == bundle }
                         } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
+                        .help("Record from this app again")
+                        .accessibilityLabel("Stop excluding \(NSWorkspace.shared.appName(bundleID: bundle) ?? bundle)")
                     }
                 }
                 HStack {
@@ -725,15 +747,41 @@ struct DeveloperSettings: View {
 // MARK: - Agents
 
 struct AgentSettings: View {
+    @ObservedObject var agents: AgentService
     @EnvironmentObject var settings: SettingsStore
+    /// What the last switch did, in the CLI's words (or why it couldn't).
+    @State private var result: String?
+    @State private var busy: AgentKind?
 
     var body: some View {
         SettingsPage {
+            SettingsGroup(title: "Terminal Sessions", footer: footer) {
+                ForEach(AgentKind.hookable, id: \.self) { agent in
+                    SettingRow(title: agent.displayName, subtitle: location(agent)) {
+                        if busy == agent {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Toggle(agent.displayName, isOn: hooks(for: agent))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
+                        }
+                    }
+                }
+                SettingRow(title: "Other agents (Cursor, Aider, opencode, Copilot…)",
+                           subtitle: "In the agent's hook or notification settings, run skydock agent-hook <name> with the event JSON on stdin.") {
+                    EmptyView()
+                }
+            }
             SettingsGroup(title: "Notifications",
-                          footer: "For chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → Agent Hub.") {
-                ToggleRow(title: "When an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
-                ToggleRow(title: "When an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
-                ToggleRow(title: "Play a sound", isOn: $settings.prefs.agentSound)
+                          footer: "For terminal sessions and for chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → Agent Hub.") {
+                // One switch per behavior: "needs your input" alerts (sound and haptic), the
+                // "finished" banner, and whether either of them makes a sound.
+                ToggleRow(title: "Alert when an agent needs your input",
+                          subtitle: "When a session or a chat waits for you. The Agent Hub's approval card shows either way.",
+                          isOn: $settings.prefs.agentNotifyOnWaiting)
+                ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
+                ToggleRow(title: "Play a sound", subtitle: "With either of the two above.", isOn: $settings.prefs.agentSound)
+                    .disabled(!settings.prefs.agentNotifyOnWaiting && !settings.prefs.agentNotifyOnDone)
             }
             SettingsGroup(title: "Usage & Limits",
                           footer: "Read only on this Mac, from ~/.claude/projects and ~/.codex/sessions; nothing is sent anywhere. The dollar figure is what the same tokens would cost at public API prices, not what your plan charges. Also in Terminal: skydock usage") {
@@ -745,6 +793,36 @@ struct AgentSettings: View {
                           isOn: $settings.prefs.agentLimitWarnings)
                     .disabled(!settings.prefs.agentUsageEnabled)
             }
+        }
+        .onAppear { agents.refreshInstallState() }
+    }
+
+    private var footer: String {
+        if let result { return result }
+        return "See in the notch when Claude Code, Codex or Gemini CLI is working in a terminal, needs you, or finishes. "
+            + "Turning one on adds SkyDock's hook to that agent's settings file and keeps everything else in it; "
+            + "the file is backed up first. Hooks finish within 2 seconds and never hold up the agent, even when SkyDock isn't running. "
+            + "Restart a running agent for the change to reach it."
+    }
+
+    private func hooks(for agent: AgentKind) -> Binding<Bool> {
+        Binding(get: { agents.installed[agent] ?? false }, set: { install in
+            busy = agent
+            result = nil
+            agents.setHooks(agent, installed: install) { _, text in
+                busy = nil
+                let fallback = install ? "\(agent.displayName) sessions now show in the notch." : "\(agent.displayName)'s hooks are removed."
+                result = text.isEmpty ? fallback : text
+            }
+        })
+    }
+
+    private func location(_ agent: AgentKind) -> String {
+        switch agent {
+        case .claude: return "~/.claude/settings.json"
+        case .codex: return "~/.codex/config.toml (notify)"
+        case .gemini: return "~/.gemini/settings.json"
+        default: return ""
         }
     }
 }
@@ -759,16 +837,16 @@ struct TimerSettings: View {
         SettingsPage {
             SettingsGroup(title: "Pomodoro") {
                 SettingRow(title: "Focus", subtitle: "\(Int(settings.prefs.pomodoro.focusMinutes)) min") {
-                    Stepper("Focus", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
+                    Stepper("Focus minutes", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
                 }
                 SettingRow(title: "Short break", subtitle: "\(Int(settings.prefs.pomodoro.shortBreakMinutes)) min") {
-                    Stepper("Short break", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
+                    Stepper("Short break minutes", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
                 }
                 SettingRow(title: "Long break", subtitle: "\(Int(settings.prefs.pomodoro.longBreakMinutes)) min") {
-                    Stepper("Long break", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
+                    Stepper("Long break minutes", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
                 }
                 SettingRow(title: "Long break after", subtitle: "\(settings.prefs.pomodoro.sessionsBeforeLongBreak) focus sessions") {
-                    Stepper("Long break after", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
+                    Stepper("Focus sessions before a long break", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
                 }
             }
             SettingsGroup(title: "Presets", footer: "Minutes, separated by commas (up to 8).") {
@@ -854,6 +932,7 @@ struct QuickActionsSettings: View {
             } cancel: {
                 editing = nil
             }
+            .capsuleButtons()
         }
     }
 
@@ -863,8 +942,10 @@ struct QuickActionsSettings: View {
         return HStack(spacing: 2) {
             Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
                 .buttonStyle(.borderless).disabled(index == 0)
+                .help("Move up").accessibilityLabel("Move \(action.title) up")
             Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
                 .buttonStyle(.borderless).disabled(index >= actions.count - 1)
+                .help("Move down").accessibilityLabel("Move \(action.title) down")
         }
     }
 
@@ -906,6 +987,7 @@ struct QuickActionEditor: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(action.title.trimmed.isEmpty || action.value.trimmed.isEmpty)
             }
+            .sheetButtonSize()
         }
         .padding(20)
         .frame(width: 460)
@@ -917,7 +999,7 @@ struct QuickActionEditor: View {
 struct ShortcutSettings: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var services: AppServices
-    private static let islandKeys = [["⌘1 … ⌘9", "Switch tabs"], ["Esc", "Close the island"], ["⌘W", "Close the island"], ["⌘,", "Settings"]]
+    private static let islandKeys = [["⌘1 … ⌘9", "Switch tabs (⌘0: the tenth)"], ["Esc", "Close the island"], ["⌘W", "Close the island"], ["⌘,", "Settings"]]
 
     var body: some View {
         SettingsPage {
@@ -950,7 +1032,8 @@ struct ShortcutSettings: View {
                     }
                 }
             }
-            SettingsGroup(title: "While the island is open") {
+            SettingsGroup(title: "While the island is open",
+                          footer: "After you open the island with the shortcut or click it. When it opens on hover, your other app keeps the keyboard until you click the island.") {
                 ForEach(Self.islandKeys, id: \.self) { item in
                     HStack {
                         Text(item[0]).font(.system(.body, design: .monospaced)).frame(width: 90, alignment: .leading)

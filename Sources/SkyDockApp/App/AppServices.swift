@@ -20,6 +20,8 @@ final class AppServices: ObservableObject {
     let ports: PortsService
     let ssh = SSHService()
     let awake: KeepAwakeService
+    /// Coding agents running in a terminal, reported by the hooks turned on in Settings.
+    let agents: AgentService
     /// Chats, approvals and automations from SkyDock's agent service.
     let hub: AgentHub
     let usage: UsageService
@@ -61,6 +63,7 @@ final class AppServices: ObservableObject {
         battery = BatteryMonitor(activities: activities, settings: settings)
         ports = PortsService(activities: activities, settings: settings)
         awake = KeepAwakeService(activities: activities, settings: settings)
+        agents = AgentService(activities: activities, settings: settings)
         hub = AgentHub(activities: activities, settings: settings)
         usage = UsageService(settings: settings, activities: activities)
         systemActions = SystemActions(activities: activities, settings: settings, permissions: permissions)
@@ -69,6 +72,7 @@ final class AppServices: ObservableObject {
         quickActions = QuickActionsService(activities: activities, settings: settings)
         applyActivitySettings(settings.prefs)
         activities.actionHandler = { [weak self] action in self?.perform(action) }
+        agents.onTurnFinished = { [weak usage] in usage?.agentFinishedTurn() }
         hub.onTurnFinished = { [weak usage] in usage?.agentFinishedTurn() }
         hub.openChatHandler = { [weak self] id in self?.hubWindow.showChat(id) }
         hub.composeHandler = { [weak self] urls in self?.hubWindow.compose(urls) }
@@ -90,7 +94,7 @@ final class AppServices: ObservableObject {
         calendar.start()
         battery.start()
         ports.start()
-        removeLegacyAgentHooks()
+        agents.start()
         if settings.prefs.agentHubEnabled { hub.start() }
         hud.start()
         systemAlerts.start()
@@ -164,22 +168,7 @@ final class AppServices: ObservableObject {
 
     // MARK: Wiring
 
-    /// SkyDock 2.0 and earlier added hooks to coding agents' settings to show terminal sessions
-    /// in the notch; the Agent Hub replaced them. Takes them out, off the main thread.
-    private func removeLegacyAgentHooks() {
-        DispatchQueue.global(qos: .utility).async {
-            let result = Uninstaller.removeLegacyAgentHooks(home: NSHomeDirectory(),
-                                                            environment: ProcessInfo.processInfo.environment)
-            for config in result.removed {
-                Log.app.info("Removed SkyDock's old hooks from \(config.path, privacy: .public)")
-            }
-            for failure in result.failures {
-                Log.app.error("Couldn't remove SkyDock's old hooks from \(failure.path, privacy: .public): \(String(describing: failure.error), privacy: .public)")
-            }
-        }
-    }
-
-    /// Serves the `skydock` CLI and shell integration. Requests are decoded on
+    /// Serves the `skydock` CLI, shell integration and agent hooks. Requests are decoded on
     /// the server's queue and handled on the main thread, where all app state lives.
     private func startIPC() {
         let server = UnixSocketServer(path: IPC.socketPath()) { [weak self] request in

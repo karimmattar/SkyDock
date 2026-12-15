@@ -1,11 +1,12 @@
 import Foundation
 
-/// The hooks SkyDock 1.0 and 2.0 put in coding agents' settings (`skydock agent-hook <agent>`),
-/// which reported terminal sessions to the notch. SkyDock no longer installs them: the Agent Hub
-/// runs agents itself. This finds and removes them, at launch and when uninstalling, without
-/// disturbing anything else in those files (key order, other hooks, formatting of values).
-public enum LegacyAgentHooks {
-    /// The command word that marks SkyDock's hooks.
+/// Adds and removes SkyDock's hooks in coding agents' settings files without disturbing
+/// anything else in them (key order, unrelated hooks, formatting of values). The person turns
+/// them on and off in Settings → AI Agents (or with `skydock install-hooks`); SkyDock never
+/// adds them on its own. When the app moves, hooks that are already on are pointed at the new
+/// `skydock` so agents never call a missing program.
+public enum HookInstaller {
+    /// Marker used to recognize hooks we installed.
     public static let marker = "agent-hook"
 
     // MARK: Claude Code / Gemini CLI (JSON settings with matcher groups)
@@ -28,15 +29,45 @@ public enum LegacyAgentHooks {
         ("SessionEnd", nil),
     ]
 
-    /// The events SkyDock's hooks were added to in an agent's JSON settings.
+    /// Quotes a path for use inside a shell command string.
+    public static func shellQuote(_ s: String) -> String { Format.shellQuoted(s) }
+
+    public static func hookCommand(cliPath: String, agent: AgentKind) -> String {
+        "\(shellQuote(cliPath)) \(marker) \(agent.rawValue)"
+    }
+
+    /// The events SkyDock listens to in an agent's JSON settings.
     public static func events(for agent: AgentKind) -> [(event: String, matcher: String?)] {
         agent == .gemini ? geminiEvents : claudeEvents
     }
 
-    /// True when the settings still have one of SkyDock's hooks.
-    public static func isInstalled(in settings: JSONValue, events: [(event: String, matcher: String?)]) -> Bool {
+    /// How long the agent waits for a hook. The CLI exits within 2 seconds, so this is a backstop.
+    /// Gemini CLI reads hook timeouts in milliseconds, Claude Code in seconds.
+    static func timeout(for agent: AgentKind) -> String {
+        agent == .gemini ? "5000" : "5"
+    }
+
+    /// Returns true when the settings already contain a working SkyDock hook for every event.
+    public static func isInstalled(in settings: JSONValue, events: [(event: String, matcher: String?)],
+                                   agent: AgentKind) -> Bool {
         guard let hooks = settings["hooks"] else { return false }
-        return events.contains { containsSkyDockHook(hooks[$0.event]) }
+        guard events.allSatisfy({ containsSkyDockHook(hooks[$0.event]) }) else { return false }
+        return !needsRepair(settings, agent: agent)
+    }
+
+    /// True when SkyDock's hooks are present but the agent won't run them as written.
+    /// SkyDock 1.0 gave Gemini CLI a 5 ms timeout and didn't turn its hooks on.
+    public static func needsRepair(_ settings: JSONValue, agent: AgentKind) -> Bool {
+        guard agent == .gemini, let hooks = settings["hooks"] else { return false }
+        if hooks["enabled"] != .bool(true) || settings["tools"]?["enableHooks"] == .bool(false) { return true }
+        for (event, _) in geminiEvents {
+            for group in hooks[event]?.arrayValue ?? [] {
+                for hook in group["hooks"]?.arrayValue ?? [] where isSkyDockHook(hook) {
+                    if let ms = hook["timeout"]?.doubleValue, ms < 1_000 { return true }
+                }
+            }
+        }
+        return false
     }
 
     static func containsSkyDockHook(_ groups: JSONValue?) -> Bool {
@@ -49,6 +80,46 @@ public enum LegacyAgentHooks {
     static func isSkyDockHook(_ hook: JSONValue) -> Bool {
         guard let command = hook["command"]?.stringValue else { return false }
         return command.contains(" \(marker) ") && command.lowercased().contains("skydock")
+    }
+
+    /// Installs (idempotently) SkyDock hooks into a Claude/Gemini style settings document.
+    /// Existing SkyDock hooks are replaced so the CLI path stays current. For Gemini CLI, which
+    /// runs no hooks until they're switched on, this also sets `hooks.enabled` (and
+    /// `tools.enableHooks`, which older versions need).
+    public static func install(into settings: JSONValue, command: String,
+                               events: [(event: String, matcher: String?)],
+                               agent: AgentKind) -> JSONValue {
+        var root = settings
+        if case .null = root { root = .object([]) }
+        guard case .object = root else { return settings }
+        let cleaned = uninstall(from: root, events: events)
+        var hooks = cleaned["hooks"] ?? .object([])
+        if hooks.objectValue == nil { hooks = .object([]) }
+
+        for (event, matcher) in events {
+            var groups = hooks[event]?.arrayValue ?? []
+            var group: [(key: String, value: JSONValue)] = []
+            if let matcher { group.append((key: "matcher", value: .string(matcher))) }
+            group.append((key: "hooks", value: .array([
+                .object([
+                    (key: "type", value: .string("command")),
+                    (key: "command", value: .string(command)),
+                    (key: "timeout", value: .number(timeout(for: agent))),
+                ]),
+            ])))
+            groups.append(.object(group))
+            hooks = hooks.setting(event, to: .array(groups))
+        }
+        var result = cleaned
+        if agent == .gemini {
+            hooks = hooks.setting("enabled", to: .bool(true))
+            var tools = result["tools"] ?? .object([])
+            if tools.objectValue == nil { tools = .object([]) }
+            if tools["enableHooks"] != .bool(true) {
+                result = result.setting("tools", to: tools.setting("enableHooks", to: .bool(true)))
+            }
+        }
+        return result.setting("hooks", to: hooks)
     }
 
     /// Removes every SkyDock hook (and any matcher group left empty) from the document.
@@ -80,15 +151,64 @@ public enum LegacyAgentHooks {
         return settings.setting("hooks", to: newHooks)
     }
 
+    // MARK: Repairing hooks after the app moves
+
+    /// The `skydock` executable that SkyDock's hooks in `settings` call, or nil when it has none.
+    /// The app compares it with the file system on launch: hooks that point at a copy that no
+    /// longer exists (the app was moved or renamed) are reinstalled.
+    public static func installedHookExecutable(in settings: JSONValue,
+                                               events: [(event: String, matcher: String?)]) -> String? {
+        guard let hooks = settings["hooks"] else { return nil }
+        for (event, _) in events {
+            for group in hooks[event]?.arrayValue ?? [] {
+                for hook in group["hooks"]?.arrayValue ?? [] where isSkyDockHook(hook) {
+                    if let command = hook["command"]?.stringValue, let path = executable(ofHookCommand: command) {
+                        return path
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The executable of a command built by `hookCommand`: the (possibly quoted) first word.
+    static func executable(ofHookCommand command: String) -> String? {
+        guard let range = command.range(of: " \(marker) ") else { return nil }
+        let word = String(command[..<range.lowerBound])
+        if word.count >= 2, word.hasPrefix("'"), word.hasSuffix("'") {
+            return String(word.dropFirst().dropLast()).replacingOccurrences(of: "'\\''", with: "'")
+        }
+        return word.isEmpty ? nil : word
+    }
+
+    /// The executable in SkyDock's Codex `notify` line, or nil when there is none.
+    public static func installedCodexExecutable(config: String) -> String? {
+        guard let notify = codexNotify(in: config.components(separatedBy: "\n")),
+              let items = notify.items, isSkyDockNotify(items) else { return nil }
+        return items[0].isEmpty ? nil : items[0]
+    }
+
     // MARK: Codex (~/.codex/config.toml `notify = [...]`)
     //
     // Codex runs one `notify` program and appends the event JSON as its last argument. When
-    // another program already had that slot, SkyDock went in front of it and passed every event
+    // another program already has that slot, SkyDock goes in front of it and passes every event
     // on: `notify = [skydock, "agent-hook", "codex", "--then", <their program and arguments>]`.
     // Removing SkyDock puts their line back as it was.
 
+    public enum CodexResult: Equatable {
+        case updated(String)
+        /// `notify` is set to something SkyDock can't read (not an array of strings); left alone.
+        case conflict(existing: String)
+    }
+
     /// Separates SkyDock's own arguments from the program it passes Codex's events on to.
     public static let chainFlag = "--then"
+
+    public static func codexNotifyLine(cliPath: String, chained: [String] = []) -> String {
+        var items = [cliPath, marker, "codex"]
+        if !chained.isEmpty { items += [chainFlag] + chained }
+        return notifyLine(items)
+    }
 
     static func notifyLine(_ items: [String]) -> String {
         "notify = [" + items.map(tomlString).joined(separator: ", ") + "]"
@@ -216,6 +336,33 @@ public enum LegacyAgentHooks {
         return (items, lastLine)
     }
 
+    /// Inserts/updates the top-level `notify` key. TOML requires top-level keys to come
+    /// before the first `[table]`, so a new line goes above the first table header.
+    public static func installCodex(config: String, cliPath: String) -> CodexResult {
+        var lines = config.components(separatedBy: "\n")
+        if let notify = codexNotify(in: lines) {
+            guard let items = notify.items else {
+                return .conflict(existing: lines[notify.lines.lowerBound].trimmingCharacters(in: .whitespaces))
+            }
+            let chained = isSkyDockNotify(items) ? chainedProgram(items) : items
+            let newLine = codexNotifyLine(cliPath: cliPath, chained: chained)
+            if notify.lines.count == 1, lines[notify.lines.lowerBound] == newLine { return .updated(config) }
+            lines.replaceSubrange(notify.lines, with: [newLine])
+            return .updated(lines.joined(separator: "\n"))
+        }
+        let newLine = codexNotifyLine(cliPath: cliPath)
+        if let firstTable = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("[") }) {
+            lines.insert(contentsOf: [newLine, ""], at: firstTable)
+        } else if let last = lines.last, last.isEmpty, lines.count > 1 {
+            lines.insert(newLine, at: lines.count - 1)
+        } else if lines == [""] {
+            lines = [newLine, ""]
+        } else {
+            lines.append(newLine)
+        }
+        return .updated(lines.joined(separator: "\n"))
+    }
+
     /// Removes SkyDock's `notify`, putting back the program it was passing events on to.
     public static func uninstallCodex(config: String) -> String {
         var lines = config.components(separatedBy: "\n")
@@ -236,5 +383,13 @@ public enum LegacyAgentHooks {
         guard trimmedLine.hasPrefix("notify") else { return false }
         let rest = trimmedLine.dropFirst("notify".count).trimmingCharacters(in: .whitespaces)
         return rest.hasPrefix("=")
+    }
+}
+
+extension HookInstaller {
+    /// True when SkyDock's Codex hook passes events on to another notify program.
+    public static func codexKeepsOtherProgram(config: String) -> Bool {
+        guard let items = codexNotify(in: config.components(separatedBy: "\n"))?.items else { return false }
+        return !chainedProgram(items).isEmpty
     }
 }

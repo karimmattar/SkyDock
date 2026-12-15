@@ -55,6 +55,7 @@ public struct HTTPResponse: Sendable {
         case 403: return "Forbidden"
         case 404: return "Not Found"
         case 405: return "Method Not Allowed"
+        case 408: return "Request Timeout"
         case 411: return "Length Required"
         case 413: return "Payload Too Large"
         case 415: return "Unsupported Media Type"
@@ -91,6 +92,8 @@ public enum HTTPParseError: Error, Equatable {
     case bodyTooLarge
     case lengthRequired
     case unsupportedEncoding
+    /// The whole request didn't arrive within the read deadline (a slow or stalled client).
+    case timedOut
 }
 
 public enum HTTPRequestParser {
@@ -131,8 +134,10 @@ public enum HTTPRequestParser {
 /// A small HTTP/1.1 server for SkyDock's MCP endpoint, webhooks and A2A server.
 ///
 /// One request per connection (`Connection: close`), bodies only with `Content-Length`,
-/// bounded header and body sizes, a read deadline, and a cap on concurrent connections. It
-/// binds the address it's given; the MCP endpoint always uses 127.0.0.1.
+/// bounded header and body sizes, a deadline for the whole request (so a client that trickles
+/// bytes can't hold a slot), a send timeout, and a cap on concurrent connections. Its sockets
+/// are close-on-exec, so agents the daemon starts never inherit them. It binds the address
+/// it's given; the MCP endpoint always uses 127.0.0.1.
 public final class HTTPServer: @unchecked Sendable {
     public typealias Handler = (HTTPRequest, @escaping (HTTPResponse) -> Void) -> Void
 
@@ -176,6 +181,7 @@ public final class HTTPServer: @unchecked Sendable {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         #endif
         guard fd >= 0 else { throw UnixSocketError.socketFailed(errno) }
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
         var one: Int32 = 1
         _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
@@ -233,25 +239,39 @@ public final class HTTPServer: @unchecked Sendable {
                 return
             }
             _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
+            _ = fcntl(client, F_SETFD, FD_CLOEXEC)
             UnixSocket.disableSigPipe(client)
+            Self.setSendTimeout(client, seconds: 5)
             guard slots.wait(timeout: .now()) == .success else {
-                _ = JSONRPCPeer.writeAll(client, HTTPResponse.text(503, "Busy").serialized())
-                close(client)
+                // Answer off the accept queue: a client that doesn't read must not stall it.
+                clientQueue.async {
+                    Self.setSendTimeout(client, seconds: 0.2)
+                    _ = JSONRPCPeer.writeAll(client, HTTPResponse.text(503, "Busy").serialized())
+                    close(client)
+                }
                 continue
             }
             clientQueue.async { [self] in serve(client) }
         }
     }
 
+    static func setSendTimeout(_ fd: Int32, seconds: Double) {
+        var tv = timeval(tv_sec: Int(seconds), tv_usec: suseconds_t((seconds - Double(Int(seconds))) * 1_000_000))
+        _ = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+    }
+
     private func serve(_ fd: Int32) {
-        UnixSocket.setTimeout(fd, seconds: readTimeout)
+        // The response is written, the socket closed and the slot given back exactly once,
+        // whatever the handler does.
+        let once = ResponseOnce()
         let finish: (HTTPResponse) -> Void = { [slots] response in
+            guard once.claim() else { return }
             _ = JSONRPCPeer.writeAll(fd, response.serialized())
             close(fd)
             slots.signal()
         }
         do {
-            let request = try readRequest(fd)
+            let request = try readRequest(fd, deadline: Date().addingTimeInterval(readTimeout))
             handler(request, finish)
         } catch let error as HTTPParseError {
             let status: Int
@@ -261,23 +281,42 @@ public final class HTTPServer: @unchecked Sendable {
             case .lengthRequired: status = 411
             case .unsupportedEncoding: status = 501
             case .malformed: status = 400
+            case .timedOut: status = 408
             }
             finish(.text(status, HTTPResponse.reason(status)))
         } catch {
-            close(fd)
-            slots.signal()
+            if once.claim() {
+                close(fd)
+                slots.signal()
+            }
         }
     }
 
-    private func readRequest(_ fd: Int32) throws -> HTTPRequest {
+    /// Reads with a receive timeout that shrinks to what's left of `deadline`, so the whole
+    /// request must arrive in time, not just each piece of it.
+    private func receive(_ fd: Int32, into buffer: inout [UInt8], max count: Int, deadline: Date) throws -> Int {
+        while true {
+            let left = deadline.timeIntervalSinceNow
+            guard left > 0 else { throw HTTPParseError.timedOut }
+            UnixSocket.setTimeout(fd, seconds: max(0.05, left))
+            let n = buffer.withUnsafeMutableBytes { recv(fd, $0.baseAddress, min($0.count, count), 0) }
+            if n < 0 {
+                if errno == EINTR { continue }
+                if errno == EAGAIN || errno == EWOULDBLOCK { throw HTTPParseError.timedOut }
+                throw HTTPParseError.malformed
+            }
+            guard n > 0 else { throw HTTPParseError.malformed }
+            return n
+        }
+    }
+
+    private func readRequest(_ fd: Int32, deadline: Date) throws -> HTTPRequest {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 16_384)
         let separator = Data([13, 10, 13, 10])
         var headEnd: Range<Data.Index>?
         while headEnd == nil {
-            let n = buffer.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
-            if n < 0, errno == EINTR { continue }
-            guard n > 0 else { throw HTTPParseError.malformed }
+            let n = try receive(fd, into: &buffer, max: buffer.count, deadline: deadline)
             data.append(contentsOf: buffer[0..<n])
             headEnd = data.range(of: separator)
             if headEnd == nil, data.count > HTTPRequestParser.maxHeaderBytes { throw HTTPParseError.headersTooLarge }
@@ -299,13 +338,25 @@ public final class HTTPServer: @unchecked Sendable {
         }
         guard length <= maxBodyBytes else { throw HTTPParseError.bodyTooLarge }
         while body.count < length {
-            let n = buffer.withUnsafeMutableBytes { recv(fd, $0.baseAddress, min($0.count, length - body.count), 0) }
-            if n < 0, errno == EINTR { continue }
-            guard n > 0 else { throw HTTPParseError.malformed }
+            let n = try receive(fd, into: &buffer, max: length - body.count, deadline: deadline)
             body.append(contentsOf: buffer[0..<n])
         }
         if body.count > length { body = body.prefix(length) }
         let target = HTTPRequestParser.splitTarget(head.target)
         return HTTPRequest(method: head.method, path: target.path, query: target.query, headers: head.headers, body: body)
+    }
+}
+
+/// Lets exactly one caller through.
+final class ResponseOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var used = false
+
+    func claim() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if used { return false }
+        used = true
+        return true
     }
 }

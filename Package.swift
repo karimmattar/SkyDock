@@ -1,4 +1,4 @@
-// swift-tools-version:5.9
+// swift-tools-version:6.0
 //
 // SkyDock — a free, open-source live island for the MacBook notch.
 //
@@ -106,5 +106,7 @@ let package = Package(
     ],
     products: products,
     targets: targets,
-    swiftLanguageVersions: [.v5]
+    // Swift 6 toolchain (Swift Testing needs it), Swift 5 language mode until the sources move
+    // to strict concurrency checking.
+    swiftLanguageModes: [.v5]
 )

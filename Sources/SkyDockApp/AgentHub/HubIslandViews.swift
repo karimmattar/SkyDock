@@ -25,6 +25,7 @@ struct ProviderBadgeRow: View {
 struct ProviderBadgeView: View {
     let badge: ProviderBadge
     var size: CGFloat = 18
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
         ZStack {
@@ -38,6 +39,29 @@ struct ProviderBadgeView: View {
             AgentIcon(kind: badge.kind, size: size * 0.72)
         }
         .frame(width: size + 5, height: size + 5)
+        .overlay(alignment: .topTrailing) {
+            // Waiting is a yellow ring: with Differentiate Without Color, a hand says it too.
+            if differentiateWithoutColor && badge.waiting {
+                StatusGlyph(symbol: "hand.raised.fill", tint: .warning, size: size * 0.5)
+            }
+        }
+    }
+}
+
+/// A small symbol on an icon's corner, for states otherwise shown only by color.
+struct StatusGlyph: View {
+    let symbol: String
+    let tint: Color
+    var size: CGFloat = 9
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.62, weight: .bold))
+            .foregroundStyle(Color.islandBackground)
+            .frame(width: size, height: size)
+            .background(Circle().fill(tint))
+            .offset(x: size * 0.25, y: -size * 0.25)
+            .accessibilityHidden(true)
     }
 }
 
@@ -164,6 +188,7 @@ private struct ApprovalButton: View {
     let prominent: Bool
     let enabled: Bool
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -177,40 +202,67 @@ private struct ApprovalButton: View {
         }
         .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: 100, prominent: true,
                                        tint: prominent ? tint : (tint == .white ? .white : tint), fillStrength: prominent ? 1 : 0.6))
+        // The button style dims a disabled button itself.
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
-        .animation(DS.Motion.content, value: enabled)
+        .animation(reduceMotion ? nil : DS.Motion.content, value: enabled)
     }
 }
 
 // MARK: - Agents tab
 
-/// The Agents tab's main card: the Agent Hub's chats and automations.
+/// The Agents tab's main card: the Agent Hub's chats and automations, and coding agents
+/// running in a terminal once their hooks are on (Settings → AI Agents).
 struct AgentHubCard: View {
     @ObservedObject var hub: AgentHub
+    @ObservedObject var agents: AgentService
+    var openAgentSettings: () -> Void = {}
     @State private var page = Page.chats
+    /// The page a newly shown card opens on (snapshots only).
+    static var initialPage: Page?
 
     enum Page: String, CaseIterable {
-        case chats = "Chats", automations = "Automations"
+        case chats = "Chats", automations = "Automations", terminal = "Terminal"
     }
+
+    /// Terminal shows once hooks are on, a session has reported in, or an agent runs in a terminal.
+    private var showsTerminal: Bool { agents.isFollowingTerminals || !agents.detected.isEmpty }
+    private var pages: [Page] { showsTerminal ? Page.allCases : [.chats, .automations] }
+    private var shownPage: Page { pages.contains(page) ? page : .chats }
 
     var body: some View {
         Card(padding: 10) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
-                    PageSwitcher(pages: Page.allCases.map(\.rawValue),
-                                 selection: Binding(get: { page.rawValue }, set: { page = Page(rawValue: $0) ?? .chats }))
-                        .frame(maxWidth: 260)
+                    PageSwitcher(pages: pages.map(\.rawValue),
+                                 selection: Binding(get: { shownPage.rawValue }, set: { page = Page(rawValue: $0) ?? .chats }))
+                        .frame(maxWidth: showsTerminal ? 300 : 260)
                     Spacer(minLength: 0)
-                    if page == .chats {
+                    switch shownPage {
+                    case .chats:
                         IconButton(symbol: "square.and.pencil", size: 12, help: "New chat") { hub.compose(with: []) }
+                        IconButton(symbol: "macwindow", size: 12, help: "Open in a window") { hub.openChat(nil) }
+                    case .automations:
+                        IconButton(symbol: "macwindow", size: 12, help: "Open in a window") { hub.openChat(nil) }
+                    case .terminal:
+                        if agents.sessions.contains(where: { $0.state == .done || $0.state == .error || $0.state == .idle }) {
+                            IconButton(symbol: "checkmark.circle", size: 12, help: "Clear finished sessions") { agents.clearFinished() }
+                        }
+                        IconButton(symbol: "gearshape", size: 12, help: "Terminal session settings", action: openAgentSettings)
                     }
-                    IconButton(symbol: "macwindow", size: 12, help: "Open in a window") { hub.openChat(nil) }
                 }
-                switch page {
+                switch shownPage {
                 case .chats: content { HubChatsPage(hub: hub) }
                 case .automations: content { HubAutomationsPage(hub: hub) }
+                case .terminal: TerminalSessionsPage(agents: agents, openAgentSettings: openAgentSettings)
                 }
+            }
+        }
+        .onAppear {
+            if let initial = Self.initialPage {
+                page = initial
+            } else if hub.connection == .off, showsTerminal {
+                // With the hub off, terminal sessions are what this tab has to show.
+                page = .terminal
             }
         }
     }
@@ -228,7 +280,7 @@ struct AgentHubCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .off:
             EmptyStateView(symbol: "sparkles", title: "Agent Hub is off",
-                           message: "Turn it on in Settings → Agent Hub to run Claude, GPT, Gemini and Antigravity from here.")
+                           message: "Turn it on in Settings → Agent Hub to run Claude, GPT, Gemini and Antigravity from here. To follow agents you run in a terminal, turn on Terminal Sessions in Settings → AI Agents.")
         case let .failed(message):
             EmptyStateView(symbol: "exclamationmark.triangle", title: "The agent service isn't running", message: message,
                            actionTitle: "Try Again") { hub.restartService() }
@@ -337,7 +389,7 @@ struct HubChatRow: View {
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(dropTargeted ? DockTab.agents.tint.opacity(0.22)
-                      : waiting ? Color.warning.opacity(0.1) : (hovering ? Color.white.opacity(0.06) : Color.clear))
+                      : waiting ? Color.warning.opacity(0.1) : (hovering ? Color.islandFill : Color.clear))
         )
         .contentShape(Rectangle())
         .onHover { inside in
@@ -367,6 +419,7 @@ struct ChatStatusIcon: View {
     let chat: ChatSession
     let waiting: Bool
     var size: CGFloat = 22
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
         ZStack {
@@ -381,6 +434,14 @@ struct ChatStatusIcon: View {
             AgentIcon(kind: chat.provider.agentKind, size: size * 0.64)
         }
         .frame(width: size, height: size)
+        .overlay(alignment: .topTrailing) {
+            // Waiting and failed are rings told apart by color: add a symbol when color isn't enough.
+            if differentiateWithoutColor && waiting {
+                StatusGlyph(symbol: "hand.raised.fill", tint: .warning, size: size * 0.45)
+            } else if differentiateWithoutColor && chat.status == .error {
+                StatusGlyph(symbol: "exclamationmark", tint: .failure, size: size * 0.45)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if chat.transport == .a2a {
                 Image(systemName: "network")
@@ -463,7 +524,7 @@ struct HubAutomationRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hovering ? Color.white.opacity(0.06) : Color.clear))
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hovering ? Color.islandFill : Color.clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { hub.openAutomationsHandler?(item.id) }

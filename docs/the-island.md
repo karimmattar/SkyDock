@@ -45,11 +45,13 @@ telling you it's about to open.
 
 - **Tabs** run along the top: **Home, Shelf, Clipboard, Dev, Agents, Timer, System, Actions,
   Notes** and **Mirror**. Click one to switch.
-- **When you opened the island with <kbd>⌃⌥Space</kbd>**, press <kbd>⌘1</kbd>…<kbd>⌘9</kbd> to
-  switch tabs, <kbd>⌘,</kbd> for Settings and <kbd>Esc</kbd> or <kbd>⌘W</kbd> to close.
-- **A dot on a tab** means something is waiting: yellow on Agents when an Agent Hub chat needs you, a
-  colored dot on Timer while a timer runs, and a gray dot on Shelf while files are parked
-  there.
+- **When you opened the island with <kbd>⌃⌥Space</kbd>, or clicked in it**, press
+  <kbd>⌘1</kbd>…<kbd>⌘9</kbd> to switch tabs (<kbd>⌘0</kbd> for the tenth), <kbd>⌘,</kbd> for
+  Settings and <kbd>Esc</kbd> or <kbd>⌘W</kbd> to close. Opened by hovering, the app you're in
+  keeps the keyboard until you click.
+- **A mark on a tab** means something is going on: a yellow **!** on Agents when an Agent Hub
+  chat needs you (a dot while agents work), a colored dot on Timer while a timer runs, and a
+  gray dot on Shelf while files are parked there. VoiceOver reads what each one means.
 
 Choose which tabs you see, and their order, in **Settings → Tabs**. Hidden tabs keep working
 in the background; for example, the clipboard keeps recording. Choose the tab the island

@@ -322,7 +322,14 @@ public final class JSONRPCPeer: @unchecked Sendable {
                 let n = Glibc.write(fd, base + offset, raw.count - offset)
                 #endif
                 if n < 0 {
-                    if errno == EINTR || errno == EAGAIN { continue }
+                    if errno == EINTR { continue }
+                    if errno == EAGAIN || errno == EWOULDBLOCK {
+                        // A non-blocking descriptor that's full: wait until the other side reads
+                        // (up to 30 s) instead of spinning on the CPU.
+                        var ready = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                        let polled = poll(&ready, 1, 30_000)
+                        if polled > 0 || (polled < 0 && errno == EINTR) { continue }
+                    }
                     return false
                 }
                 offset += n

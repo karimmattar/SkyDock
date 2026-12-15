@@ -177,6 +177,8 @@ struct ProcessRow: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { confirmQuit = false }
                 } label: {
                     Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Color.failure)
+                        .frame(minWidth: DS.Size.minHitTarget, minHeight: DS.Size.minHitTarget)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Quit \(process.name) (pid \(process.pid))…")
@@ -190,5 +192,16 @@ struct ProcessRow: View {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        // Quit shows on hover only: VoiceOver gets it as an action (it still asks first).
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: confirmQuit ? "Confirm Quit \(process.name)" : "Quit \(process.name)…") {
+            if confirmQuit {
+                confirmQuit = false
+                _ = ProcessList.terminate(process.pid)
+            } else {
+                confirmQuit = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { confirmQuit = false }
+            }
+        }
     }
 }

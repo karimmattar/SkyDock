@@ -51,12 +51,17 @@ public enum ACP {
         public var description: String?
         /// `agent` (the agent handles it) or `terminal` (needs an interactive terminal).
         public var type: String
+        /// For terminal sign-ins: the program and arguments the agent asks the client to run
+        /// in a terminal (`_meta["terminal-auth"]`, or a `terminal` method's own `args`).
+        public var terminalCommand: [String]?
 
-        public init(id: String, name: String, description: String? = nil, type: String = "agent") {
+        public init(id: String, name: String, description: String? = nil, type: String = "agent",
+                    terminalCommand: [String]? = nil) {
             self.id = id
             self.name = name
             self.description = description
             self.type = type
+            self.terminalCommand = terminalCommand
         }
     }
 
@@ -107,8 +112,13 @@ public enum ACP {
             canFork = offered("fork")
             authMethods = (r["authMethods"]?.arrayValue ?? []).compactMap { m in
                 guard let id = m["id"]?.stringValue ?? m["methodId"]?.stringValue else { return nil }
+                var terminal: [String]?
+                if let meta = m[path: "_meta", "terminal-auth"], let command = meta["command"]?.stringValue, command.hasPrefix("/") {
+                    terminal = [command] + (meta["args"]?.stringArrayValue ?? [])
+                }
                 return AuthMethod(id: id, name: m["name"]?.stringValue ?? id,
-                                  description: m["description"]?.stringValue, type: m["type"]?.stringValue ?? "agent")
+                                  description: m["description"]?.stringValue, type: m["type"]?.stringValue ?? "agent",
+                                  terminalCommand: terminal)
             }
         }
     }
@@ -330,6 +340,8 @@ public enum ACP {
         /// Config options changed: the new mode and model, when they're among them.
         case configChanged(mode: String?, model: String?)
         case titleChanged(String)
+        /// What the session has used (context tokens) and cost so far.
+        case usage(ChatUsage)
         case ignored
     }
 
@@ -401,6 +413,11 @@ public enum ACP {
             let mode = current(options.first { $0["category"]?.stringValue == "mode" })
             let model = current(options.first(where: isModelOption))
             return mode == nil && model == nil ? .ignored : .configChanged(mode: mode, model: model)
+        case "usage_update":
+            let usage = ChatUsage(contextTokens: u["used"]?.intValue, contextSize: u["size"]?.intValue,
+                                  costAmount: u[path: "cost", "amount"]?.doubleValue,
+                                  costCurrency: u[path: "cost", "currency"]?.stringValue)
+            return usage == ChatUsage() ? .ignored : .usage(usage)
         default:
             return .ignored
         }
@@ -425,10 +442,15 @@ public enum ACP {
     public static func toolFacts(toolCall t: JSONValue) -> (paths: [String], command: String?) {
         let input = t["rawInput"]
         var paths: [String] = []
-        for key in ["file_path", "path", "absolute_path", "notebook_path", "source", "destination", "old_path", "new_path",
-                    "target", "dir_path"] {
-            if let value = input?[key]?.stringValue, !value.isEmpty { paths.append(value) }
+        for key in ["file_path", "filePath", "path", "absolute_path", "absolutePath", "notebook_path", "source", "destination",
+                    "old_path", "new_path", "oldPath", "newPath", "target", "dir_path", "dirPath", "directory", "dir", "cwd",
+                    "workdir"] {
+            if let value = input?[key]?.stringValue, !value.isEmpty { paths.append(Self.fileURLPath(value)) }
         }
+        for key in ["paths", "file_paths", "files"] {
+            for value in input?[key]?.stringArrayValue ?? [] where !value.isEmpty { paths.append(Self.fileURLPath(value)) }
+        }
+        if let uri = input?["uri"]?.stringValue, uri.hasPrefix("file://") { paths.append(Self.fileURLPath(uri)) }
         for location in t["locations"]?.arrayValue ?? [] {
             if let path = location["path"]?.stringValue { paths.append(path) }
         }
@@ -451,6 +473,22 @@ public enum ACP {
         }
         var seen = Set<String>()
         return (paths.filter { seen.insert($0).inserted }, command)
+    }
+
+    /// `file:///a/b` → `/a/b`; anything else unchanged.
+    static func fileURLPath(_ value: String) -> String {
+        guard value.hasPrefix("file://"), let url = URL(string: value), url.isFileURL else { return value }
+        return url.path
+    }
+
+    /// The MCP server and tool a permission request is for, when the agent says so in
+    /// structured form (Gemini's `_meta["gemini-cli"].mcp`).
+    public static func mcpIdentity(toolCall t: JSONValue) -> (server: String, tool: String)? {
+        guard let mcp = t[path: "_meta", "gemini-cli", "mcp"] else { return nil }
+        let server = mcp["serverName"]?.stringValue ?? mcp["server"]?.stringValue
+        let tool = mcp["toolName"]?.stringValue ?? mcp["tool"]?.stringValue ?? mcp["name"]?.stringValue
+        guard let server, let tool else { return nil }
+        return (server, tool)
     }
 
     /// "Run: pytest tests/auth", "Edit: auth.py", "Use github.create_issue": what the agent wants

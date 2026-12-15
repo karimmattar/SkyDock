@@ -94,8 +94,9 @@ while or when the screen locks. [More about Clipboard →](clipboard.md#settings
 
 ## AI Agents
 
-When to notify you about Agent Hub chats, and the usage panel with its limit warning.
-[More about AI usage →](ai-agents.md)
+Terminal Sessions (one switch each for Claude Code, Codex and Gemini CLI), when to notify you
+about sessions and Agent Hub chats, and the usage panel with its limit warning.
+[More about AI coding agents →](ai-agents.md)
 
 ## Agent Hub
 
@@ -107,7 +108,10 @@ When to notify you about Agent Hub chats, and the usage panel with its limit war
   installs: the version, its progress, and **Install**, **Update** or **Try Again**.
 - **Install and update agents for me**: on by default. Off, SkyDock installs an agent only when
   you click **Install**.
-- **Approvals**: keyboard shortcuts, a sound when an agent asks, and a banner when one finishes.
+- **Approvals**: keyboard shortcuts, **Alert when an agent needs your input** and **Banner
+  when an agent finishes**.
+- **Sign In…** beside an agent that needs it, and, once an API key is saved, whether chats and
+  automations sign in with your plan or the key.
 - **MCP tools**: SkyDock's own tools for other apps, your MCP servers, profiles and secrets.
 - **Remote agents**, and sharing your automations with other agents over A2A.
 
@@ -149,7 +153,7 @@ which of your features use it. [More about permissions →](permissions.md)
 
 - Everything SkyDock keeps, and everything it added to your Mac, with sizes.
 - **Export…** and **Import…** your settings as a file.
-- **Reset to Defaults**.
+- **Reset to Defaults…** (asks first).
 - **Erase All Data** and **Uninstall SkyDock**, each with its own button.
 
 [More about privacy and uninstalling →](privacy.md)

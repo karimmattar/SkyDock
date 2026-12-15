@@ -177,8 +177,7 @@ final class AdapterManager: @unchecked Sendable {
     /// Queues installs for the providers that need one; returns at once.
     func ensure(_ providers: [AgentProvider]) {
         for provider in providers {
-            guard let tested = testedVersion(provider), installed(provider)?.version != tested,
-                  state(provider).state != .installing else { continue }
+            guard testedVersion(provider) != nil, !isCurrent(provider), state(provider).state != .installing else { continue }
             queue.async { _ = try? self.installNow(provider, force: false) }
         }
     }
@@ -192,12 +191,32 @@ final class AdapterManager: @unchecked Sendable {
         }
     }
 
+    /// The lockfile's hash marks an install: a lockfile-only change (a security fix deep in the
+    /// tree, with the same top-level version) reinstalls too.
+    static let lockHashFile = ".skydock-lock-sha256"
+
+    func manifestLockHash(_ provider: AgentProvider) -> String? {
+        guard let manifests = manifestsDirectory else { return nil }
+        return try? Self.sha256(of: URL(fileURLWithPath: "\(manifests)/\(provider.rawValue)/package-lock.json"))
+    }
+
+    /// True when the tested version is installed from the lockfile that ships with this SkyDock.
+    func isCurrent(_ provider: AgentProvider) -> Bool {
+        guard let tested = testedVersion(provider), let current = installed(provider), current.version == tested else {
+            return false
+        }
+        guard let wanted = manifestLockHash(provider) else { return true }
+        let marker = "\(adaptersDirectory)/\(provider.rawValue)/\(current.version)/\(Self.lockHashFile)"
+        let have = (try? String(contentsOfFile: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return have == wanted
+    }
+
     private func installNow(_ provider: AgentProvider, force: Bool) throws -> Installed {
         guard let adapter = AdapterCatalog.adapter(for: provider), let manifests = manifestsDirectory,
               let version = testedVersion(provider) else {
             throw InstallError.notIncluded(provider)
         }
-        if !force, let current = installed(provider), current.version == version {
+        if !force, isCurrent(provider), let current = installed(provider), current.version == version {
             if state(provider).state != .idle { setState(provider, .idle, nil) }
             return current
         }
@@ -234,8 +253,13 @@ final class AdapterManager: @unchecked Sendable {
         }
 
         // Exactly the locked tree, every package checked against its integrity hash, and no
-        // install scripts: nothing from the registry runs while installing.
-        var env = environment.environment()
+        // install scripts: nothing from the registry runs while installing. Nothing inherited
+        // may change how node or npm run (NODE_OPTIONS can load code; npm_config_* can turn
+        // the flags below back off).
+        var env = environment.environment().filter { key, _ in
+            let lower = key.lowercased()
+            return !lower.hasPrefix("npm_config_") && !["node_options", "node_path", "npm_token"].contains(lower)
+        }
         let nodeFolder = (node.node as NSString).deletingLastPathComponent
         env["PATH"] = nodeFolder + ":" + (env["PATH"] ?? "/usr/bin:/bin")
         env["npm_config_update_notifier"] = "false"
@@ -258,6 +282,9 @@ final class AdapterManager: @unchecked Sendable {
             throw InstallError.verify("\(provider.agentName) \(version) didn't install completely. Try again.")
         }
 
+        if let hash = try? Self.sha256(of: URL(fileURLWithPath: "\(staging)/package-lock.json")) {
+            try? Data((hash + "\n").utf8).write(to: URL(fileURLWithPath: "\(staging)/\(Self.lockHashFile)"))
+        }
         let target = "\(folder)/\(version)"
         if fm.fileExists(atPath: target) {
             // Reinstalling the version in use: move it aside so agents still running keep their files.
@@ -469,13 +496,17 @@ final class AdapterManager: @unchecked Sendable {
         process.standardOutput = pipe
         process.standardError = pipe
         process.standardInput = FileHandle.nullDevice
-        var data = Data()
+        let output = SyncBox(Data())
         let reader = DispatchGroup()
         reader.enter()
         DispatchQueue.global(qos: .utility).async {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            output.mutate { $0 = data }
             reader.leave()
         }
+        // Set before `run()`: a program that exits at once would otherwise never signal.
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         do {
             try process.run()
         } catch {
@@ -483,16 +514,14 @@ final class AdapterManager: @unchecked Sendable {
             reader.wait()
             throw error
         }
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
         if finished.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
             if finished.wait(timeout: .now() + 5) == .timedOut { kill(process.processIdentifier, SIGKILL) }
             _ = reader.wait(timeout: .now() + 5)
-            return (-1, String(decoding: data, as: UTF8.self) + "\n(stopped after \(Int(timeout)) seconds)")
+            return (-1, String(decoding: output.value, as: UTF8.self) + "\n(stopped after \(Int(timeout)) seconds)")
         }
         _ = reader.wait(timeout: .now() + 5)
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        return (process.terminationStatus, String(decoding: output.value, as: UTF8.self))
     }
 
     /// The lines of npm's output that say what went wrong.

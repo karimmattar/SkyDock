@@ -73,8 +73,10 @@ final class ACPConnection: @unchecked Sendable {
     var activeTurns = 0
     var lastActivity = Date()
     var sessions = Set<String>()
-    /// Files the person attached, which the agent may read even outside the folder.
-    var extraReadablePaths = Set<String>()
+    /// Files the person attached, which the agent may read even outside the folder: per ACP
+    /// session, as real paths, so one chat's attachment isn't readable from another chat that
+    /// shares this agent.
+    var extraReadablePaths: [String: Set<String>] = [:]
     /// Sessions whose history the agent is replaying (`session/load`): their updates are
     /// already in the database.
     var replaying = Set<String>()
@@ -166,20 +168,73 @@ final class ACPConnection: @unchecked Sendable {
     // MARK: File access the agent asks for
 
     static let maxReadBytes = 4 * 1_048_576
+    static let maxWriteBytes = 16 * 1_048_576
+
+    /// Lets a session read a file the person attached (state queue).
+    func allowReading(_ path: String, sessionID: String) {
+        guard let real = Self.realPath(of: path, directory: false) else { return }
+        extraReadablePaths[sessionID, default: []].insert(real)
+    }
+
+    /// The path the system has for an open file: symlinks and `..` resolved, as it was opened.
+    static func realPath(fd: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard fcntl(fd, F_GETPATH, &buffer) != -1 else { return nil }
+        return String(cString: buffer)
+    }
+
+    static func realPath(of path: String, directory: Bool) -> String? {
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | (directory ? O_DIRECTORY : 0))
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        return realPath(fd: fd)
+    }
+
+    /// The folder as the system names it, for comparing with `realPath(fd:)`.
+    static func realWorkspace(_ workspace: String) -> String {
+        realPath(of: workspace, directory: true) ?? WorkspacePolicy.resolved(workspace)
+    }
 
     func readTextFile(_ params: JSONValue) -> Result<JSONValue, JSONRPCError> {
+        let sessionID = params["sessionId"]?.stringValue ?? ""
+        let extras = DaemonQueue.state.sync { extraReadablePaths[sessionID] ?? [] }
+        return Self.readTextFile(params, workspace: workspace, extras: extras)
+    }
+
+    func writeTextFile(_ params: JSONValue) -> Result<JSONValue, JSONRPCError> {
+        Self.writeTextFile(params, workspace: workspace)
+    }
+
+    /// Reads a file for the agent. The check is made on the file actually opened, so a symlink
+    /// swapped in after the check can't point the read outside the folder, and only regular
+    /// files are read (a FIFO or device would hang or never end). `extras`: real paths of
+    /// attached files outside the folder.
+    static func readTextFile(_ params: JSONValue, workspace: String, extras: Set<String>) -> Result<JSONValue, JSONRPCError> {
         guard let path = params["path"]?.stringValue, path.hasPrefix("/") else {
             return .failure(.invalidParams("path must be absolute"))
         }
-        let allowed = WorkspacePolicy.contains(root: workspace, path: path)
-            || DaemonQueue.state.sync { extraReadablePaths.contains(WorkspacePolicy.resolved(path)) }
-        guard allowed else {
-            return .failure(JSONRPCError(code: JSONRPCError.invalidParamsCode,
-                                         message: "SkyDock only shares files inside \(workspace) with this agent"))
+        let refused = JSONRPCError(code: JSONRPCError.invalidParamsCode,
+                                   message: "SkyDock only shares files inside \(workspace) with this agent")
+        guard WorkspacePolicy.contains(root: workspace, path: path) || !extras.isEmpty else { return .failure(refused) }
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            return .failure(JSONRPCError(code: JSONRPCError.resourceNotFoundCode, message: "Can't read \(path)"))
         }
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              (attributes[.size] as? Int ?? 0) <= Self.maxReadBytes,
-              let data = FileManager.default.contents(atPath: path) else {
+        defer { close(fd) }
+        guard let real = realPath(fd: fd),
+              WorkspacePolicy.contains(root: realWorkspace(workspace), path: real) || extras.contains(real) else {
+            return .failure(refused)
+        }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            return .failure(JSONRPCError(code: JSONRPCError.invalidParamsCode, message: "\(path) isn't a regular file"))
+        }
+        guard info.st_size <= maxReadBytes else {
+            return .failure(JSONRPCError(code: JSONRPCError.invalidParamsCode,
+                                         message: "\(path) is over \(maxReadBytes / 1_048_576) MB; read it in parts with a tool"))
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        guard let data = try? handle.read(upToCount: maxReadBytes) ?? Data() else {
             return .failure(JSONRPCError(code: JSONRPCError.resourceNotFoundCode, message: "Can't read \(path)"))
         }
         var text = String(decoding: data, as: UTF8.self)
@@ -194,23 +249,66 @@ final class ACPConnection: @unchecked Sendable {
         return .success(["content": .string(text)])
     }
 
-    func writeTextFile(_ params: JSONValue) -> Result<JSONValue, JSONRPCError> {
+    /// Writes a file for the agent: into a temporary file in the target's folder, then renamed
+    /// over the target, all relative to the folder as opened (and checked), so a folder or
+    /// symlink swapped in meanwhile can't redirect the write outside the workspace. The file
+    /// keeps its permissions.
+    static func writeTextFile(_ params: JSONValue, workspace: String) -> Result<JSONValue, JSONRPCError> {
         guard let path = params["path"]?.stringValue, path.hasPrefix("/"),
               let content = params["content"]?.stringValue else {
             return .failure(.invalidParams("path (absolute) and content are required"))
         }
-        guard WorkspacePolicy.contains(root: workspace, path: path) else {
-            return .failure(JSONRPCError(code: JSONRPCError.invalidParamsCode,
-                                         message: "SkyDock only lets this agent write inside \(workspace)"))
+        let refused = JSONRPCError(code: JSONRPCError.invalidParamsCode,
+                                   message: "SkyDock only lets this agent write inside \(workspace)")
+        guard WorkspacePolicy.contains(root: workspace, path: path) else { return .failure(refused) }
+        let data = Data(content.utf8)
+        guard data.count <= maxWriteBytes else {
+            return .failure(.invalidParams("content is over \(maxWriteBytes / 1_048_576) MB"))
         }
-        let folder = (path as NSString).deletingLastPathComponent
+        // Write where a symlink inside the folder points, not over the link itself.
+        let target = WorkspacePolicy.resolved(path)
+        let folder = (target as NSString).deletingLastPathComponent
+        let name = (target as NSString).lastPathComponent
+        guard !name.isEmpty, name != ".", name != ".." else { return .failure(.invalidParams("path must name a file")) }
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try Data(content.utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
-            return .success([:])
         } catch {
-            return .failure(.internalError("Couldn't write \(path): \(error.localizedDescription)"))
+            return .failure(.internalError("Couldn't create \(folder): \(error.localizedDescription)"))
         }
+        let dirFD = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard dirFD >= 0 else { return .failure(.internalError("Couldn't open \(folder)")) }
+        defer { close(dirFD) }
+        guard let realFolder = realPath(fd: dirFD), WorkspacePolicy.contains(root: realWorkspace(workspace), path: realFolder) else {
+            return .failure(refused)
+        }
+        var existing = stat()
+        let mode: mode_t = fstatat(dirFD, name, &existing, AT_SYMLINK_NOFOLLOW) == 0 && (existing.st_mode & S_IFMT) == S_IFREG
+            ? existing.st_mode & 0o7777 : 0o644
+        let temporary = ".\(name).skydock-\(UUID().uuidString.prefix(8)).tmp"
+        let fd = openat(dirFD, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)
+        guard fd >= 0 else { return .failure(.internalError("Couldn't write \(path): \(String(cString: strerror(errno)))")) }
+        var failed = false
+        data.withUnsafeBytes { buffer in
+            var offset = 0
+            while offset < buffer.count {
+                let written = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    failed = true
+                    return
+                }
+                offset += written
+            }
+        }
+        if !failed { failed = fsync(fd) != 0 }
+        fchmod(fd, mode)
+        close(fd)
+        guard !failed, renameat(dirFD, temporary, dirFD, name) == 0 else {
+            let reason = String(cString: strerror(errno))
+            unlinkat(dirFD, temporary, 0)
+            return .failure(.internalError("Couldn't write \(path): \(reason)"))
+        }
+        return .success([:])
     }
 
     // MARK: Sessions
@@ -316,7 +414,10 @@ final class ACPConnection: @unchecked Sendable {
         } else if info.canClose {
             _ = try? await peer.call(ACP.Method.sessionClose, params: ["sessionId": .string(sessionID)], timeout: 10)
         }
-        await DaemonQueue.run { self.sessions.remove(sessionID) }
+        await DaemonQueue.run {
+            self.sessions.remove(sessionID)
+            self.extraReadablePaths[sessionID] = nil
+        }
     }
 
     func closeSession(_ sessionID: String) async {
@@ -331,34 +432,43 @@ final class ACPConnection: @unchecked Sendable {
     }
 }
 
-/// Keeps one warm agent per (provider, folder) and stops agents that have been idle for
-/// `idleLimit` (15 minutes). State-queue only.
+/// What an agent process is for: people's chats and automations may sign in differently
+/// (a subscription for chats, an API key for unattended runs), so they never share a process.
+enum AgentPurpose: String, Sendable {
+    case chat
+    case automation
+}
+
+/// Keeps one warm agent per (provider, purpose, folder) and stops agents that have been idle
+/// for `idleLimit` (15 minutes). State-queue only.
 final class ProcessPool: @unchecked Sendable {
     let idleLimit: TimeInterval
     private(set) var connections: [String: ACPConnection] = [:]
     private var launching: [String: Task<ACPConnection, Error>] = [:]
     /// Resolves the command and environment for a provider. Throws `AgentError.notInstalled`.
-    var launchSpec: ((AgentProvider) throws -> AgentLaunchSpec)?
+    var launchSpec: ((AgentProvider, AgentPurpose) throws -> AgentLaunchSpec)?
     weak var delegate: ACPConnectionDelegate?
 
     init(idleLimit: TimeInterval = 15 * 60) {
         self.idleLimit = idleLimit
     }
 
-    static func key(_ provider: AgentProvider, _ workspace: String) -> String { "\(provider.rawValue)|\(workspace)" }
+    static func key(_ provider: AgentProvider, _ purpose: AgentPurpose, _ workspace: String) -> String {
+        "\(provider.rawValue)|\(purpose.rawValue)|\(workspace)"
+    }
 
     var count: Int { connections.values.filter(\.isAlive).count }
 
     /// The running agent for this provider and folder, started if needed. Call from any context.
-    func connection(provider: AgentProvider, workspace: String) async throws -> ACPConnection {
-        let key = Self.key(provider, workspace)
+    func connection(provider: AgentProvider, workspace: String, purpose: AgentPurpose = .chat) async throws -> ACPConnection {
+        let key = Self.key(provider, purpose, workspace)
         let task: Task<ACPConnection, Error> = try await DaemonQueue.run {
             if let existing = self.connections[key], existing.isAlive {
                 return Task { existing }
             }
             if let pending = self.launching[key] { return pending }
             guard let launchSpec = self.launchSpec else { throw AgentError.startFailed("No launcher") }
-            let spec = try launchSpec(provider)
+            let spec = try launchSpec(provider, purpose)
             let delegate = self.delegate
             let task = Task<ACPConnection, Error> {
                 do {

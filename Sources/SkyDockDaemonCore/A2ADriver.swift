@@ -1,6 +1,21 @@
 import Foundation
 import SkyDockKit
 
+/// Follows a redirect only within the same site and never from https to http: requests carry
+/// the agent's token, which must not follow a redirect elsewhere.
+final class SameSiteRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let from = task.originalRequest?.url, let to = request.url,
+              from.host?.lowercased() == to.host?.lowercased(),
+              !(from.scheme?.lowercased() == "https" && to.scheme?.lowercased() != "https") else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}
+
 /// Talks to remote or containerized agents over A2A (JSON-RPC over HTTPS): reads Agent Cards,
 /// sends messages, streams or polls tasks, cancels them. Speaks 1.0 and falls back to 0.3.
 final class A2AClient: @unchecked Sendable {
@@ -23,7 +38,7 @@ final class A2AClient: @unchecked Sendable {
             configuration.httpCookieStorage = nil
             configuration.urlCache = nil
             configuration.httpShouldSetCookies = false
-            self.session = URLSession(configuration: configuration)
+            self.session = URLSession(configuration: configuration, delegate: SameSiteRedirects(), delegateQueue: nil)
         }
     }
 
@@ -50,7 +65,12 @@ final class A2AClient: @unchecked Sendable {
                     lastError = "\(url.absoluteString) isn't an Agent Card"
                     continue
                 }
+                if let problem = A2A.endpointProblem(card.endpointURL, cardURL: url) {
+                    throw RemoteError(description: problem)
+                }
                 return card
+            } catch let error as RemoteError {
+                throw error
             } catch {
                 lastError = "\(url.absoluteString): \(error.localizedDescription)"
             }
@@ -162,6 +182,13 @@ final class A2ADriver: AgentDriver, @unchecked Sendable {
         }
     }
 
+    /// The agent's own token: only `a2a.<its id>` or one of the person's `user.*` secrets, never
+    /// a provider's API key or SkyDock's tokens, whatever the record says.
+    func authorization(for record: A2AAgentRecord) -> String? {
+        guard let name = record.authSecretName, A2AAgentRecord.isAllowedSecretName(name, agentID: record.id) else { return nil }
+        return A2AClient.authorizationValue(secrets.secret(name))
+    }
+
     private func record(for chat: ChatSession) throws -> A2AAgentRecord {
         guard let id = chat.a2aAgentID, let record = try store.a2aAgent(id: id) else {
             throw AgentError.notFound("The remote agent for this chat")
@@ -172,7 +199,7 @@ final class A2ADriver: AgentDriver, @unchecked Sendable {
 
     /// Reads the agent's card again and stores what it says.
     func refresh(_ record: A2AAgentRecord) async throws -> A2AAgentRecord {
-        let authorization = A2AClient.authorizationValue(record.authSecretName.flatMap { secrets.secret($0) })
+        let authorization = self.authorization(for: record)
         let card: A2A.AgentCard
         do {
             card = try await client.fetchCard(record.cardURL, authorization: authorization)
@@ -203,7 +230,12 @@ final class A2ADriver: AgentDriver, @unchecked Sendable {
         guard let endpoint = record.endpointURL.flatMap(URL.init(string:)) else {
             throw AgentError.startFailed("“\(record.name)” has no address")
         }
-        let authorization = A2AClient.authorizationValue(record.authSecretName.flatMap { secrets.secret($0) })
+        // Checked again here: the address could have been saved before SkyDock checked cards.
+        if let cardURL = A2A.cardURLs(for: record.cardURL).first,
+           let problem = A2A.endpointProblem(endpoint.absoluteString, cardURL: cardURL) {
+            throw AgentError.startFailed(problem)
+        }
+        let authorization = self.authorization(for: record)
         var message = text
         if let context, !context.isEmpty {
             message = "(Earlier in this conversation:)\n\(context)\n\n(Now:)\n\(text)"
@@ -354,7 +386,7 @@ final class A2ADriver: AgentDriver, @unchecked Sendable {
     func cancel(_ chat: ChatSession) {
         guard let taskID = runningTasks.removeValue(forKey: chat.id) else { return }
         guard let record = try? record(for: chat), let endpoint = record.endpointURL.flatMap(URL.init(string:)) else { return }
-        let authorization = A2AClient.authorizationValue(record.authSecretName.flatMap { secrets.secret($0) })
+        let authorization = self.authorization(for: record)
         let dialect = A2A.Dialect(protocolVersion: record.protocolVersion)
         let client = self.client
         Task {

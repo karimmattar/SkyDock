@@ -124,6 +124,15 @@ public enum URLCommand {
                 }
             }
             if params["mode"] == nil { params["mode"] = "on" }
+            // `?minutes=` from a page: a whole number of minutes, at most a day.
+            // Anything else is dropped (Keep Awake then stays on until turned off).
+            if let minutes = params["minutes"] {
+                if let value = Double(minutes), value.isFinite, value > 0 {
+                    params["minutes"] = String(Int(min(value.rounded(.up), 1440)))
+                } else {
+                    params["minutes"] = nil
+                }
+            }
             return IPCRequest(command: IPCCommand.awake, params: params)
         case "open", "show":
             if let tab = pathParts.first { params["tab"] = tab }

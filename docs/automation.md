@@ -114,6 +114,16 @@ skydock usage --json                   # for scripts and dashboards
 `skydock usage` reads Claude Code's and Codex's logs on this Mac directly, so it works even when
 SkyDock isn't running. [More about AI usage →](ai-agents.md#usage-and-limits)
 
+To follow coding agents you run in a terminal, turn on their hooks in Settings → AI Agents, or:
+
+```sh
+skydock install-hooks claude           # or codex, gemini, all
+skydock install-hooks all --dry-run    # show the change without making it
+skydock install-hooks codex --uninstall
+```
+
+[More about terminal sessions →](ai-agents.md#follow-agents-in-your-terminal)
+
 To run agents from the terminal (chats, approvals and automations), see the
 [Agent Hub](agent-hub.md#from-terminal).
 

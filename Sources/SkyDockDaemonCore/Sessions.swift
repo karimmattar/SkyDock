@@ -143,6 +143,8 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
         var isolated = false
         var allowlist: [String] = []
         var waiters: [(TurnResult) -> Void] = []
+        /// What the agent last reported spending (ACP `usage_update`).
+        var usage: ChatUsage?
     }
 
     public struct TurnResult: Equatable, Sendable {
@@ -154,6 +156,8 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
     private(set) var runtimes: [String: Runtime] = [:]
     /// Called when a chat's turn finishes (automations use it).
     var onTurnFinished: ((String, TurnResult) -> Void)?
+    /// Called when an agent reports what a chat has cost (automation budgets use it).
+    var onUsage: ((String, ChatUsage) -> Void)?
     /// Set while the service stops: the agents it stops end their turns with an error, and
     /// that isn't the agent's fault. State queue.
     private(set) var isShuttingDown = false
@@ -189,6 +193,11 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
     }
 
     func isTurnActive(_ chatID: String) -> Bool { runtimes[chatID]?.turnActive ?? false }
+
+    /// True for chats an automation runs: nobody watches them, so their permissions follow a policy.
+    func isUnattended(_ chatID: String) -> Bool { runtimes[chatID]?.policy != nil }
+
+    func usage(_ chatID: String) -> ChatUsage? { runtimes[chatID]?.usage }
 
     // MARK: Events
 
@@ -301,6 +310,18 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
                 chat.title = Format.summarize(title, limit: 80)
                 save(chat, touch: false)
             }
+        case let .usage(usage):
+            // Agents send totals; keep what each report leaves out from the last one.
+            var merged = runtimes[chatID]?.usage ?? ChatUsage()
+            merged.contextTokens = usage.contextTokens ?? merged.contextTokens
+            merged.contextSize = usage.contextSize ?? merged.contextSize
+            merged.costAmount = usage.costAmount ?? merged.costAmount
+            merged.costCurrency = usage.costCurrency ?? merged.costCurrency
+            guard merged != runtimes[chatID]?.usage else { return }
+            self.update(chatID) { $0.usage = merged }
+            bus.publish(DaemonEventType.sessionUsage, ["sessionID": .string(chatID),
+                                                       "usage": (try? JSONValue(encoding: merged)) ?? [:]])
+            onUsage?(chatID, merged)
         case .ignored:
             break
         }
@@ -328,8 +349,20 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
 
         let runtime = self.runtime(chatID)
         let touched = ACP.toolFacts(toolCall: toolCall)
+        let identity = ACP.mcpIdentity(toolCall: toolCall)
+        let title = toolCall["title"]?.stringValue ?? request.action
+        // SkyDock's own read-only tools (listing chats, reading memory and artifacts) only read
+        // what SkyDock already scopes to this chat's folder and task: asking about each would
+        // make agents stop using shared context. Anything that writes still asks.
+        if ToolAllowlist.isSkyDockReadOnly(title: title, server: identity?.server, tool: identity?.tool),
+           let option = request.option(for: .allowOnce) {
+            reply(ACP.permissionResponse(optionID: option.id))
+            record(chatID, .permissionResponse, ["requestId": .string(request.id), "decision": .string(PermissionDecision.allowOnce.rawValue),
+                                                 "decidedBy": "skydock"])
+            return
+        }
         let facts = ToolRequestFacts(kind: request.toolKind, paths: touched.paths, command: touched.command,
-                                     title: toolCall["title"]?.stringValue ?? request.action, workspace: chat.workspacePath,
+                                     title: title, mcpServer: identity?.server, workspace: chat.workspacePath,
                                      isolated: runtime.isolated, allowlist: runtime.allowlist)
         if let policy = runtime.policy, let decision = policy.decision(for: facts) {
             let option = request.option(for: decision)
@@ -389,7 +422,8 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
     }
 
     /// Starts a turn and returns at once; the turn runs on its own. Throws if one is running.
-    func startTurn(chatID: String, text: String, attachments: [ChatAttachment]) throws {
+    /// `meta` is added to the recorded prompt (a handoff marks its capsule this way).
+    func startTurn(chatID: String, text: String, attachments: [ChatAttachment], meta: JSONValue? = nil) throws {
         guard var chat = try store.session(id: chatID) else { throw AgentError.notFound("That chat") }
         guard !isTurnActive(chatID) else { throw AgentError.busy }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -401,10 +435,14 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
             r.turnText = ""
             r.turnTextBreak = false
         }
-        record(chatID, .userPrompt, [
+        var prompt: JSONValue = [
             "text": .string(trimmed),
             "attachments": .array(attachments.map { ["path": .string($0.path), "name": .string($0.name)] }),
-        ])
+        ]
+        if let meta, case let .object(fields) = meta {
+            for (key, value) in fields where key != "text" && key != "attachments" { prompt = prompt.setting(key, to: value) }
+        }
+        record(chatID, .userPrompt, prompt)
         if chat.title == "New chat" || chat.title.isEmpty {
             chat.title = ChatSession.title(fromPrompt: trimmed)
         }
@@ -471,6 +509,12 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
         guard !isShuttingDown else { return }
         flush(chatID)
         let cancelled = runtimes[chatID]?.cancelRequested ?? false
+        var failure = failure
+        // An agent that can't use its model may say so as a normal answer: fail the turn instead.
+        if failure == nil, !cancelled, let answer = runtimes[chatID]?.turnText,
+           let model = ModelRefusal.model(in: answer), let chat = try? store.session(id: chatID) {
+            failure = ModelRefusal.message(provider: chat.provider, model: model)
+        }
         let reason = cancelled ? "cancelled" : stopReason
         if let failure, !cancelled {
             record(chatID, .error, ["message": .string(failure)])
@@ -577,8 +621,9 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
     }
 
     /// A copy of the chat that continues separately. Uses the provider's fork when it has one;
-    /// otherwise the new chat starts fresh with the conversation so far as context.
-    func fork(chatID: String) async throws -> ChatSession {
+    /// otherwise the new chat starts fresh with the conversation so far as context. A fork the
+    /// person asks for is theirs (`origin` user) even when an agent started the original.
+    func fork(chatID: String, origin: SessionOrigin = .user) async throws -> ChatSession {
         let source: ChatSession = try await DaemonQueue.run {
             guard let chat = try self.store.session(id: chatID) else { throw AgentError.notFound("That chat") }
             return chat
@@ -593,9 +638,9 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
                                    externalID: externalID, workspacePath: source.workspacePath,
                                    permissionMode: source.permissionMode, model: source.model,
                                    mcpProfileID: source.mcpProfileID,
-                                   origin: source.origin == .mcp ? .mcp : .user, parentID: source.id,
+                                   origin: origin, parentID: source.id,
                                    a2aAgentID: source.a2aAgentID, lastMessage: source.lastMessage,
-                                   customTitle: source.customTitle)
+                                   customTitle: source.customTitle, taskID: source.taskID)
             copy.title = Format.summarize(copy.title, limit: 80)
             try self.store.saveSession(copy)
             try self.store.copyEvents(from: source.id, to: copy.id)
@@ -705,4 +750,16 @@ final class OnceFlag: @unchecked Sendable {
         used = true
         return true
     }
+}
+
+/// A value shared between threads, behind a lock.
+final class SyncBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+
+    init(_ value: Value) { stored = value }
+
+    var value: Value { lock.locked { stored } }
+
+    func mutate(_ change: (inout Value) -> Void) { lock.locked { change(&stored) } }
 }

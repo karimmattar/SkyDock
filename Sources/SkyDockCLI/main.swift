@@ -8,7 +8,8 @@ import Glibc
 
 // skydock — command-line companion for SkyDock.
 // Talks to the running app over a user-only Unix socket. Never blocks for long and never
-// prints anything when a shell hook calls it (`command-finished`), so it is safe there.
+// prints anything in hook mode (`agent-hook`, `command-finished`), so it is safe inside agent
+// and shell hooks.
 
 let usage = """
 skydock \(SkyDockInfo.version) — control SkyDock from your terminal
@@ -29,13 +30,18 @@ USAGE
   skydock shelf <files…>                            Put files on the notch shelf
   skydock status
   skydock usage [--days N] [--json]                 AI agent tokens, API value and plan limits, from local logs
+  skydock install-hooks <claude|codex|gemini|all> [--uninstall] [--dry-run]
+                                                    Follow terminal sessions in the notch (also in
+                                                    Settings → AI Agents)
   skydock shell-init <zsh|bash|fish>                Notify when long commands finish
   skydock uninstall [--erase]                       Open SkyDock's confirmation to uninstall it (or, with
                                                     --erase, to erase its data and start fresh)
+  skydock agent-hook <agent> [json]                 (used by coding-agent hooks)
   skydock command-finished --status N --seconds S --command CMD   (used by shell-init)
   skydock version
 
 \(hubUsage)
+\(contextUsage)
 ENVIRONMENT
   SKYDOCK_SOCKET        Override the socket path
   SKYDOCK_MIN_SECONDS   Threshold for shell-init notifications (default 10)
@@ -109,8 +115,8 @@ func readStdinIfPiped(limit: Int = 8 * 1_048_576) -> String {
     return String(decoding: data, as: UTF8.self)
 }
 
-/// Hook mode: whatever happens (a stalled pipe, a slow app), exit 0 after `seconds`. Shells
-/// treat a hook's exit code and output as signals, so a hook must never hang or fail.
+/// Hook mode: whatever happens (a stalled pipe, a slow app), exit 0 after `seconds`. Agents and
+/// shells treat a hook's exit code and output as signals, so a hook must never hang or fail.
 func exitQuietlyAfter(seconds: UInt32) {
     signal(SIGALRM) { _ in _exit(0) }
     alarm(seconds)
@@ -355,12 +361,27 @@ func cmdUsage(_ rest: [String]) {
     }
 }
 
-/// Hooks from SkyDock 2.0 and earlier run `skydock agent-hook <agent>`. The app removes them
-/// when it starts; until it has, they get a quiet success so the agent carries on. A Codex
-/// `notify` program SkyDock was passing events on to (`--then`) still gets every event.
-func cmdLegacyAgentHook(_ rest: [String]) -> Never {
-    if let flag = rest.firstIndex(of: LegacyAgentHooks.chainFlag) {
-        spawnDetached(Array(rest[(flag + 1)...]))
+/// What a coding agent's hook runs: reads the agent's event (stdin, or for Codex its last
+/// argument) and passes it to the app. Never fails, blocks or prints, since agents treat a
+/// hook's output and exit code as signals.
+func cmdAgentHook(_ rest: [String]) -> Never {
+    exitQuietlyAfter(seconds: 2)
+    guard let agentName = rest.first else { exit(0) }
+    let agent = AgentKind(loose: agentName)
+    var extra = Array(rest.dropFirst())
+    if let flag = extra.firstIndex(of: HookInstaller.chainFlag) {
+        // Installed in front of another Codex notify program: it gets the event first, with the
+        // same arguments Codex would have given it, and runs on its own after we exit.
+        let chained = Array(extra[(flag + 1)...])
+        spawnDetached(chained)
+        let event = chained.count > 1 ? chained.last.flatMap { $0.hasPrefix("{") ? $0 : nil } : nil
+        extra = Array(extra[..<flag]) + (event.map { [$0] } ?? [])
+    }
+    var payload = extra.joined(separator: " ")
+    if payload.isEmpty { payload = readStdinIfPiped() }
+    let cwd = FileManager.default.currentDirectoryPath
+    if let event = AgentHookParser.parse(agent: agent, payload: payload, fallbackCWD: cwd) {
+        send(IPCCommand.agent, event.ipcParams, quiet: true, timeout: 1)
     }
     exit(0)
 }
@@ -398,6 +419,118 @@ func cmdShellInit(_ rest: [String]) {
 func tilde(_ path: String) -> String {
     let home = home()
     return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+}
+
+// MARK: install-hooks
+
+/// Writes an agent's config (see `AgentConfigFile.write`) and records where it is, so the app
+/// can find hooks in a custom folder when uninstalling.
+func writeAgentConfig(_ text: String, to path: String, replacing original: String, agent: AgentKind) throws {
+    try AgentConfigFile.write(text, to: path, replacing: original)
+    try? AgentConfigRegistry.record(Uninstaller.AgentConfig(agent: agent, path: path), home: home())
+}
+
+func installJSONHooks(agent: AgentKind, path: String, events: [(event: String, matcher: String?)],
+                      uninstall: Bool, dryRun: Bool) {
+    let existing = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    let document: JSONValue
+    if existing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        document = .object([])
+    } else {
+        do { document = try JSONParser.parse(existing) } catch {
+            fail("\(path) is not valid JSON (\(error)); not modifying it.")
+        }
+    }
+    let command = HookInstaller.hookCommand(cliPath: invokedExecutablePath(), agent: agent)
+    let updated = uninstall
+        ? HookInstaller.uninstall(from: document, events: events)
+        : HookInstaller.install(into: document, command: command, events: events, agent: agent)
+    let text = JSONFormatter.string(from: updated) + "\n"
+    if dryRun { printOut("# \(path)\n" + text); return }
+    if updated == document { printOut("\(agent.displayName): nothing to change (\(tilde(path)))"); return }
+    do {
+        try writeAgentConfig(text, to: path, replacing: existing, agent: agent)
+        printOut("\(agent.displayName): hooks \(uninstall ? "removed from" : "installed in") \(tilde(path))"
+                 + (agent == .gemini && !uninstall ? ", and Gemini's hooks switched on" : ""))
+    } catch {
+        fail("could not write \(path): \(error)")
+    }
+}
+
+func cmdInstallHooks(_ rest: [String]) {
+    let a = Arguments(rest, booleanFlags: ["uninstall", "dry-run"])
+    let target = a.positional.first?.lowercased() ?? "all"
+    let uninstall = a.flags.contains("uninstall")
+    let dryRun = a.flags.contains("dry-run")
+    let env = ProcessInfo.processInfo.environment
+    let configs = Uninstaller.defaultAgentConfigs(home: home(), environment: env)
+    func configDir(_ agent: AgentKind) -> String {
+        ((configs.first { $0.agent == agent }?.path ?? "") as NSString).deletingLastPathComponent
+    }
+    var didSomething = false
+
+    if target == "claude" || target == "all" {
+        let dir = configDir(.claude)
+        if target == "claude" || FileManager.default.fileExists(atPath: dir) {
+            installJSONHooks(agent: .claude, path: dir + "/settings.json", events: HookInstaller.claudeEvents,
+                             uninstall: uninstall, dryRun: dryRun)
+            didSomething = true
+        }
+    }
+    if target == "gemini" || target == "all" {
+        let dir = home() + "/.gemini"
+        if target == "gemini" || FileManager.default.fileExists(atPath: dir) {
+            installJSONHooks(agent: .gemini, path: dir + "/settings.json", events: HookInstaller.geminiEvents,
+                             uninstall: uninstall, dryRun: dryRun)
+            didSomething = true
+        }
+    }
+    if target == "codex" || target == "all" {
+        let dir = configDir(.codex)
+        if target == "codex" || FileManager.default.fileExists(atPath: dir) {
+            let path = dir + "/config.toml"
+            let existing = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            if uninstall {
+                let updated = HookInstaller.uninstallCodex(config: existing)
+                if dryRun { printOut("# \(path)\n" + updated) }
+                else if updated != existing {
+                    do {
+                        try writeAgentConfig(updated, to: path, replacing: existing, agent: .codex)
+                        printOut("Codex: hook removed from \(tilde(path))"
+                                 + (HookInstaller.codexKeepsOtherProgram(config: existing)
+                                    ? ". Your other notify program is back as it was." : ""))
+                    }
+                    catch { fail("could not write \(path): \(error)") }
+                } else { printOut("Codex: nothing to change (\(tilde(path)))") }
+            } else {
+                switch HookInstaller.installCodex(config: existing, cliPath: invokedExecutablePath()) {
+                case let .updated(text):
+                    let keeps = HookInstaller.codexKeepsOtherProgram(config: text)
+                    if dryRun { printOut("# \(path)\n" + text) }
+                    else if text == existing { printOut("Codex: nothing to change (\(tilde(path)))") }
+                    else {
+                        do {
+                            try writeAgentConfig(text, to: path, replacing: existing, agent: .codex)
+                            printOut("Codex: hook installed in \(tilde(path))"
+                                     + (keeps ? ". Your other notify program still runs after each turn." : ""))
+                        } catch { fail("could not write \(path): \(error)") }
+                    }
+                case let .conflict(existingLine):
+                    fail("""
+                    Codex's notify setting in \(path) isn't a list SkyDock can read, so it was left alone:
+                        \(existingLine)
+                      Write it as notify = ["program", "argument"], or call this from your notify script:
+                        \(HookInstaller.shellQuote(invokedExecutablePath())) agent-hook codex "$1"
+                    """)
+                }
+            }
+            didSomething = true
+        }
+    }
+    if !["claude", "codex", "gemini", "all"].contains(target) {
+        fail("usage: skydock install-hooks <claude|codex|gemini|all> [--uninstall] [--dry-run]")
+    }
+    if !didSomething { printOut("No supported coding agents found (looked for ~/.claude, ~/.codex, ~/.gemini).") }
 }
 
 // MARK: uninstall
@@ -456,11 +589,14 @@ case "shelf", "drop": cmdShelf(rest)
 case "status": cmdStatus()
 case "usage", "tokens", "cost": cmdUsage(rest)
 case "ping": requireOK(send(IPCCommand.ping))
-case "agent-hook": cmdLegacyAgentHook(rest)
+case "agent-hook": cmdAgentHook(rest)
+case "install-hooks": cmdInstallHooks(rest)
 case "command-finished": cmdCommandFinished(rest)
 case "shell-init": cmdShellInit(rest)
 case "uninstall": cmdUninstall(rest)
 case "chat", "chats": cmdChat(rest)
+case "memory", "notes": cmdMemory(rest)
+case "artifacts", "artifact": cmdArtifacts(rest)
 case "approvals", "permissions": cmdApprovals()
 case "approve", "allow": cmdDecide(rest, decision: .allowOnce)
 case "deny", "reject": cmdDecide(rest, decision: .deny)

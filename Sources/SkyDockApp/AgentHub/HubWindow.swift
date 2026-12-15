@@ -39,13 +39,18 @@ final class HubWindowController: NSWindowController, NSWindowDelegate {
                               backing: .buffered, defer: false)
         window.title = "SkyDock Agents"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 780, height: 520)
+        window.minSize = NSSize(width: 860, height: 540)
         window.collectionBehavior = [.fullScreenPrimary]
         super.init(window: window)
         let root = HubWindowView(model: model, hub: services.hub)
             .environmentObject(services.settings)
             .environmentObject(services)
-        window.contentViewController = NSHostingController(rootView: root)
+        let hosting = NSHostingController(rootView: root)
+        // The chat's title, subtitle and actions live in the window's toolbar (Liquid Glass on
+        // macOS 26), the way the system's own apps show them.
+        if #available(macOS 14.0, *) { hosting.sceneBridgingOptions = [.toolbars, .title] }
+        window.contentViewController = hosting
+        window.toolbarStyle = .unified
         window.delegate = self
         window.setFrameAutosaveName("SkyDockAgents")
         let restored = window.setFrameUsingName("SkyDockAgents")
@@ -109,36 +114,31 @@ struct HubWindowView: View {
     @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        NavigationSplitView {
-            HubSidebar(model: model, hub: hub)
-                .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 400)
-        } detail: {
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Group {
+            if LiquidGlass.isSuppressed {
+                // Snapshots can't capture macOS 26's floating glass sidebar (as in Settings), so
+                // they draw the same list as a plain column.
+                HStack(spacing: 0) {
+                    HubSidebar(model: model, hub: hub).frame(width: 290)
+                    Divider()
+                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                NavigationSplitView {
+                    HubSidebar(model: model, hub: hub)
+                        .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 400)
+                } detail: {
+                    detail
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) { connectionBanner }
+        .capsuleButtons()
         .sheet(item: $model.newChat) { draft in
             NewChatSheet(draft: draft, hub: hub) { created in
                 model.newChat = nil
                 if let created { model.selectedChatID = created.id }
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    model.section = .chats
-                    model.newChat = NewChatDraft(folder: nil, attachments: [])
-                } label: { Label("New Chat", systemImage: "square.and.pencil") }
-                .keyboardShortcut("n", modifiers: .command)
-                .help("New chat (⌘N)")
-                .disabled(!hub.isConnected)
-                Button {
-                    model.section = .automations
-                    model.selectedAutomationID = nil
-                    model.automationDraft = AutomationDraftFactory.make(hub: hub)
-                } label: { Label("New Automation", systemImage: "clock.badge.plus") }
-                .help("New automation")
-                .disabled(!hub.isConnected)
             }
         }
     }
@@ -152,7 +152,8 @@ struct HubWindowView: View {
                     .id(id)
             } else {
                 HubPlaceholder(symbol: "bubble.left.and.text.bubble.right", title: "Choose a chat",
-                               message: "Or start a new one with Claude, GPT or Gemini (⌘N).")
+                               message: "Or start a new one with Claude, GPT, Gemini or Antigravity (⌘N).")
+                    .navigationTitle("Chats")
             }
         case .automations:
             if let draft = model.automationDraft {
@@ -164,6 +165,7 @@ struct HubWindowView: View {
             } else {
                 HubPlaceholder(symbol: "clock.arrow.2.circlepath", title: "Choose an automation",
                                message: "Automations run an agent on a schedule, a keyboard shortcut, a folder change or a webhook, each in its own git worktree.")
+                    .navigationTitle("Automations")
             }
         }
     }
@@ -174,41 +176,132 @@ struct HubWindowView: View {
         case .connected:
             EmptyView()
         case .connecting:
-            banner(symbol: "hourglass", text: "Connecting to SkyDock's agent service…", tint: .secondary, action: nil)
+            banner(StatusNote(text: "Connecting to SkyDock's agent service…", kind: .info, symbol: "hourglass"), action: nil)
         case .off:
-            banner(symbol: "power", text: "The Agent Hub is off. Turn it on in Settings → Agent Hub.", tint: .secondary, action: nil)
+            banner(StatusNote(text: "The Agent Hub is off. Turn it on in Settings → Agent Hub.", kind: .info, symbol: "power"), action: nil)
         case let .failed(message):
-            banner(symbol: "exclamationmark.triangle.fill", text: message, tint: .orange) { hub.restartService() }
+            banner(StatusNote(text: message, kind: .warning)) { hub.restartService() }
         }
     }
 
-    private func banner(symbol: String, text: String, tint: Color, action: (() -> Void)?) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(tint)
-            Text(text).font(.callout).lineLimit(2)
+    private func banner(_ note: StatusNote, action: (() -> Void)?) -> some View {
+        HStack(spacing: DS.Space.s) {
+            note.font(.callout).lineLimit(2)
             Spacer()
             if let action { Button("Try Again", action: action) }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, DS.Space.l)
+        .padding(.vertical, DS.Space.s)
         .background(.bar)
     }
 }
 
+/// What a pane shows with nothing chosen: the system's own empty state on macOS 14 and later.
 struct HubPlaceholder: View {
     let symbol: String
     let title: String
     var message: String?
 
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.tertiary)
-            Text(title).font(.title3.weight(.semibold))
-            if let message {
-                Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+        if #available(macOS 14.0, *) {
+            ContentUnavailableView {
+                Label(title, systemImage: symbol)
+            } description: {
+                if let message { Text(message) }
+            }
+        } else {
+            VStack(spacing: DS.Space.s) {
+                Image(systemName: symbol).font(.largeTitle).foregroundStyle(.tertiary)
+                Text(title).font(.title3.weight(.semibold))
+                if let message {
+                    Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+                }
+            }
+            .padding()
+        }
+    }
+}
+
+// MARK: - Detail chrome
+
+extension View {
+    /// A pane's title, subtitle and actions. In the app they go in the window's toolbar, so the
+    /// system draws them (Liquid Glass on macOS 26) and content scrolls under them. Snapshots
+    /// can't draw a window's toolbar, so there they're a header above the content instead.
+    func detailChrome<Leading: View, Actions: View>(title: String, subtitle: String,
+                                                    @ViewBuilder leading: () -> Leading,
+                                                    @ViewBuilder actions: () -> Actions) -> some View {
+        modifier(DetailChrome(title: title, subtitle: subtitle, leading: leading(), actions: actions()))
+    }
+}
+
+private struct DetailChrome<Leading: View, Actions: View>: ViewModifier {
+    let title: String
+    let subtitle: String
+    let leading: Leading
+    let actions: Actions
+
+    func body(content: Content) -> some View {
+        if LiquidGlass.isSuppressed {
+            VStack(spacing: 0) {
+                HStack(spacing: DS.Space.m) {
+                    leading
+                    VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                        Text(title).font(.headline).lineLimit(1)
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    .layoutPriority(1)
+                    Spacer(minLength: DS.Space.s)
+                    HStack(spacing: DS.Space.xs) { actions }
+                        .labelStyle(.iconOnly)
+                        .fixedSize()
+                }
+                .padding(.horizontal, DS.Space.l)
+                .padding(.vertical, 10)
+                Divider()
+                content
+            }
+        } else {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) { actions }
+                }
+        }
+    }
+}
+
+extension View {
+    /// A panel on the trailing side, such as a chat's notes and files: the system inspector on
+    /// macOS 14 and later (it resizes, and takes its place beside the toolbar), a fixed column
+    /// before, and in snapshots.
+    func sidePanel<Panel: View>(isPresented: Binding<Bool>, @ViewBuilder panel: () -> Panel) -> some View {
+        modifier(SidePanel(isPresented: isPresented, panel: panel()))
+    }
+}
+
+private struct SidePanel<Panel: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let panel: Panel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *), !LiquidGlass.isSuppressed {
+            content.inspector(isPresented: $isPresented) {
+                panel.inspectorColumnWidth(min: 260, ideal: 300, max: 420)
+            }
+        } else {
+            HStack(spacing: 0) {
+                content
+                if isPresented {
+                    Divider()
+                    panel
+                        .frame(width: 290)
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                }
             }
         }
-        .padding()
     }
 }
 
@@ -230,19 +323,43 @@ struct HubSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $model.section) {
-                ForEach(HubWindowModel.Section.allCases) { Text($0.rawValue).tag($0) }
+            HStack(spacing: DS.Space.s) {
+                Picker("Show", selection: $model.section) {
+                    ForEach(HubWindowModel.Section.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if model.section == .chats {
+                    Menu {
+                        Picker("Group by", selection: $grouping) {
+                            ForEach(Grouping.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        Toggle("Show Archived", isOn: $model.showArchived)
+                    } label: {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Group and filter")
+                    .accessibilityLabel("Group and filter")
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, DS.Space.m)
+            .padding(.vertical, DS.Space.s)
+            if LiquidGlass.isSuppressed {
+                // Snapshots have no toolbar to hold the search field.
+                SidebarSearchField(text: $query, placeholder: searchPrompt)
+                    .padding(.horizontal, DS.Space.m)
+                    .padding(.bottom, DS.Space.s)
+            }
 
             switch model.section {
             case .chats: chatList
             case .automations: automationList
             }
         }
+        .modifier(SidebarChrome(query: $query, prompt: searchPrompt) { newButton })
         .alert("Rename Chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
             Button("Rename") {
@@ -265,6 +382,27 @@ struct HubSidebar: View {
         }
     }
 
+    private var searchPrompt: String { model.section == .chats ? "Search chats" : "Search automations" }
+
+    @ViewBuilder private var newButton: some View {
+        if model.section == .chats {
+            Button {
+                model.newChat = NewChatDraft(folder: nil, attachments: [])
+            } label: { Label("New Chat", systemImage: "square.and.pencil") }
+            .keyboardShortcut("n", modifiers: .command)
+            .help("New chat (⌘N)")
+            .disabled(!hub.isConnected)
+        } else {
+            Button {
+                model.selectedAutomationID = nil
+                model.automationDraft = AutomationDraftFactory.make(hub: hub)
+            } label: { Label("New Automation", systemImage: "clock.badge.plus") }
+            .keyboardShortcut("n", modifiers: .command)
+            .help("New automation (⌘N)")
+            .disabled(!hub.isConnected)
+        }
+    }
+
     // MARK: Chats
 
     private var filteredChats: [ChatSession] {
@@ -273,24 +411,6 @@ struct HubSidebar: View {
 
     private var chatList: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                SidebarSearchField(text: $query, placeholder: "Search chats")
-                Menu {
-                    Picker("Group by", selection: $grouping) {
-                        ForEach(Grouping.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    Toggle("Show Archived", isOn: $model.showArchived)
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Group and filter")
-            }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 6)
-
             let groups = grouping == .project ? ChatGrouping.byProject(filteredChats) : ChatGrouping.byRecency(filteredChats)
             List(selection: $model.selectedChatID) {
                 ForEach(groups, id: \.title) { group in
@@ -337,13 +457,22 @@ struct HubSidebar: View {
 
     // MARK: Automations
 
+    private var filteredAutomations: [HubAutomation] {
+        let words = query.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return hub.automations }
+        return hub.automations.filter { item in
+            let text = (item.automation.name + " " + item.automation.promptTemplate + " " + item.automation.workspacePath).lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+    }
+
     private var automationList: some View {
         List(selection: Binding(get: { model.automationDraft == nil ? model.selectedAutomationID : nil },
                                 set: { id in
                                     model.automationDraft = nil
                                     model.selectedAutomationID = id
                                 })) {
-            ForEach(hub.automations) { item in
+            ForEach(filteredAutomations) { item in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Image(systemName: HubFormat.symbol(for: item.automation.trigger))
@@ -366,7 +495,28 @@ struct HubSidebar: View {
         }
         .listStyle(.sidebar)
         .overlay {
-            if hub.automations.isEmpty { Text("No automations yet").foregroundStyle(.secondary) }
+            if filteredAutomations.isEmpty {
+                Text(hub.automations.isEmpty ? "No automations yet" : "No automations match").foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The sidebar's search field and New button. In the app they're the system's: the search
+/// field at the top of the sidebar (Liquid Glass on macOS 26, ⌘F reaches it) and the button in
+/// the toolbar. Snapshots have no toolbar, so the sidebar draws its own search field there.
+private struct SidebarChrome<NewButton: View>: ViewModifier {
+    @Binding var query: String
+    let prompt: String
+    @ViewBuilder let newButton: NewButton
+
+    func body(content: Content) -> some View {
+        if LiquidGlass.isSuppressed {
+            content
+        } else {
+            content
+                .searchable(text: $query, placement: .sidebar, prompt: prompt)
+                .toolbar { ToolbarItem(placement: .primaryAction) { newButton } }
         }
     }
 }
@@ -391,9 +541,9 @@ struct SidebarChatRow: View {
             }
             Spacer(minLength: 2)
             if waiting {
-                Image(systemName: "hand.raised.fill").foregroundStyle(.orange).help("Waiting for your approval")
+                Image(systemName: "hand.raised.fill").foregroundStyle(Color.warning).help("Waiting for your approval")
             } else if chat.status == .error {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(chat.lastError ?? "Error")
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.failure).help(chat.lastError ?? "Error")
             } else if chat.archived {
                 Image(systemName: "archivebox").foregroundStyle(.secondary)
             }

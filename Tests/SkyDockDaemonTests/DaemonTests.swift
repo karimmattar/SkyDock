@@ -224,6 +224,17 @@ struct DaemonTests {
         let chat = try (try await test.call(DaemonMethod.sessionsGet, ["id": .string(id)]))["session"]!.decode(ChatSession.self)
         #expect(chat.status == .error)
 
+        // An agent that says, as a normal answer, that it can't use its model fails the turn
+        // with a message that says how to pick another.
+        let refusal = try await test.createChat("please refuse")
+        let refused = try await test.wait(refusal)
+        #expect(refused["stopReason"]?.stringValue == "error")
+        #expect(refused["error"]?.stringValue?.contains("can't use the model “mock-large”") == true)
+        let refusedChat = try (try await test.call(DaemonMethod.sessionsGet, ["id": .string(refusal)]))["session"]!
+            .decode(ChatSession.self)
+        #expect(refusedChat.status == .error)
+        #expect(refusedChat.lastError?.contains("model menu") == true)
+
         let crash = try await test.createChat("crash now")
         let crashed = try await test.wait(crash)
         #expect(crashed["error"]?.stringValue?.contains("stopped unexpectedly") == true)

@@ -129,7 +129,9 @@ import Glibc
         #expect(try update(#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Hmm"}}"#) == .thought("Hmm"))
         #expect(try update(#"{"sessionUpdate":"current_mode_update","currentModeId":"plan"}"#) == .modeChanged("plan"))
         #expect(try update(#"{"sessionUpdate":"session_info_update","title":"Fix auth"}"#) == .titleChanged("Fix auth"))
-        #expect(try update(#"{"sessionUpdate":"usage_update","used":10}"#) == .ignored)
+        #expect(try update(#"{"sessionUpdate":"usage_update","used":10}"#) == .usage(ChatUsage(contextTokens: 10)))
+        #expect(try update(#"{"sessionUpdate":"usage_update","used":5,"size":200000,"cost":{"amount":0.42,"currency":"USD"}}"#)
+            == .usage(ChatUsage(contextTokens: 5, contextSize: 200_000, costAmount: 0.42, costCurrency: "USD")))
         #expect(try update(#"{"sessionUpdate":"config_option_update","configOptions":[{"id":"mode","category":"mode","currentValue":"agent"}]}"#)
             == .configChanged(mode: "agent", model: nil))
         #expect(try update(#"{"sessionUpdate":"config_option_update","configOptions":[{"id":"model","category":"model","currentValue":"sonnet"},{"id":"effort","category":"thought_level","currentValue":"high"}]}"#)
@@ -562,7 +564,15 @@ import Glibc
         #expect(call?[path: "result", "structuredContent", "echo", "chat_id"]?.stringValue == "x")
         #expect(backend.calls.value.first?.1.chatID == "c1")
 
-        let unknown = await SkyDockMCP.handle(try JSONParser.parse(#"{"jsonrpc":"2.0","id":6,"method":"resources/list"}"#),
+        // A backend without resources lists none and reads none.
+        let resources = await SkyDockMCP.handle(try JSONParser.parse(#"{"jsonrpc":"2.0","id":6,"method":"resources/list"}"#),
+                                                caller: caller, backend: backend, appVersion: "9")
+        #expect(resources?[path: "result", "resources"]?.arrayValue?.isEmpty == true)
+        let read = await SkyDockMCP.handle(try JSONParser.parse("""
+        {"jsonrpc":"2.0","id":7,"method":"resources/read","params":{"uri":"skydock://workspace/pinned"}}
+        """), caller: caller, backend: backend, appVersion: "9")
+        #expect(read?[path: "error", "code"]?.intValue == -32002)
+        let unknown = await SkyDockMCP.handle(try JSONParser.parse(#"{"jsonrpc":"2.0","id":8,"method":"prompts/list"}"#),
                                               caller: caller, backend: backend, appVersion: "9")
         #expect(unknown?[path: "error", "code"]?.intValue == JSONRPCError.methodNotFoundCode)
         #expect(await SkyDockMCP.handle(try JSONParser.parse(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#),
@@ -708,5 +718,34 @@ final class Locked<Value>: @unchecked Sendable {
         #expect(ProviderProfile.looksLikeRetiredSignIn(
             "This client is no longer supported for Gemini Code Assist for individuals. Please migrate to the Antigravity suite"))
         #expect(!ProviderProfile.looksLikeRetiredSignIn("Rate limit exceeded"))
+    }
+}
+
+@Suite struct ModelRefusalTests {
+    @Test func spotsAgentsThatCantUseTheirModel() {
+        #expect(ModelRefusal.model(in: """
+            Warning: Model metadata for `gpt-6-astra` not found. Defaulting to fallback metadata.
+
+            The 'gpt-6-astra' model is not supported when using Codex with a ChatGPT account.
+            """) == "gpt-6-astra")
+        #expect(ModelRefusal.model(in: "The model `gpt-9` does not exist or you do not have access to it.") == "gpt-9")
+        #expect(ModelRefusal.model(in: "There's an issue with the selected model (claude-old). It may not exist.")
+                == "claude-old")
+        #expect(ModelRefusal.model(in: "models/gemini-0 is not found for API version v1beta") == "gemini-0")
+    }
+
+    @Test func leavesRealAnswersAlone() {
+        #expect(ModelRefusal.model(in: "") == nil)
+        #expect(ModelRefusal.model(in: "Done: the tests pass and the model is cached.") == nil)
+        // A long answer that quotes a refusal is a real reply, not one.
+        let long = String(repeating: "Here is what I changed. ", count: 30)
+            + "The 'x' model is not supported when using Codex with a ChatGPT account."
+        #expect(ModelRefusal.model(in: long) == nil)
+    }
+
+    @Test func saysHowToPickAnotherModel() {
+        let message = ModelRefusal.message(provider: .gpt, model: "gpt-6-astra")
+        #expect(message.contains("Codex can't use the model “gpt-6-astra”"))
+        #expect(message.contains("skydock providers model gpt <model>"))
     }
 }

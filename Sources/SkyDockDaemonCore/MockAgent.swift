@@ -13,6 +13,7 @@ import SkyDockKit
 /// | `plan` | sends a plan |
 /// | `mcp` | lists the MCP servers it was given |
 /// | `fail` | answers the prompt with an error |
+/// | `refuse` | says, as a normal answer, that its model isn't supported (as Codex does) |
 /// | `crash` | exits |
 /// | anything else | echoes the prompt back in pieces, with a thought |
 ///
@@ -222,6 +223,11 @@ public final class MockAgent: @unchecked Sendable {
         if lower.contains("fail") {
             return .failure(JSONRPCError(code: JSONRPCError.internalErrorCode, message: "The mock agent was asked to fail"))
         }
+        if lower.contains("refuse") {
+            let model = session(id)?.model ?? "mock-large"
+            text(id, "The '\(model)' model is not supported when using Codex with a ChatGPT account.\n")
+            return .success(["stopReason": "end_turn"])
+        }
         text(id, "Thinking about it…", kind: "agent_thought_chunk")
 
         if lower.contains("plan") {
@@ -279,6 +285,25 @@ public final class MockAgent: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             answer += "I slept \(seconds) seconds. "
+        }
+        // "spend 2.5": reports what the chat has cost (usage_update), as Claude's adapter does.
+        if let range = lower.range(of: #"spend (\d+(\.\d+)?)"#, options: .regularExpression),
+           let amount = Double(lower[range].dropFirst(6)) {
+            update(id, ["sessionUpdate": "usage_update", "used": 1200, "size": 200_000,
+                        "cost": ["amount": JSONValue(amount), "currency": "USD"]])
+            answer += "I spent $\(amount). "
+        }
+        // "ask skydock": asks to use one of SkyDock's own read-only tools.
+        if lower.contains("ask skydock") {
+            let toolCall: JSONValue = ["toolCallId": .string("tool-sd"), "title": "mcp__skydock__skydock_memory_search",
+                                       "kind": "other", "status": "pending"]
+            let response = try? await peer.call(ACP.Method.requestPermission, params: [
+                "sessionId": .string(id), "toolCall": toolCall,
+                "options": [["optionId": "allow", "name": "Allow", "kind": "allow_once"],
+                            ["optionId": "reject", "name": "Reject", "kind": "reject_once"]],
+            ], timeout: 3600)
+            answer += response?[path: "outcome", "optionId"]?.stringValue == "allow" ? "SkyDock's tool was allowed. "
+                : "SkyDock's tool was refused. "
         }
         if lower.contains("which model") {
             answer += "Model: \(session(id)?.model ?? "?"). "

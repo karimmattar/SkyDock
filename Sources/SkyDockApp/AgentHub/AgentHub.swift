@@ -45,6 +45,10 @@ enum HubStreamEvent {
     /// A tool call's progress (title or status changed).
     case tool(sessionID: String, call: JSONValue)
     case run(AutomationRun)
+    /// What a chat's agent reported spending (context and cost).
+    case usage(sessionID: String, usage: ChatUsage)
+    /// Shared notes, artifacts or handoffs changed (`area`: memory, artifacts or handoff).
+    case context(area: String, scope: String?, scopeID: String?)
 }
 
 /// The app's side of the agent service: one long-lived connection over
@@ -434,6 +438,13 @@ final class AgentHub: ObservableObject {
             }
         case DaemonEventType.configUpdated:
             configVersion += 1
+        case DaemonEventType.sessionUsage:
+            if let id = params["sessionID"]?.stringValue, let usage = try? params["usage"]?.decode(ChatUsage.self) {
+                stream.send(.usage(sessionID: id, usage: usage))
+            }
+        case DaemonEventType.contextUpdated:
+            stream.send(.context(area: params["area"]?.stringValue ?? "", scope: params["scope"]?.stringValue,
+                                 scopeID: params["scopeID"]?.stringValue))
         default:
             break
         }
@@ -651,10 +662,12 @@ final class AgentHub: ObservableObject {
             SessionEvent(id: Int64(seq), sessionID: chatID, seq: seq, kind: kind, payload: payload,
                          ts: now.addingTimeInterval(Double(seq - 12) * 9))
         }
-        let answer = "The test and `cart.test.ts` both use the same cart store, and Jest runs them in parallel. "
+        let answer = "### Why it fails\n\n"
+            + "The test and `cart.test.ts` both use **the same cart store**, and Jest runs them in parallel. "
             + "When `cart.test.ts` clears the cart first, checkout sees an empty cart.\n\n"
             + "The fix is to give each test its own store:\n\n"
-            + "```ts\nbeforeEach(() => {\n  store = createCartStore()\n})\n```\n"
+            + "```ts\nbeforeEach(() => {\n  store = createCartStore()\n})\n```\n\n"
+            + "- Fails about **1 run in 5** before the fix\n- Passed 20 runs in a row after it\n"
         let events: [SessionEvent] = [
             event(1, .userPrompt, ["text": "The checkout test fails about one run in five on CI. Find out why and fix it.",
                                    "attachments": [["name": "ci-log.txt"]]]),
@@ -691,8 +704,16 @@ final class AgentHub: ObservableObject {
                 guard params["id"]?.stringValue == chatID else { return ["events": [], "live": [:]] }
                 return ["events": (try? JSONValue(encoding: events)) ?? [], "live": ["text": "", "thought": ""]]
             case DaemonMethod.sessionsGet:
+                let usage = ChatUsage(contextTokens: 41_200, contextSize: 200_000, costAmount: 0.42, costCurrency: "USD")
                 return ["modes": (try? JSONValue(encoding: ProviderCatalog.profile(for: .claude).knownModes)) ?? [],
-                        "models": (try? JSONValue(encoding: demoModels)) ?? []]
+                        "models": (try? JSONValue(encoding: demoModels)) ?? [],
+                        "usage": params["id"]?.stringValue == chatID ? ((try? JSONValue(encoding: usage)) ?? .null) : .null]
+            case DaemonMethod.memoryList:
+                return ["entries": (try? JSONValue(encoding: demoNotes(now: now))) ?? []]
+            case DaemonMethod.artifactsList:
+                return ["artifacts": (try? JSONValue(encoding: demoArtifacts(now: now))) ?? []]
+            case DaemonMethod.sessionsHandoff:
+                return ["markdown": .string(demoCapsule)]
             case DaemonMethod.automationsRuns:
                 return ["runs": (try? JSONValue(encoding: runs)) ?? []]
             case DaemonMethod.mcpProfilesList:
@@ -704,6 +725,55 @@ final class AgentHub: ObservableObject {
             }
         }
     }
+
+    private static func demoNotes(now: Date) -> [MemoryEntry] {
+        [
+            MemoryEntry(scope: .task, scopeID: "demo-task", key: "Root cause",
+                        content: "checkout.test.ts and cart.test.ts share one cart store, and Jest runs them in parallel.",
+                        tags: ["testing"], source: "claude", pinned: true, updatedAt: now.addingTimeInterval(-240)),
+            MemoryEntry(scope: .workspace, scopeID: "/Users/dev/web-dashboard", key: "Test command",
+                        content: "Use `npm test -- --runInBand` for anything that touches the cart store.",
+                        source: "user", pinned: true, updatedAt: now.addingTimeInterval(-86_400)),
+            MemoryEntry(scope: .workspace, scopeID: "/Users/dev/web-dashboard", key: "Store per test",
+                        content: "Each test builds its own store with createCartStore(); never share one across files.",
+                        tags: ["conventions"], source: "gpt", version: 2, updatedAt: now.addingTimeInterval(-7_200)),
+            MemoryEntry(scope: .global, scopeID: "global", key: "Commit style",
+                        content: "Conventional commits in the imperative mood, one change per commit.",
+                        source: "user", updatedAt: now.addingTimeInterval(-86_400 * 6)),
+        ]
+    }
+
+    private static func demoArtifacts(now: Date) -> [ArtifactRecord] {
+        [
+            ArtifactRecord(scope: .task, scopeID: "demo-task", name: "Flaky checkout test", kind: "plan",
+                           summary: "Reproduce, isolate the shared store, fix and run the suite three times.",
+                           sizeBytes: 3_240, lineCount: 64, sha256: "", source: "claude", createdAt: now.addingTimeInterval(-300)),
+            ArtifactRecord(scope: .workspace, scopeID: "/Users/dev/web-dashboard", name: "ci-failures.log", kind: "log",
+                           mimeType: "text/plain", summary: "The last 20 CI runs of the checkout suite.",
+                           sizeBytes: 48_900, lineCount: 1_210, sha256: "", source: "gemini",
+                           createdAt: now.addingTimeInterval(-86_400 * 2)),
+        ]
+    }
+
+    private static let demoCapsule = """
+        ## SkyDock handoff (from Claude)
+
+        **Objective:** The checkout test fails about one run in five on CI. Find out why and fix it.
+
+        **Where it got to:**
+        > Each test now builds its own cart store; the suite passed 20 runs in a row.
+
+        **Workspace:** `/Users/dev/web-dashboard` on branch `fix/checkout-flake`
+        Changed files:
+        - `src/checkout/checkout.test.ts | 12 ++++++------`
+
+        **Shared notes:**
+        - **Root cause**: checkout.test.ts and cart.test.ts share one cart store.
+
+        ## Your task now
+
+        Review the changes so far and point out problems.
+        """
 
     // MARK: Chat actions
 
@@ -760,6 +830,46 @@ final class AgentHub: ObservableObject {
         call(DaemonMethod.sessionsSetModel, ["id": .string(chat.id), "model": .string(model)], timeout: 60,
              completion: reportFailure("Couldn't change the model"))
     }
+
+    /// Hands a chat's work to another agent. With `preview`, only builds the summary it would send.
+    func handoff(_ chat: ChatSession, to target: AgentProvider, instruction: String, model: String? = nil,
+                 preview: Bool = false, completion: @escaping (Result<JSONValue, Error>) -> Void) {
+        let params: JSONValue = .object(dropNils: [
+            ("id", .string(chat.id)), ("to", .string(target.rawValue)), ("instruction", .string(instruction)),
+            ("model", model.flatMap { $0.isEmpty ? nil : .string($0) }), ("preview", preview ? true : nil),
+        ])
+        call(DaemonMethod.sessionsHandoff, params, timeout: preview ? 60 : 120) { [weak self] result in
+            if !preview, case let .success(value) = result, let created = try? value["session"]?.decode(ChatSession.self) {
+                self?.upsert(created)
+            }
+            completion(result)
+        }
+    }
+
+    /// Opens the agent's own sign-in in Terminal (the script the service writes for it).
+    func signIn(_ provider: AgentProvider) {
+        call(DaemonMethod.providersSignInCommand, ["provider": .string(provider.rawValue)]) { [weak self] result in
+            switch result {
+            case let .success(value):
+                guard let path = value["path"]?.stringValue else { return }
+                let script = URL(fileURLWithPath: path)
+                guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else {
+                    NSWorkspace.shared.open(script)
+                    return
+                }
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                NSWorkspace.shared.open([script], withApplicationAt: terminal, configuration: configuration) { _, error in
+                    guard let error else { return }
+                    DispatchQueue.main.async { self?.reportError("Couldn't open Terminal", error) }
+                }
+            case let .failure(error):
+                self?.reportError("Couldn't start \(provider.agentName)'s sign-in", error)
+            }
+        }
+    }
+
+    func status(of provider: AgentProvider) -> ProviderStatus? { providers.first { $0.provider == provider } }
 
     func runAutomation(_ item: HubAutomation, trigger: String = "manual") {
         call(DaemonMethod.automationsRun, ["id": .string(item.id), "trigger": .string(trigger)], timeout: 60) { [weak self] result in

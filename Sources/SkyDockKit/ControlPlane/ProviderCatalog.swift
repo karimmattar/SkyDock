@@ -24,6 +24,9 @@ public struct ProviderProfile: Sendable {
     public let knownModes: [SessionModeInfo]
     /// Modes that let the agent act without asking.
     public let unrestrictedModes: Set<String>
+    /// What to run in Terminal to sign in with the provider's own account, when the agent
+    /// doesn't say (agents that offer an ACP terminal sign-in name their own command).
+    public let signInCommand: [String]?
 
     /// Extra environment for the agent process.
     public func environment(apiKey: String?) -> [String: String] {
@@ -100,7 +103,8 @@ public enum ProviderCatalog {
                     SessionModeInfo(id: "bypassPermissions", name: "Bypass permissions",
                                     detail: "Never asks", isUnrestricted: true),
                 ],
-                unrestrictedModes: ["bypassPermissions"])
+                unrestrictedModes: ["bypassPermissions"],
+                signInCommand: ["claude", "/login"])
         case .gpt:
             return ProviderProfile(
                 provider: .gpt,
@@ -116,7 +120,8 @@ public enum ProviderCatalog {
                     SessionModeInfo(id: "agent-full-access", name: "Full access",
                                     detail: "Edits and runs anything", isUnrestricted: true),
                 ],
-                unrestrictedModes: ["agent-full-access"])
+                unrestrictedModes: ["agent-full-access"],
+                signInCommand: ["codex", "login"])
         case .gemini:
             return ProviderProfile(
                 provider: .gemini,
@@ -132,7 +137,8 @@ public enum ProviderCatalog {
                     SessionModeInfo(id: "plan", name: "Plan only", detail: "Reads and plans, changes nothing"),
                     SessionModeInfo(id: "yolo", name: "YOLO", detail: "Never asks", isUnrestricted: true),
                 ],
-                unrestrictedModes: ["yolo"])
+                unrestrictedModes: ["yolo"],
+                signInCommand: nil)
         case .antigravity:
             return ProviderProfile(
                 provider: .antigravity,
@@ -147,7 +153,8 @@ public enum ProviderCatalog {
                     SessionModeInfo(id: "plan", name: "Plan only", detail: "Reads and plans, changes nothing"),
                     SessionModeInfo(id: "auto", name: "Auto", detail: "Decides when to ask"),
                 ],
-                unrestrictedModes: [])
+                unrestrictedModes: [],
+                signInCommand: ["agy"])
         }
     }
 
@@ -157,12 +164,19 @@ public enum ProviderCatalog {
         guard let mode else { return 0 }
         let order: [String]
         switch provider {
-        case .claude: order = ["plan", "default", "acceptEdits", "auto", "dontAsk", "bypassPermissions"]
+        // `dontAsk` refuses whatever isn't allowed in advance, so it sits with the careful modes.
+        case .claude: order = ["plan", "dontAsk", "default", "acceptEdits", "auto", "bypassPermissions"]
         case .gpt: order = ["read-only", "workspace-write", "agent", "agent-full-access"]
         case .gemini: order = ["plan", "default", "autoEdit", "yolo"]
         case .antigravity: order = ["plan", "default", "accept-edits", "auto"]
         }
         return order.firstIndex(of: mode) ?? 1
+    }
+
+    /// True when `mode` lets the provider's agent act without asking.
+    public static func isUnrestricted(_ mode: String?, provider: AgentProvider) -> Bool {
+        guard let mode else { return false }
+        return profile(for: provider).unrestrictedModes.contains(mode)
     }
 
     /// The careful default mode of each provider.
@@ -206,5 +220,50 @@ public enum ProviderCatalog {
         case .gemini: return 3
         case .antigravity: return 3
         }
+    }
+}
+
+// MARK: - Refused models
+
+/// Some agents answer a turn they can't run with ordinary text, not an error: Codex replies
+/// "The 'x' model is not supported when using Codex with a ChatGPT account." and ends the turn
+/// normally when the account's plan doesn't include the model its config names. Left alone, the
+/// chat looks fine and an automation's run counts as a success. This spots those answers, so
+/// the turn fails with a message that says what to do.
+public enum ModelRefusal {
+    /// Longer answers are real replies that happen to talk about models.
+    static let maximumLength = 600
+
+    // Each pattern captures the model's name.
+    private static let patterns: [NSRegularExpression] = [
+        // Codex: The 'gpt-x' model is not supported when using Codex with a ChatGPT account.
+        #"the\s+['"`‘“]?([\w.:/-]+)['"`’”]?\s+model\s+is\s+not\s+supported"#,
+        // OpenAI: The model `gpt-x` does not exist or you do not have access to it.
+        #"the\s+model\s+['"`‘“]?([\w.:/-]+)['"`’”]?\s+does\s+not\s+exist"#,
+        // Claude Code: There's an issue with the selected model (claude-x). It may not exist…
+        #"issue\s+with\s+the\s+selected\s+model\s+\(([^)\s]+)\)"#,
+        // Gemini: models/gemini-x is not found for API version v1beta…
+        #"models/([\w.-]+)\s+is\s+not\s+found"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
+    /// The model a turn's whole answer says the agent can't use, or nil when it isn't such an answer.
+    public static func model(in answer: String) -> String? {
+        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= maximumLength else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        for pattern in patterns {
+            if let match = pattern.firstMatch(in: text, range: range),
+               let name = Range(match.range(at: 1), in: text) {
+                return String(text[name])
+            }
+        }
+        return nil
+    }
+
+    /// What the chat says instead: which model was refused and the two ways to pick another.
+    public static func message(provider: AgentProvider, model: String) -> String {
+        "\(provider.agentName) can't use the model “\(model)” with this account. "
+            + "Choose another model for this chat from the model menu, or set the one new chats start with "
+            + "in Settings → Agent Hub (or run: skydock providers model \(provider.rawValue) <model>)."
     }
 }

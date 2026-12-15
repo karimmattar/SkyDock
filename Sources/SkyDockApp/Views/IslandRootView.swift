@@ -254,6 +254,15 @@ struct BannerView: View {
         .onHover { activities.holdBanner($0) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(banner.title). \(banner.body ?? "")")
+        // Clicking the banner opens what it's about (or the island); so does VoiceOver's press.
+        .accessibilityAction {
+            if let action = banner.action, banner.actionTitle == nil {
+                activities.perform(action)
+            } else {
+                activities.dismissBanner()
+                dock.expand(screen: model.displayID)
+            }
+        }
     }
 }
 
@@ -286,7 +295,8 @@ struct ExpandedIslandView: View {
             case .shelf: ShelfTab(shelf: services.shelf, model: model)
             case .clipboard: ClipboardTab(clipboard: services.clipboard)
             case .dev: DevTab(ports: services.ports, ssh: services.ssh, awake: services.awake)
-            case .agents: AgentsTab(usage: services.usage, hub: services.hub)
+            case .agents: AgentsTab(agents: services.agents, usage: services.usage, hub: services.hub,
+                                    openAgentSettings: { [weak services] in services?.openSettings(.agents) })
             case .timer: TimerTab(timers: services.timers)
             case .system: SystemTab(system: services.system, battery: services.battery)
             case .actions: ActionsTab(quickActions: services.quickActions)
@@ -363,7 +373,7 @@ struct DockHeader: View {
     }
 
     private func tabButton(_ tab: DockTab, metrics: DockBarMetrics) -> some View {
-        DockTabButton(tab: tab, metrics: metrics, selected: dock.selectedTab == tab, badge: badgeColor(for: tab),
+        DockTabButton(tab: tab, metrics: metrics, selected: dock.selectedTab == tab, badge: badge(for: tab),
                       selection: selection) {
             dock.select(tab)
         }
@@ -383,17 +393,30 @@ struct DockHeader: View {
         .islandCard(cornerRadius: metrics.diameter / 2)
     }
 
-    /// Small attention dots on tab icons (agents waiting, timer running, shelf not empty).
-    private func badgeColor(for tab: DockTab) -> Color? {
+    /// Small attention marks on tab icons (agents waiting or running, timer running, shelf
+    /// not empty).
+    private func badge(for tab: DockTab) -> TabBadge? {
         switch tab {
         case .agents:
-            if hub.waitingCount > 0 { return .warning }
-            if hub.runningCount > 0 { return DockTab.agents.tint }
+            let waiting = hub.waitingCount, running = hub.runningCount
+            if waiting > 0 {
+                return TabBadge(color: .warning, urgent: true,
+                                description: waiting == 1 ? "1 agent needs you" : "\(waiting) agents need you")
+            }
+            if running > 0 {
+                return TabBadge(color: DockTab.agents.tint, urgent: false,
+                                description: running == 1 ? "1 agent working" : "\(running) agents working")
+            }
             return nil
         case .timer:
-            return timers.countdown != nil || timers.stopwatchRunning ? DockTab.timer.tint : nil
+            guard timers.countdown != nil || timers.stopwatchRunning else { return nil }
+            return TabBadge(color: DockTab.timer.tint, urgent: false,
+                            description: timers.countdown != nil ? "Timer running" : "Stopwatch running")
         case .shelf:
-            return shelf.items.isEmpty ? nil : .islandTertiary
+            let count = shelf.items.count
+            guard count > 0 else { return nil }
+            return TabBadge(color: .islandTertiary, urgent: false,
+                            description: count == 1 ? "1 item" : "\(count) items")
         default:
             return nil
         }
@@ -448,25 +471,32 @@ struct DockBarMetrics {
 ///
 /// The selected tab's icon fills in and its circle fills softly with the same color; that
 /// circle slides between tabs (`matchedGeometryEffect`). Icons brighten a little on hover.
-/// A badge dot sits on the circle's rim with a black ring, so it stays separate from the
-/// button.
+/// A badge sits on the circle's rim with a black ring, so it stays separate from the
+/// button: a dot, or an exclamation mark when something needs you, so the two differ by
+/// shape as well as color.
 private struct DockTabButton: View {
     let tab: DockTab
     let metrics: DockBarMetrics
     let selected: Bool
-    let badge: Color?
+    let badge: TabBadge?
     let selection: Namespace.ID
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle().fill(hovering ? Color.islandCardHover : Color.islandCard)
                 if selected {
-                    Circle()
-                        .fill(tab.tint.opacity(0.3))
-                        .matchedGeometryEffect(id: "selected-tab", in: selection)
+                    // With Reduce Motion the circle fades in on the new tab instead of sliding.
+                    if reduceMotion {
+                        Circle().fill(tab.tint.opacity(0.3))
+                    } else {
+                        Circle()
+                            .fill(tab.tint.opacity(0.3))
+                            .matchedGeometryEffect(id: "selected-tab", in: selection)
+                    }
                 }
                 Circle().strokeBorder(selected ? tab.tint.opacity(0.55) : Color.islandCardEdge, lineWidth: 1)
                 Image(systemName: tab.symbolName)
@@ -477,11 +507,18 @@ private struct DockTabButton: View {
             .frame(width: metrics.diameter, height: metrics.diameter)
             .overlay(alignment: .topTrailing) {
                 if let badge {
-                    Circle()
-                        .fill(badge)
-                        .frame(width: 7, height: 7)
-                        .background(Circle().fill(Color.islandBackground).padding(-1.5))
-                        .offset(x: 1, y: -1)
+                    Group {
+                        if badge.urgent {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .font(.system(size: 10, weight: .bold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Color.islandBackground, badge.color)
+                        } else {
+                            Circle().fill(badge.color).frame(width: 7, height: 7)
+                        }
+                    }
+                    .background(Circle().fill(Color.islandBackground).padding(-1.5))
+                    .offset(x: badge.urgent ? 2 : 1, y: badge.urgent ? -2 : -1)
                 }
             }
             .contentShape(Circle())
@@ -491,7 +528,15 @@ private struct DockTabButton: View {
         .animation(DS.Motion.hover, value: hovering)
         .help(tab.title)
         .accessibilityLabel(tab.title)
-        .accessibilityValue(badge == nil ? "" : "Has updates")
+        .accessibilityValue(badge?.description ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+/// What a tab's badge says: its color, whether it's drawn as "needs you", and the words
+/// VoiceOver reads for it.
+struct TabBadge: Equatable {
+    let color: Color
+    let urgent: Bool
+    let description: String
 }

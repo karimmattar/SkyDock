@@ -44,6 +44,44 @@ public enum A2A {
         return wellKnownPaths.compactMap { URL(string: base + $0) }
     }
 
+    /// Why SkyDock won't send a remote agent's token to the endpoint its card names, or nil when
+    /// it's fine. The card is fetched with the token too, so a card could otherwise send it
+    /// anywhere: the endpoint must be on the card's site (the same host, or one a subdomain of
+    /// the other), must not drop from https to http, and must not point at this Mac or the local
+    /// network unless the card itself is there.
+    public static func endpointProblem(_ endpoint: String, cardURL: URL) -> String? {
+        guard let url = URL(string: endpoint), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host?.lowercased(), !host.isEmpty else {
+            return "The Agent Card names an endpoint that isn't an http(s) address."
+        }
+        let cardHost = cardURL.host?.lowercased() ?? ""
+        if cardURL.scheme?.lowercased() == "https", scheme != "https" {
+            return "The Agent Card at \(cardHost) sends requests over plain http. SkyDock only follows it over https."
+        }
+        if isPrivateHost(host), !isPrivateHost(cardHost) {
+            return "The Agent Card at \(cardHost) points at this Mac or the local network (\(host)). SkyDock doesn't follow that."
+        }
+        let sameSite = host == cardHost || host.hasSuffix("." + cardHost) || cardHost.hasSuffix("." + host)
+        guard sameSite, host.contains(".") || host == cardHost else {
+            return "The Agent Card at \(cardHost) sends requests to another site (\(host)). If you trust it, add the agent by that address instead."
+        }
+        return nil
+    }
+
+    /// Loopback, link-local, private-range and `.local` hosts.
+    public static func isPrivateHost(_ host: String) -> Bool {
+        let host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || host == "::1" { return true }
+        if host.contains(":"), host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        switch (parts[0], parts[1]) {
+        case (127, _), (10, _), (0, _), (169, 254), (192, 168): return true
+        case (172, 16...31), (100, 64...127): return true
+        default: return false
+        }
+    }
+
     public struct AgentCard: Equatable, Sendable {
         public var name: String
         public var description: String?

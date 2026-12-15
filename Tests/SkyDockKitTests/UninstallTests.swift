@@ -188,22 +188,6 @@ import Glibc
         #expect(configs[0].backupPath == "/cfg/claude/settings.json.skydock-backup")
     }
 
-    /// What the app does when it starts: takes out what SkyDock 2.0 added, once, and keeps the rest.
-    @Test func launchRemovesOldHooksOnce() throws {
-        try write(#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/local/bin/skydock agent-hook claude","timeout":5}]}]}}"#,
-                  ".claude/settings.json", permissions: 0o600)
-        try write("notify = [\"/usr/local/bin/skydock\", \"agent-hook\", \"codex\", \"--then\", \"say\", \"done\"]\n", ".codex/config.toml")
-        try write(#"{"theme":"dark"}"#, ".gemini/settings.json")
-        let first = Uninstaller.removeLegacyAgentHooks(home: home, environment: [:])
-        #expect(first.removed.map(\.agent) == [.claude, .codex] && first.failures.isEmpty)
-        let claude = try String(contentsOfFile: home + "/.claude/settings.json", encoding: .utf8)
-        #expect(!claude.contains("agent-hook") && claude.contains("opus"))
-        #expect(try String(contentsOfFile: home + "/.codex/config.toml", encoding: .utf8) == "notify = [\"say\", \"done\"]\n")
-        #expect(try String(contentsOfFile: home + "/.gemini/settings.json", encoding: .utf8) == #"{"theme":"dark"}"#)
-        #expect((try fm.attributesOfItem(atPath: home + "/.claude/settings.json")[.posixPermissions] as? Int) == 0o600)
-        #expect(Uninstaller.removeLegacyAgentHooks(home: home, environment: [:]).removed.isEmpty)
-    }
-
     // MARK: End to end
 
     /// Builds a home folder the way a well-used SkyDock install leaves it, plus neighbors that

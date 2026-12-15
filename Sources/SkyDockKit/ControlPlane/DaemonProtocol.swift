@@ -145,6 +145,30 @@ public enum DaemonMethod {
     public static let a2aAgentsRefresh = "a2a.agents.refresh"
     public static let a2aServerSettings = "a2a.server.settings"
     public static let a2aServerSetSettings = "a2a.server.setSettings"
+
+    /// `{provider}` → `{command, path}`: what to run in Terminal to sign in with the provider's
+    /// own account, and a `.command` file (0700, in `~/.skydock/sign-in`) that runs it.
+    public static let providersSignInCommand = "providers.signInCommand"
+
+    // Shared context
+    /// `{chatId? | workspacePath? + taskId?, scope?, query?, pinnedOnly?, includeDeleted?, limit?}`
+    /// → `{entries}`: a chat's notes (its task, folder and global ones), a folder's, or, with
+    /// none of those, every note.
+    public static let memoryList = "memory.list"
+    /// `{scope, chatId? | workspacePath? | taskId?, key, content, tags?, pinned?, expectedVersion?}` → `{entry}`.
+    public static let memoryWrite = "memory.write"
+    /// `{id}`: leaves a tombstone. `{id, restore: true}` brings it back.
+    public static let memoryDelete = "memory.delete"
+    /// `{id, pinned}`: pinned notes are handed to every agent up front.
+    public static let memoryPin = "memory.pin"
+    /// `{chatId? | workspacePath? + taskId?, limit?}` → `{artifacts}`.
+    public static let artifactsList = "artifacts.list"
+    /// `{id, offsetLines?, maxLines?}` → `{artifact, content, nextOffset?}`.
+    public static let artifactsGet = "artifacts.get"
+    public static let artifactsDelete = "artifacts.delete"
+    /// `{id, to, instruction, model?, mode?, preview?}` → `{session, capsule, markdown}` (with
+    /// `preview`, nothing is created: only the capsule and its text).
+    public static let sessionsHandoff = "sessions.handoff"
 }
 
 /// `type` of the daemon's `event` notifications.
@@ -163,6 +187,10 @@ public enum DaemonEventType {
     public static let providersUpdated = "providers.updated"
     public static let configUpdated = "config.updated"
     public static let notify = "island.notify"
+    /// Shared memory or artifacts changed: `{area: "memory"|"artifacts"|"handoff", scope?, scopeID?}`.
+    public static let contextUpdated = "context.updated"
+    /// An agent reported usage for a chat: `{sessionID, usage}`.
+    public static let sessionUsage = "session.usage"
 }
 
 // MARK: - Socket server
@@ -224,7 +252,6 @@ public final class JSONRPCSocketServer: @unchecked Sendable {
     }
 
     private func acceptPending(on listenFD: Int32) {
-        let ownUID = getuid()
         while true {
             let client = accept(listenFD, nil, nil)
             if client < 0 {
@@ -233,7 +260,7 @@ public final class JSONRPCSocketServer: @unchecked Sendable {
             }
             _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
             UnixSocket.disableSigPipe(client)
-            if let uid = UnixSocket.peerUID(client), uid != ownUID {
+            if !UnixSocket.isSameUserPeer(client) {
                 close(client)
                 continue
             }

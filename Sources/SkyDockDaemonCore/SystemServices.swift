@@ -254,11 +254,13 @@ public final class EnvironmentResolver: @unchecked Sendable {
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        var data = Data()
+        // Read on another thread and handed over behind a lock: the shell may outlive the wait.
+        let output = SyncBox<Data?>(nil)
         let reader = DispatchGroup()
         reader.enter()
         DispatchQueue.global(qos: .utility).async {
-            data = out.fileHandleForReading.readDataToEndOfFile()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            output.mutate { $0 = data }
             reader.leave()
         }
         do { try process.run() } catch {
@@ -266,13 +268,18 @@ public final class EnvironmentResolver: @unchecked Sendable {
             reader.wait()
             return nil
         }
-        let deadline = DispatchTime.now() + 10
-        DispatchQueue.global().asyncAfter(deadline: deadline) {
-            if process.isRunning { kill(-process.processIdentifier, SIGKILL); process.terminate() }
+        let watchdog = DispatchWorkItem {
+            guard process.isRunning else { return }
+            process.terminate()
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }
         }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
         process.waitUntilExit()
+        watchdog.cancel()
         _ = reader.wait(timeout: .now() + 2)
-        return data
+        return output.value
     }
 }
 

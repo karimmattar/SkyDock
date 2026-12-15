@@ -4,6 +4,8 @@ import Foundation
 public struct TranscriptItem: Identifiable, Equatable, Sendable {
     public enum Content: Equatable, Sendable {
         case user(text: String, attachments: [String])
+        /// The opening message of a chat another agent handed over: SkyDock's capsule.
+        case handoff(HandoffNote, text: String)
         case assistant(String)
         case thought(String)
         case tool(ToolEntry)
@@ -11,16 +13,56 @@ public struct TranscriptItem: Identifiable, Equatable, Sendable {
         case permission(PermissionRequest, decision: String?, decidedBy: String?)
         case error(String)
         case info(String)
+        /// This chat's work moved to another chat (`chatID`).
+        case handoffSent(message: String, chatID: String)
         /// A turn that ended some other way than finishing (stopped, hit a limit, refused).
         case turnEnd(String)
     }
 
     public var id: String
     public var content: Content
+    /// When it started (its first event).
+    public var date: Date?
 
-    public init(id: String, content: Content) {
+    public init(id: String, content: Content, date: Date? = nil) {
         self.id = id
         self.content = content
+        self.date = date
+    }
+
+    /// Tool calls and thoughts: the steps between what the person asked and the answer.
+    public var isStep: Bool {
+        switch content {
+        case .tool, .thought: return true
+        default: return false
+        }
+    }
+}
+
+/// Where a handed-over chat came from (the `handoff` part of its first prompt).
+public struct HandoffNote: Equatable, Sendable {
+    public var id: String?
+    public var fromSessionID: String?
+    public var fromProvider: AgentProvider?
+    public var fromTitle: String?
+    public var objective: String?
+    public var instruction: String?
+
+    public init(id: String? = nil, fromSessionID: String? = nil, fromProvider: AgentProvider? = nil, fromTitle: String? = nil,
+                objective: String? = nil, instruction: String? = nil) {
+        self.id = id
+        self.fromSessionID = fromSessionID
+        self.fromProvider = fromProvider
+        self.fromTitle = fromTitle
+        self.objective = objective
+        self.instruction = instruction
+    }
+
+    public init(json: JSONValue) {
+        self.init(id: json["id"]?.stringValue, fromSessionID: json["fromSession"]?.stringValue,
+                  fromProvider: json["fromProvider"]?.stringValue.flatMap(AgentProvider.init(rawValue:)),
+                  fromTitle: json["fromTitle"]?.stringValue, objective: json["objective"]?.stringValue,
+                  instruction: json["instruction"]?.stringValue)
     }
 }
 
@@ -104,7 +146,12 @@ public struct TranscriptBuilder: Equatable, Sendable {
         switch event.kind {
         case .userPrompt:
             let names = (payload["attachments"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue ?? $0["path"]?.stringValue }
-            items.append(TranscriptItem(id: id, content: .user(text: payload["text"]?.stringValue ?? "", attachments: names)))
+            let text = payload["text"]?.stringValue ?? ""
+            if let meta = payload["handoff"], meta.objectValue != nil {
+                items.append(TranscriptItem(id: id, content: .handoff(HandoffNote(json: meta), text: text), date: event.ts))
+            } else {
+                items.append(TranscriptItem(id: id, content: .user(text: text, attachments: names), date: event.ts))
+            }
             liveText = ""
             liveThought = ""
         case .textChunk:
@@ -113,7 +160,7 @@ public struct TranscriptBuilder: Equatable, Sendable {
             if let last = items.last, case let .assistant(existing) = last.content {
                 items[items.count - 1].content = .assistant(existing + text)
             } else {
-                items.append(TranscriptItem(id: id, content: .assistant(text)))
+                items.append(TranscriptItem(id: id, content: .assistant(text), date: event.ts))
             }
         case .thoughtChunk:
             let text = payload["text"]?.stringValue ?? ""
@@ -121,17 +168,17 @@ public struct TranscriptBuilder: Equatable, Sendable {
             if let last = items.last, case let .thought(existing) = last.content {
                 items[items.count - 1].content = .thought(existing + text)
             } else {
-                items.append(TranscriptItem(id: id, content: .thought(text)))
+                items.append(TranscriptItem(id: id, content: .thought(text), date: event.ts))
             }
         case .toolCall:
-            items.append(TranscriptItem(id: id, content: .tool(ToolEntry(json: payload))))
+            items.append(TranscriptItem(id: id, content: .tool(ToolEntry(json: payload)), date: event.ts))
         case .toolResult:
             if let callID = payload["toolCallId"]?.stringValue, let index = toolIndex(callID),
                case var .tool(entry) = items[index].content {
                 entry.merge(payload)
                 items[index].content = .tool(entry)
             } else {
-                items.append(TranscriptItem(id: id, content: .tool(ToolEntry(json: payload))))
+                items.append(TranscriptItem(id: id, content: .tool(ToolEntry(json: payload)), date: event.ts))
             }
         case .plan:
             let lines = (payload["entries"]?.arrayValue ?? []).map {
@@ -142,11 +189,11 @@ public struct TranscriptBuilder: Equatable, Sendable {
             if let index = items.lastIndex(where: { if case .plan = $0.content { return true } else { return false } }), index > lastPrompt {
                 items[index].content = .plan(lines)
             } else {
-                items.append(TranscriptItem(id: id, content: .plan(lines)))
+                items.append(TranscriptItem(id: id, content: .plan(lines), date: event.ts))
             }
         case .permissionRequest:
             if let request = try? payload.decode(PermissionRequest.self) {
-                items.append(TranscriptItem(id: id, content: .permission(request, decision: nil, decidedBy: nil)))
+                items.append(TranscriptItem(id: id, content: .permission(request, decision: nil, decidedBy: nil), date: event.ts))
             }
         case .permissionResponse:
             let requestID = payload["requestId"]?.stringValue
@@ -157,15 +204,20 @@ public struct TranscriptBuilder: Equatable, Sendable {
                                                    decidedBy: payload["decidedBy"]?.stringValue)
             }
         case .error:
-            items.append(TranscriptItem(id: id, content: .error(event.text ?? "Something went wrong.")))
+            items.append(TranscriptItem(id: id, content: .error(event.text ?? "Something went wrong."), date: event.ts))
         case .info:
-            items.append(TranscriptItem(id: id, content: .info(event.text ?? "")))
+            if let target = payload["handoffTo"]?.stringValue {
+                items.append(TranscriptItem(id: id, content: .handoffSent(message: event.text ?? "Handed off.", chatID: target),
+                                            date: event.ts))
+            } else {
+                items.append(TranscriptItem(id: id, content: .info(event.text ?? ""), date: event.ts))
+            }
         case .turnEnd:
             liveText = ""
             liveThought = ""
             let reason = payload["stopReason"]?.stringValue ?? "end_turn"
             if reason != "end_turn" && reason != "error" {
-                items.append(TranscriptItem(id: id, content: .turnEnd(reason)))
+                items.append(TranscriptItem(id: id, content: .turnEnd(reason), date: event.ts))
             }
         }
         return true
@@ -186,12 +238,106 @@ public struct TranscriptBuilder: Equatable, Sendable {
             switch item.content {
             case let .user(text, attachments):
                 return "**You:** " + text + (attachments.isEmpty ? "" : "\n_Attached: \(attachments.joined(separator: ", "))_")
+            case let .handoff(note, _):
+                let from = note.fromProvider?.displayName ?? "another agent"
+                return "**Handed over from \(from):** " + (note.instruction ?? note.objective ?? "")
             case let .assistant(text): return text
+            case let .handoffSent(message, _): return "> " + message
             case let .tool(entry): return "> \(entry.title) — \(entry.status ?? "pending")"
             case let .error(message): return "> Error: \(message)"
             default: return nil
             }
         }.joined(separator: "\n\n")
+    }
+}
+
+/// How the chat window lays out a transcript: runs of steps (tool calls and thoughts) fold
+/// into one row, so the conversation reads as requests and answers with the work in between.
+public enum TranscriptLayout {
+    public enum Row: Identifiable, Equatable, Sendable {
+        case item(TranscriptItem)
+        /// Consecutive steps. Its id is its first step's, so it keeps its place as steps arrive.
+        case steps(id: String, items: [TranscriptItem])
+
+        public var id: String {
+            switch self {
+            case let .item(item): return item.id
+            case let .steps(id, _): return id
+            }
+        }
+    }
+
+    /// Runs of at least `minimum` steps become one `.steps` row; everything else stays a row of its own.
+    public static func rows(_ items: [TranscriptItem], minimum: Int = 2) -> [Row] {
+        var rows: [Row] = []
+        var run: [TranscriptItem] = []
+        func flush() {
+            if run.count >= max(1, minimum), let first = run.first {
+                rows.append(.steps(id: "steps-" + first.id, items: run))
+            } else {
+                rows += run.map(Row.item)
+            }
+            run = []
+        }
+        for item in items {
+            if item.isStep {
+                run.append(item)
+            } else {
+                flush()
+                rows.append(.item(item))
+            }
+        }
+        flush()
+        return rows
+    }
+
+    /// One line for a run of steps: "Read 3 files, ran 2 commands · 1 failed".
+    public static func summary(of items: [TranscriptItem]) -> String {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        var failed = 0
+        var thought = false
+        for item in items {
+            switch item.content {
+            case let .tool(entry):
+                let verb = verbKey(entry.kind)
+                if counts[verb] == nil { order.append(verb) }
+                counts[verb, default: 0] += 1
+                if entry.status == "failed" { failed += 1 }
+            case .thought:
+                thought = true
+            default:
+                break
+            }
+        }
+        var parts = order.map { phrase($0, counts[$0] ?? 0) }
+        if thought && !parts.contains("thought") { parts.append("thought") }
+        guard var text = parts.isEmpty ? nil : parts.joined(separator: ", ") else { return "Worked" }
+        text = text.prefix(1).uppercased() + text.dropFirst()
+        if failed > 0 { text += " · \(failed) failed" }
+        return text
+    }
+
+    private static func verbKey(_ kind: String?) -> String {
+        switch kind {
+        case "read", "edit", "delete", "move", "search", "execute", "fetch", "think": return kind ?? "other"
+        default: return "other"
+        }
+    }
+
+    private static func phrase(_ verb: String, _ count: Int) -> String {
+        let one = count == 1
+        switch verb {
+        case "read": return one ? "read a file" : "read \(count) files"
+        case "edit": return one ? "edited a file" : "edited \(count) files"
+        case "delete": return one ? "deleted a file" : "deleted \(count) files"
+        case "move": return one ? "moved a file" : "moved \(count) files"
+        case "search": return one ? "searched once" : "searched \(count) times"
+        case "execute": return one ? "ran a command" : "ran \(count) commands"
+        case "fetch": return one ? "fetched a page" : "fetched \(count) pages"
+        case "think": return "thought"
+        default: return one ? "used a tool" : "used \(count) tools"
+        }
     }
 }
 

@@ -174,4 +174,143 @@ final class TemporaryFolder {
         // Opening again doesn't migrate twice.
         _ = try Store(path: path)
     }
+
+    // MARK: Shared context (version 4)
+
+    @Test func upgradesAVersionThreeDatabase() throws {
+        let folder = TemporaryFolder()
+        let path = folder.path + "/v3.db"
+        do {
+            let store = try Store(path: path)
+            try store.saveSession(ChatSession(id: "kept", title: "Kept", provider: .claude, workspacePath: "/w"))
+            // Roll it back to version 3's shape.
+            try store.db.execute("""
+            DROP TABLE handoffs; DROP TABLE artifacts; DROP TABLE memory_fts; DROP TABLE memory_entries; DROP TABLE tasks;
+            DROP INDEX sessions_task; ALTER TABLE sessions DROP COLUMN task_id; ALTER TABLE provider_settings DROP COLUMN chat_auth;
+            ALTER TABLE provider_settings DROP COLUMN automation_auth; ALTER TABLE automations DROP COLUMN max_cost_usd;
+            PRAGMA user_version=3;
+            """)
+        }
+        let store = try Store(path: path)
+        #expect(try store.db.query("PRAGMA user_version").first?.int("user_version") == 4)
+        #expect(store.hasFullTextSearch)
+        var chat = try #require(try store.session(id: "kept"))
+        #expect(chat.taskID == nil)
+        let task = AgentTask(title: "Login", workspacePath: "/w")
+        try store.saveTask(task)
+        chat.taskID = task.id
+        try store.saveSession(chat)
+        #expect(try store.sessions(taskID: task.id).map(\.id) == ["kept"])
+        try store.saveProviderSettings(ProviderSettings(provider: .claude, chatAuth: .subscription, automationAuth: .apiKey))
+        let settings = try store.providerSettings(.claude)
+        #expect(settings.chatAuth == .subscription && settings.automationAuth == .apiKey)
+        let automation = Automation(name: "Capped", provider: .claude, workspacePath: "/w", promptTemplate: "Go", maxCostUSD: 3)
+        try store.saveAutomation(automation)
+        #expect(try store.automation(id: automation.id)?.maxCostUSD == 3)
+        let run = AutomationRun(automationID: automation.id, sessionID: "kept", trigger: "manual", status: .running)
+        try store.saveRun(run)
+        #expect(try store.run(sessionID: "kept")?.id == run.id)
+        #expect(try store.db.query("PRAGMA secure_delete").first?.int("secure_delete") == 1)
+    }
+
+    @Test func versionsSearchesAndRestoresNotes() throws {
+        let folder = TemporaryFolder()
+        let store = try Store(path: folder.path + "/m.db")
+        let workspace = Store.MemoryPlace(.workspace, "/repo")
+        let other = Store.MemoryPlace(.workspace, "/other")
+        let first = try store.writeMemory(place: workspace, key: "test-command", content: "Run the tests with pytest -q",
+                                          tags: ["Testing", "testing", " ci "], source: "claude")
+        #expect(first.version == 1 && first.tags == ["ci", "testing"])
+        // Writing the key again is a new version of the same note.
+        let second = try store.writeMemory(place: workspace, key: "test-command", content: "Run make test", source: "gpt",
+                                           expectedVersion: 1)
+        #expect(second.id == first.id && second.version == 2 && second.source == "gpt")
+        // A stale version is a conflict, not a silent overwrite.
+        #expect(throws: Store.MemoryError.conflict(current: 2)) {
+            try store.writeMemory(place: workspace, key: "test-command", content: "x", source: "gemini", expectedVersion: 1)
+        }
+        #expect(throws: Store.MemoryError.conflict(current: 0)) {
+            try store.writeMemory(place: workspace, key: "brand-new", content: "x", source: "gemini", expectedVersion: 3)
+        }
+        #expect(throws: Store.MemoryError.self) { try store.writeMemory(place: workspace, key: "", content: "x", source: "u") }
+        try store.writeMemory(place: other, key: "secret-plan", content: "Only for the other folder", source: "user")
+        try store.writeMemory(place: .global, key: "style", content: "Prefer small commits and tested changes", source: "user")
+
+        // Words match by stem and prefix; other folders stay out.
+        let found = try store.searchMemory("testing", in: [workspace, .global])
+        #expect(found.map(\.key) == ["test-command", "style"])
+        #expect(try store.searchMemory("plan", in: [workspace, .global]).isEmpty)
+        #expect(try store.searchMemory("comm", in: [.global]).first?.key == "style")
+        // Query syntax in what an agent types is just words.
+        #expect(try store.searchMemory("\"make\" OR NEAR(* -", in: [workspace]).first?.key == "test-command")
+        #expect(Store.searchWords("C++ \"quoted\" a NEAR/2") == ["quoted", "near"])
+
+        // Deleting leaves a tombstone that can be restored; pinned notes list first.
+        try store.deleteMemory(id: first.id)
+        #expect(try store.memoryEntries(in: [workspace]).isEmpty)
+        #expect(try store.searchMemory("make", in: [workspace]).isEmpty)
+        #expect(try store.memoryEntries(in: [workspace], includeDeleted: true).count == 1)
+        // The same holds when a chat reaches several places (its folder and every chat's notes).
+        #expect(try store.memoryEntries(in: [workspace, .global]).map(\.key) == ["style"])
+        #expect(try store.memoryEntries(in: [.global, workspace]).map(\.key) == ["style"])
+        try store.restoreMemory(id: first.id)
+        try store.pinMemory(id: first.id, pinned: true)
+        #expect(try store.memoryEntries(in: [workspace], pinnedOnly: true).map(\.key) == ["test-command"])
+        #expect(try store.memoryEntries(in: [workspace, .global], pinnedOnly: true).map(\.key) == ["test-command"])
+        #expect(try store.memoryEntries(in: [.global, workspace], pinnedOnly: true).map(\.key) == ["test-command"])
+        #expect(throws: Store.MemoryError.notFound) { try store.pinMemory(id: "mem_nope", pinned: true) }
+        // A deleted note written again comes back as the next version.
+        try store.deleteMemory(id: first.id)
+        let revived = try store.writeMemory(place: workspace, key: "test-command", content: "Back", source: "user")
+        #expect(revived.version == 3 && revived.deletedAt == nil)
+        #expect(try store.allMemoryEntries().count == 3)
+        #expect(try store.searchAllMemory("folder").first?.key == "secret-plan")
+
+        // Old tombstones are purged.
+        try store.deleteMemory(id: revived.id)
+        try store.db.run("UPDATE memory_entries SET deleted_at = 1 WHERE id = ?", [.text(revived.id)])
+        try store.purgeDeletedMemory()
+        #expect(try store.memoryEntry(id: revived.id) == nil)
+        #expect(try store.searchMemory("back", in: [workspace]).isEmpty)
+    }
+
+    @Test func keepsArtifactsInlineOrInPrivateFiles() throws {
+        let folder = TemporaryFolder()
+        let store = try Store(path: folder.path + "/a.db")
+        let place = Store.MemoryPlace(.task, "tsk_1")
+        let small = try store.saveArtifact(place: place, name: "Plan", kind: "plan", summary: "", body: "1. Read\n2. Fix",
+                                           source: "claude", sourceSessionID: "c1")
+        #expect(small.lineCount == 2 && small.summary == "1. Read 2. Fix" && small.kind == "plan")
+        #expect(try store.artifactBody(id: small.id) == "1. Read\n2. Fix")
+        let bigBody = String(repeating: "log line\n", count: 10_000)
+        let big = try store.saveArtifact(place: place, name: "Build log", kind: "weird", summary: "The build", body: bigBody,
+                                         source: "gpt")
+        #expect(big.kind == "note")
+        let file = folder.path + "/artifacts/\(big.id).txt"
+        #expect(FileManager.default.fileExists(atPath: file))
+        #expect((try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(try store.artifactBody(id: big.id) == bigBody)
+        #expect(try store.artifacts(in: [place]).map(\.id) == [big.id, small.id])
+        // A file changed behind SkyDock's back isn't served.
+        try Data("tampered".utf8).write(to: URL(fileURLWithPath: file))
+        #expect(throws: Store.ArtifactError.self) { try store.artifactBody(id: big.id) }
+        try store.deleteArtifact(id: big.id)
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(throws: Store.ArtifactError.self) {
+            try store.saveArtifact(place: .global, name: "X", kind: "note", summary: "", body: "x", source: "u")
+        }
+        #expect(throws: Store.ArtifactError.self) {
+            try store.saveArtifact(place: place, name: "two\nlines", kind: "note", summary: "", body: "x", source: "u")
+        }
+
+        // Handoffs are kept per task and go when the task does.
+        let task = AgentTask(id: "tsk_1", title: "T")
+        try store.saveTask(task)
+        let capsule = HandoffCapsule(taskID: task.id, from: .init(provider: .claude, sessionID: "c1", title: "A"), to: .gpt,
+                                     objective: "O", workspace: .init(root: "/r"), nextInstruction: "Go")
+        try store.saveHandoff(capsule, toSessionID: "c2")
+        #expect(try store.handoffs(taskID: task.id).map(\.handoffID) == [capsule.handoffID])
+        try store.db.run("DELETE FROM tasks WHERE id = ?", [.text(task.id)])
+        #expect(try store.handoffs(taskID: task.id).isEmpty)
+    }
 }

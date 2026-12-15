@@ -1,0 +1,1015 @@
+import AppKit
+import SwiftUI
+import SkyDockKit
+
+// The rows of a chat transcript: your messages, the agent's answers, the steps in between
+// (tool calls and thoughts, folded into one row), plans, approvals, handoffs and errors.
+
+// MARK: - Row
+
+/// What a row can do outside itself.
+struct TranscriptActions {
+    var openChat: (String) -> Void = { _ in }
+    /// Puts text back in the message box (Edit and Send Again).
+    var reuse: (String) -> Void = { _ in }
+}
+
+struct TranscriptRowView: View {
+    let row: TranscriptLayout.Row
+    let chat: ChatSession
+    /// The first row of the agent's answer to a message: it carries the agent's name.
+    let startsTurn: Bool
+    /// The newest row while the agent works: its steps show what it's doing now.
+    let isLive: Bool
+    @ObservedObject var hub: AgentHub
+    var compact = false
+    var actions = TranscriptActions()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if startsTurn && !compact {
+                AgentTurnHeader(provider: chat.provider, date: firstDate)
+            }
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var firstDate: Date? {
+        switch row {
+        case let .item(item): return item.date
+        case let .steps(_, items): return items.first?.date
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch row {
+        case let .steps(_, items):
+            StepsRow(items: items, live: isLive && chat.status.isActive)
+        case let .item(item):
+            switch item.content {
+            case let .user(text, attachments):
+                UserBubble(text: text, attachments: attachments, date: item.date, reuse: actions.reuse)
+            case let .handoff(note, text):
+                HandoffCard(note: note, capsule: text, openChat: actions.openChat)
+            case let .assistant(text):
+                AssistantMessage(text: text)
+            case let .thought(text):
+                ThoughtView(text: text, live: false)
+            case let .tool(entry):
+                ToolRow(entry: entry)
+            case let .plan(lines):
+                PlanCard(lines: lines)
+            case let .permission(request, decision, decidedBy):
+                ChatPermissionRow(request: request, decision: decision, decidedBy: decidedBy, hub: hub)
+            case let .error(message):
+                ErrorCard(message: message, provider: chat.provider, hub: hub)
+            case let .info(message):
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .textSelection(.enabled)
+            case let .handoffSent(message, chatID):
+                HandoffSentRow(message: message, chatID: chatID, hub: hub, openChat: actions.openChat)
+            case let .turnEnd(reason):
+                TurnEndRow(title: Self.title(forStop: reason))
+            }
+        }
+    }
+
+    static func title(forStop reason: String) -> String {
+        switch reason {
+        case "cancelled": return "Stopped"
+        case "max_tokens": return "Stopped: reached its output limit"
+        case "max_turn_requests": return "Stopped: reached its step limit"
+        case "refusal": return "The agent declined"
+        default: return "Stopped (\(reason))"
+        }
+    }
+}
+
+struct AgentTurnHeader: View {
+    let provider: AgentProvider
+    let date: Date?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            AgentIcon(kind: provider.agentKind, size: 16)
+            Text(provider.displayName).font(.callout.weight(.semibold))
+            if let date {
+                Text(ChatTime.short(date)).font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+enum ChatTime {
+    static func short(_ date: Date, now: Date = Date()) -> String {
+        if Calendar.current.isDate(date, inSameDayAs: now) { return date.formatted(date: .omitted, time: .shortened) }
+        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+
+    static func full(_ date: Date) -> String { date.formatted(date: .complete, time: .standard) }
+}
+
+// MARK: - Messages
+
+struct UserBubble: View {
+    let text: String
+    let attachments: [String]
+    let date: Date?
+    var reuse: (String) -> Void = { _ in }
+    @State private var expanded = false
+    @State private var hovering = false
+
+    private static let foldLines = 14
+    private var isLong: Bool { text.count > 1_400 || text.split(separator: "\n", omittingEmptySubsequences: false).count > Self.foldLines }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Spacer(minLength: 72)
+            if hovering {
+                HStack(spacing: 6) {
+                    if let date { Text(ChatTime.short(date)).font(.caption2).foregroundStyle(.tertiary) }
+                    CopyButton(text: { text }, label: "Copy message")
+                }
+                .transition(.opacity)
+            }
+            VStack(alignment: .trailing, spacing: 5) {
+                if !text.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(text)
+                            .textSelection(.enabled)
+                            .lineLimit(isLong && !expanded ? Self.foldLines : nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if isLong {
+                            Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                        }
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 9)
+                    .background(RoundedRectangle.continuous(DS.Radius.card).fill(Color.accentColor.opacity(0.15)))
+                    .overlay(RoundedRectangle.continuous(DS.Radius.card).strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 0.5))
+                }
+                if !attachments.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(attachments, id: \.self) { name in
+                            Label(name, systemImage: "paperclip")
+                                .font(.caption)
+                                .lineLimit(1)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .onHover { hovering = $0 }
+        .help(date.map(ChatTime.full) ?? "")
+        .contextMenu {
+            Button("Copy") { HubPasteboard.copy(text) }
+            Button("Edit and Send Again") { reuse(text) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("You: \(text)" + (attachments.isEmpty ? "" : ", attached \(attachments.joined(separator: ", "))"))
+        .accessibilityAction(named: "Copy") { HubPasteboard.copy(text) }
+        .accessibilityAction(named: "Edit and Send Again") { reuse(text) }
+    }
+}
+
+struct AssistantMessage: View {
+    let text: String
+    @State private var hovering = false
+
+    var body: some View {
+        MarkdownView(text: text)
+            .padding(.trailing, 28)
+            .overlay(alignment: .topTrailing) {
+                CopyButton(text: { text }, label: "Copy answer")
+                    .opacity(hovering ? 1 : 0)
+                    .accessibilityHidden(!hovering)
+            }
+            .onHover { hovering = $0 }
+            .contextMenu {
+                Button("Copy") { HubPasteboard.copy(text) }
+            }
+            .accessibilityAction(named: "Copy") { HubPasteboard.copy(text) }
+    }
+}
+
+// MARK: - Steps
+
+/// A run of tool calls and thoughts, folded into one line: "Read 3 files, ran 2 commands".
+struct StepsRow: View {
+    let items: [TranscriptItem]
+    /// The agent is working on these right now.
+    let live: Bool
+    @State private var expanded = false
+
+    private var tools: [ToolEntry] {
+        items.compactMap { if case let .tool(entry) = $0.content { return entry } else { return nil } }
+    }
+
+    private var current: String? {
+        guard live else { return nil }
+        if let running = tools.last(where: { $0.status == "in_progress" || $0.status == "pending" }) { return running.title }
+        return tools.last?.title
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 7) {
+                    statusIcon.frame(width: 14)
+                    Text(TranscriptLayout.summary(of: items))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if let current, !expanded {
+                        Text(current)
+                            .font(.callout)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(TranscriptLayout.summary(of: items))
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Shows each step")
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(items) { item in
+                        switch item.content {
+                        case let .tool(entry): ToolRow(entry: entry, nested: true)
+                        case let .thought(text): ThoughtView(text: text, live: false)
+                        default: EmptyView()
+                        }
+                    }
+                }
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Color.secondary.opacity(0.2)).frame(width: 1).padding(.leading, 6)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        if live, tools.contains(where: { $0.status == "in_progress" || $0.status == "pending" }) {
+            ProgressView().controlSize(.mini)
+        } else if tools.contains(where: { $0.status == "failed" }) {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.warning).accessibilityLabel("Some steps failed")
+        } else {
+            Image(systemName: "checklist").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+    }
+}
+
+struct ToolRow: View {
+    let entry: ToolEntry
+    var nested = false
+    @State private var expanded = false
+
+    private var hasDetail: Bool { (entry.output?.isEmpty == false) || !entry.locations.isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if hasDetail { expanded.toggle() }
+            } label: {
+                HStack(spacing: 7) {
+                    statusIcon.frame(width: 14)
+                    Image(systemName: Self.symbol(for: entry.kind)).foregroundStyle(.secondary).frame(width: 14)
+                        .accessibilityHidden(true)
+                    Text(entry.title).font(.callout).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    if hasDetail {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(entry.title)
+            .accessibilityLabel("\(entry.title), \(statusText)")
+            if expanded {
+                ForEach(entry.locations, id: \.self) { path in
+                    HStack(spacing: 4) {
+                        Text(path).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                            .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                        if path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) {
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                            } label: { Image(systemName: "arrow.right.circle") }
+                            .buttonStyle(.borderless)
+                            .help("Show in Finder")
+                        }
+                    }
+                    .padding(.leading, 21)
+                }
+                if let output = entry.output, !output.isEmpty {
+                    OutputBox(text: output)
+                }
+            }
+        }
+        .modifier(ToolRowFrame(nested: nested))
+    }
+
+    private var statusText: String {
+        switch entry.status {
+        case "completed": return "done"
+        case "failed": return "failed"
+        case "in_progress": return "running"
+        default: return "waiting"
+        }
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        switch entry.status {
+        case "completed": Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success).accessibilityHidden(true)
+        case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(Color.failure).accessibilityHidden(true)
+        case "in_progress": ProgressView().controlSize(.mini)
+        default: Image(systemName: "circle.dotted").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+    }
+
+    static func symbol(for kind: String?) -> String {
+        switch kind {
+        case "read": return "doc.text"
+        case "edit": return "pencil"
+        case "delete": return "trash"
+        case "move": return "arrow.right.doc.on.clipboard"
+        case "search": return "magnifyingglass"
+        case "execute": return "terminal"
+        case "fetch": return "globe"
+        case "think": return "brain"
+        default: return "wrench.and.screwdriver"
+        }
+    }
+}
+
+/// A step on its own is a card; inside a folded group of steps it's a plain row.
+private struct ToolRowFrame: ViewModifier {
+    let nested: Bool
+
+    func body(content: Content) -> some View {
+        if nested {
+            content.padding(.horizontal, 6).padding(.vertical, 3)
+        } else {
+            content
+                .padding(.horizontal, DS.Space.m)
+                .padding(.vertical, DS.Space.s)
+                .contentCard(padding: 0)
+        }
+    }
+}
+
+/// A tool's output: monospaced, scrollable, with a copy button.
+struct OutputBox: View {
+    let text: String
+    static let limit = 8_000
+
+    var body: some View {
+        let shown = text.count > Self.limit ? String(text.prefix(Self.limit)) + "\n…" : text
+        ScrollView([.horizontal, .vertical]) {
+            Text(shown)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: true, vertical: true)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: 220)
+        .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.secondary.opacity(0.08)))
+        .overlay(alignment: .topTrailing) {
+            CopyButton(text: { text }, label: "Copy output").padding(DS.Space.xs)
+        }
+    }
+}
+
+struct ThoughtView: View {
+    let text: String
+    let live: Bool
+    @State private var expanded = false
+
+    private var preview: String {
+        let lines = text.split(whereSeparator: \.isNewline)
+        return String((live ? lines.last : lines.first) ?? "").trimmingCharacters(in: .whitespaces)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "brain").foregroundStyle(.secondary).frame(width: 14).accessibilityHidden(true)
+                    Text(live ? "Thinking…" : "Thought").font(.callout).foregroundStyle(.secondary)
+                    if !expanded {
+                        Text(preview).font(.callout).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(live ? "Thinking" : "Thought")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded {
+                Text(text)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 21)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+    }
+}
+
+struct PlanCard: View {
+    let lines: [PlanLine]
+
+    private var done: Int { lines.filter { $0.status == "completed" }.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Plan", systemImage: "list.bullet.clipboard").font(.callout.weight(.semibold))
+                Spacer()
+                Text("\(done) of \(lines.count) done").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            ProgressView(value: Double(done), total: Double(max(lines.count, 1)))
+                .progressViewStyle(.linear)
+                .tint(Color.success)
+                .accessibilityHidden(true)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: line.status == "completed" ? "checkmark.circle.fill"
+                          : line.status == "in_progress" ? "circle.inset.filled" : "circle")
+                        .foregroundStyle(line.status == "completed" ? Color.success : line.status == "in_progress" ? Color.accentColor : Color.secondary)
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                    Text(line.content).font(.callout)
+                        .strikethrough(line.status == "completed", color: .secondary)
+                        .foregroundStyle(line.status == "completed" ? .secondary : .primary)
+                        .fontWeight(line.status == "in_progress" ? .medium : .regular)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(line.status == "completed" ? "done" : line.status == "in_progress" ? "in progress" : "to do")
+            }
+        }
+        .contentCard()
+    }
+}
+
+// MARK: - Approvals
+
+struct ChatPermissionRow: View {
+    let request: PermissionRequest
+    let decision: String?
+    let decidedBy: String?
+    @ObservedObject var hub: AgentHub
+    /// Allow works only after the card has been on screen for a moment.
+    @State private var armed = false
+
+    var body: some View {
+        let open = decision == nil && hub.pending.contains { $0.id == request.id }
+        if open {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.raised.fill").foregroundStyle(Color.warning).accessibilityHidden(true)
+                    Text("\(request.provider.displayName) asks to: \(request.action)")
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(3)
+                }
+                if let detail = request.detail, !detail.isEmpty, detail != request.action {
+                    Text(detail)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(8)
+                        .padding(DS.Space.s)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.secondary.opacity(0.1)))
+                }
+                HStack(spacing: 8) {
+                    Button("Deny", role: .destructive) { hub.respond(request, .deny) }
+                    Spacer()
+                    Button("Allow Session") { hub.respond(request, .allowSession) }
+                        .help("Allow this, and the same kind of request, for the rest of this chat")
+                        .disabled(!armed)
+                    Button("Allow Once") { hub.respond(request, .allowOnce) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!armed)
+                }
+            }
+            .contentCard(tint: .warning)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Approval needed")
+            .onAppear {
+                // Already on screen long enough (in the notch, say): ready now. Otherwise after a moment,
+                // so a click meant for something else can't approve it as it appears.
+                if hub.frontRequest?.id == request.id && hub.isFrontArmed {
+                    armed = true
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + AgentHub.armingDelay) { armed = true }
+                }
+            }
+        } else {
+            HStack(spacing: 7) {
+                Image(systemName: symbol).foregroundStyle(color).frame(width: 14).accessibilityHidden(true)
+                Text(request.action).font(.callout).lineLimit(1).truncationMode(.middle)
+                Text("·").foregroundStyle(.tertiary)
+                Text(outcome).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .help(request.detail ?? request.action)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var symbol: String {
+        switch decision {
+        case "deny": return "hand.raised.slash"
+        case "allow_once", "allow_session": return "checkmark.shield"
+        default: return "questionmark.circle"
+        }
+    }
+
+    private var color: Color {
+        switch decision {
+        case "deny": return .failure
+        case "allow_once", "allow_session": return .success
+        default: return .secondary
+        }
+    }
+
+    private var outcome: String {
+        let verb: String
+        switch decision {
+        case "allow_once": verb = "Allowed once"
+        case "allow_session": verb = "Allowed for this chat"
+        case "deny": verb = "Denied"
+        default: return "Not answered"
+        }
+        switch decidedBy {
+        case "policy": return verb + " by the automation's rules"
+        case "timeout": return verb + " (no answer in time)"
+        case "skydock": return verb + " by SkyDock (read-only tool)"
+        default: return verb
+        }
+    }
+}
+
+// MARK: - Handoffs
+
+/// The first message of a chat another agent handed over: where it came from and what's next,
+/// with the summary SkyDock sent folded away.
+struct HandoffCard: View {
+    let note: HandoffNote
+    let capsule: String
+    var openChat: (String) -> Void = { _ in }
+    @State private var showCapsule = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrowshape.turn.up.right.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true)
+                Text("Handed over from").font(.callout).foregroundStyle(.secondary)
+                if let provider = note.fromProvider {
+                    AgentIcon(kind: provider.agentKind, size: 14)
+                    Text(provider.displayName).font(.callout.weight(.semibold))
+                }
+                Spacer()
+                if let id = note.fromSessionID {
+                    Button("Open Earlier Chat") { openChat(id) }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .help(note.fromTitle ?? "")
+                }
+            }
+            if let title = note.fromTitle, !title.isEmpty {
+                Text("“\(title)”").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let objective = note.objective, !objective.isEmpty {
+                labeled("Goal", objective)
+            }
+            if let instruction = note.instruction, !instruction.isEmpty {
+                labeled("Next", instruction)
+            }
+            DisclosureGroup(isExpanded: $showCapsule) {
+                MarkdownView(text: capsule)
+                    .padding(10)
+                    .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.secondary.opacity(0.06)))
+            } label: {
+                Text("What SkyDock sent").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .contentCard(tint: .accentColor)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func labeled(_ title: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
+            Text(text).font(.callout).textSelection(.enabled).lineLimit(6)
+        }
+    }
+}
+
+struct HandoffSentRow: View {
+    let message: String
+    let chatID: String
+    @ObservedObject var hub: AgentHub
+    var openChat: (String) -> Void
+
+    var body: some View {
+        let exists = hub.chats.contains { $0.id == chatID }
+        HStack(spacing: 6) {
+            Image(systemName: "arrowshape.turn.up.right.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true)
+            Text(message).font(.caption).foregroundStyle(.secondary)
+            if exists {
+                Button("Open") { openChat(chatID) }.buttonStyle(.link).font(.caption)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Color.accentColor.opacity(0.08)))
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Errors and turn ends
+
+struct ErrorCard: View {
+    let message: String
+    let provider: AgentProvider
+    @ObservedObject var hub: AgentHub
+
+    private var offersSignIn: Bool {
+        let lower = message.lowercased()
+        return (lower.contains("sign in") || lower.contains("log in") || lower.contains("login") || lower.contains("authent"))
+            && hub.status(of: provider)?.canSignInInTerminal == true
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.failure).accessibilityHidden(true)
+            Text(message).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            if offersSignIn {
+                Button("Sign In…") { hub.signIn(provider) }
+                    .help("Opens \(provider.agentName)'s sign-in in Terminal")
+            }
+            CopyButton(text: { message }, label: "Copy error")
+        }
+        .contentCard(tint: .failure)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Error: \(message)")
+    }
+}
+
+struct TurnEndRow: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack { Divider() }
+            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize()
+            VStack { Divider() }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Three dots that pulse while the agent works (still with Reduce Motion).
+struct WorkingIndicator: View {
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 3) {
+                ForEach(0..<3) { index in
+                    Circle()
+                        .fill(Color.secondary)
+                        .frame(width: 5, height: 5)
+                        .opacity(reduceMotion ? 0.7 : (phase ? 1 : 0.25))
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever().delay(Double(index) * 0.2),
+                                   value: phase)
+                }
+            }
+            Text(text).font(.callout).foregroundStyle(.secondary)
+        }
+        .onAppear { phase = true }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+// MARK: - Copying
+
+enum HubPasteboard {
+    static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
+    /// Copies text. Secrets are marked concealed and transient, so clipboard managers
+    /// (SkyDock's own history included) don't keep them.
+    static func copy(_ text: String, concealed: Bool = false) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        if concealed {
+            board.declareTypes([.string, concealedType, transientType], owner: nil)
+            board.setData(Data(), forType: concealedType)
+            board.setData(Data(), forType: transientType)
+        }
+        board.setString(text, forType: .string)
+    }
+}
+
+/// A copy button that says "Copied" for a moment.
+struct CopyButton: View {
+    let text: () -> String
+    var label = "Copy"
+    var showsTitle = false
+    var concealed = false
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            HubPasteboard.copy(text(), concealed: concealed)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+        } label: {
+            if showsTitle {
+                Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+            } else {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .foregroundStyle(copied ? Color.success : Color.secondary)
+            }
+        }
+        .buttonStyle(.borderless)
+        .help(copied ? "Copied" : label)
+        .accessibilityLabel(copied ? "Copied" : label)
+    }
+}
+
+// MARK: - Markdown
+
+/// An agent's reply: headings, paragraphs, lists, quotes, tables and code blocks.
+struct MarkdownView: View {
+    let text: String
+
+    var body: some View {
+        MarkdownBlocksView(blocks: MarkdownCache.shared.blocks(for: text))
+    }
+}
+
+struct MarkdownBlocksView: View {
+    let blocks: [RenderedBlock]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                view(for: block)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func view(for block: RenderedBlock) -> some View {
+        switch block {
+        case let .paragraph(text):
+            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        case let .heading(level, text):
+            Text(text)
+                .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
+                .textSelection(.enabled)
+                .padding(.top, level <= 2 ? 4 : 2)
+                .accessibilityAddTraits(.isHeader)
+        case let .list(items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        marker(for: item)
+                        Text(item.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, CGFloat(item.depth) * 18)
+                }
+            }
+        case let .quote(text):
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 1.5).fill(Color.secondary.opacity(0.35)).frame(width: 3)
+                Text(text).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+        case let .code(code, language):
+            CodeBlockView(code: code, language: language)
+        case let .table(header, alignments, rows):
+            MarkdownTable(header: header, alignments: alignments, rows: rows)
+        case .rule:
+            Divider().padding(.vertical, 2)
+        }
+    }
+
+    @ViewBuilder
+    private func marker(for item: RenderedListItem) -> some View {
+        if let checked = item.checked {
+            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                .foregroundStyle(checked ? Color.accentColor : .secondary)
+                .accessibilityLabel(checked ? "Done" : "To do")
+        } else if item.isOrdered {
+            Text(item.marker).monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 16, alignment: .trailing)
+        } else {
+            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(.secondary).frame(minWidth: 10)
+        }
+    }
+}
+
+struct CodeBlockView: View {
+    let code: String
+    let language: String
+    @State private var expanded = false
+
+    private static let foldLines = 28
+    private var lineCount: Int { code.split(separator: "\n", omittingEmptySubsequences: false).count }
+    private var isLong: Bool { lineCount > Self.foldLines + 4 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(language.isEmpty ? "Code" : language).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                CopyButton(text: { code }, label: "Copy code", showsTitle: true)
+                    .font(.caption)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.secondary.opacity(0.07))
+            ScrollView(.horizontal) {
+                Text(shown)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .padding(10)
+            }
+            if isLong {
+                Button(expanded ? "Show less" : "Show all \(lineCount) lines") { expanded.toggle() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
+            }
+        }
+        .contentCard(radius: DS.Radius.group, padding: 0)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(language.isEmpty ? "Code" : "\(language) code")
+    }
+
+    private var shown: String {
+        guard isLong, !expanded else { return code }
+        return code.split(separator: "\n", omittingEmptySubsequences: false).prefix(Self.foldLines).joined(separator: "\n")
+    }
+}
+
+struct MarkdownTable: View {
+    let header: [AttributedString]
+    let alignments: [MarkdownBlock.Alignment]
+    let rows: [[AttributedString]]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { index, cell in
+                        Text(cell).font(.callout.weight(.semibold)).gridColumnAlignment(alignment(index))
+                    }
+                }
+                Divider()
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(cell).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+        }
+        .overlay(RoundedRectangle.continuous(DS.Radius.group).strokeBorder(Color(nsColor: .separatorColor)))
+    }
+
+    private func alignment(_ index: Int) -> HorizontalAlignment {
+        switch index < alignments.count ? alignments[index] : .leading {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+}
+
+struct RenderedListItem {
+    var marker: String
+    var text: AttributedString
+    var depth: Int
+    var checked: Bool?
+    var isOrdered: Bool
+}
+
+enum RenderedBlock {
+    case paragraph(AttributedString)
+    case heading(Int, AttributedString)
+    case list([RenderedListItem])
+    case quote(AttributedString)
+    case code(String, language: String)
+    case table(header: [AttributedString], alignments: [MarkdownBlock.Alignment], rows: [[AttributedString]])
+    case rule
+
+    static func make(_ text: String) -> [RenderedBlock] {
+        MarkdownParser.blocks(text).map { block in
+            switch block {
+            case let .paragraph(text): return .paragraph(inline(text))
+            case let .heading(level, text): return .heading(level, inline(text))
+            case let .list(items):
+                return .list(items.map {
+                    RenderedListItem(marker: $0.marker, text: inline($0.text), depth: $0.depth, checked: $0.checked,
+                                     isOrdered: $0.isOrdered)
+                })
+            case let .quote(text): return .quote(inline(text))
+            case let .code(code, language): return .code(code, language: language)
+            case let .table(header, alignments, rows):
+                return .table(header: header.map(inline), alignments: alignments, rows: rows.map { $0.map(inline) })
+            case .rule: return .rule
+            }
+        }
+    }
+
+    /// Bold, italics, code spans and links; code spans get a faint background.
+    static func inline(_ text: String) -> AttributedString {
+        var options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        options.failurePolicy = .returnPartiallyParsedIfPossible
+        var result = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+        let codeRanges = result.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
+        for range in codeRanges {
+            result[range][AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = Color.secondary.opacity(0.14)
+        }
+        return result
+    }
+}
+
+/// Parsed replies, so redrawing a long chat doesn't parse the same Markdown again.
+final class MarkdownCache {
+    static let shared = MarkdownCache()
+
+    private final class Entry {
+        let blocks: [RenderedBlock]
+        init(_ blocks: [RenderedBlock]) { self.blocks = blocks }
+    }
+
+    private let cache = NSCache<NSString, Entry>()
+
+    init() { cache.countLimit = 500 }
+
+    func blocks(for text: String) -> [RenderedBlock] {
+        let key = text as NSString
+        if let hit = cache.object(forKey: key) { return hit.blocks }
+        let blocks = RenderedBlock.make(text)
+        cache.setObject(Entry(blocks), forKey: key)
+        return blocks
+    }
+}

@@ -31,6 +31,8 @@ final class AutomationEngine: @unchecked Sendable {
     private var runByChat: [String: String] = [:]           // chat id → run id
     private var timeouts: [String: DispatchWorkItem] = [:]  // run id → timer
     private var timedOut = Set<String>()
+    private var overBudget: [String: Double] = [:]          // run id → the budget it reached
+    private var runWaiters: [String: [(AutomationRun?) -> Void]] = [:]  // run id → who waits for it
     private var watchers: [String: FileWatcher] = [:]
     private var lastFSRun: [String: Date] = [:]
     private var tick: DispatchSourceTimer?
@@ -316,6 +318,24 @@ final class AutomationEngine: @unchecked Sendable {
         DaemonQueue.state.asyncAfter(deadline: .now() + .seconds(max(1, seconds)), execute: work)
     }
 
+    /// Waits until a run finishes (or `timeout` passes) and returns it as it is then.
+    func waitForRun(_ runID: String, timeout: TimeInterval) async -> AutomationRun? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<AutomationRun?, Never>) in
+            DaemonQueue.state.async {
+                let current = try? self.store.run(id: runID)
+                guard let current, !current.status.isFinished else {
+                    continuation.resume(returning: current)
+                    return
+                }
+                let once = OnceFlag()
+                self.runWaiters[runID, default: []].append { run in if once.claim() { continuation.resume(returning: run) } }
+                DaemonQueue.state.asyncAfter(deadline: .now() + max(0, timeout)) {
+                    if once.claim() { continuation.resume(returning: try? self.store.run(id: runID)) }
+                }
+            }
+        }
+    }
+
     /// Cancels a run that is going.
     func cancel(runID: String) throws {
         guard let run = try store.run(id: runID), !run.status.isFinished else { return }
@@ -324,12 +344,34 @@ final class AutomationEngine: @unchecked Sendable {
         }
     }
 
+    /// An agent reported what an automation's chat has cost so far (state queue). A run that
+    /// reaches its automation's budget is stopped like one that runs out of time.
+    func usageReported(chatID: String, usage: ChatUsage) {
+        guard let runID = runByChat[chatID], overBudget[runID] == nil, let cost = usage.costUSD,
+              let run = try? store.run(id: runID), let automation = try? store.automation(id: run.automationID),
+              let budget = automation.maxCostUSD, cost >= budget else { return }
+        overBudget[runID] = budget
+        sessions.chat(chatID, noted: .error, payload: [
+            "message": .string(String(format: "Stopped: this run reached its budget of $%.2f (it has cost $%.2f).", budget, cost)),
+        ])
+        try? sessions.cancel(chatID: chatID)
+        DaemonQueue.state.asyncAfter(deadline: .now() + Self.cancelGrace) { [weak self] in
+            guard let self, self.runByChat[chatID] == runID else { return }
+            self.sessions.forceStop(chatID: chatID)
+        }
+    }
+
     /// Called by the session manager when an automation chat's turn ends (state queue).
     func turnFinished(chatID: String, result: SessionManager.TurnResult) {
         guard let runID = runByChat.removeValue(forKey: chatID) else { return }
         let status: AutomationRun.Status
+        var error = result.error
         if timedOut.remove(runID) != nil {
             status = .timedOut
+            error = "Hit its time limit"
+        } else if let budget = overBudget.removeValue(forKey: runID) {
+            status = .failed
+            error = String(format: "Stopped at its budget of $%.2f", budget)
         } else if result.error != nil {
             status = .failed
         } else if result.stopReason == "cancelled" {
@@ -339,8 +381,7 @@ final class AutomationEngine: @unchecked Sendable {
         }
         let summary = result.answer.map { Format.summarize($0, limit: 400) }
         let worktree = (try? store.run(id: runID))?.worktreePath
-        finish(runID: runID, status: status, summary: summary, error: status == .timedOut ? "Hit its time limit" : result.error,
-               worktree: worktree)
+        finish(runID: runID, status: status, summary: summary, error: error, worktree: worktree)
     }
 
     private func finish(runID: String, status: AutomationRun.Status, summary: String?, error: String?, worktree: String?) {
@@ -354,6 +395,7 @@ final class AutomationEngine: @unchecked Sendable {
         try? store.saveRun(run)
         if activeRuns[run.automationID] == runID { activeRuns[run.automationID] = nil }
         publish(run)
+        runWaiters.removeValue(forKey: runID)?.forEach { $0(run) }
         let automationName = (try? store.automation(id: run.automationID))?.name ?? "Automation"
         if run.sessionID == nil {
             // Failed before it reached an agent: the session manager didn't toast it.
@@ -440,7 +482,10 @@ final class AutomationEngine: @unchecked Sendable {
         }
     }
 
-    static func git(_ arguments: [String], in directory: String, environment: [String: String]) async -> (status: Int32, output: String) {
+    /// Runs git and returns its status and output. A git that hangs (a network filesystem, a
+    /// lock held elsewhere) is stopped after `timeout` seconds and reported as failed.
+    static func git(_ arguments: [String], in directory: String, environment: [String: String],
+                    timeout: TimeInterval = 120) async -> (status: Int32, output: String) {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
@@ -450,6 +495,7 @@ final class AutomationEngine: @unchecked Sendable {
                 process.currentDirectoryURL = URL(fileURLWithPath: directory)
                 var env = environment
                 env["GIT_TERMINAL_PROMPT"] = "0"
+                env["GIT_OPTIONAL_LOCKS"] = "0"
                 process.environment = env
                 let pipe = Pipe()
                 process.standardOutput = pipe
@@ -461,8 +507,22 @@ final class AutomationEngine: @unchecked Sendable {
                     continuation.resume(returning: (-1, "\(error)"))
                     return
                 }
+                let expired = OnceFlag()
+                let watchdog = DispatchWorkItem {
+                    guard process.isRunning, expired.claim() else { return }
+                    process.terminate()
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                    }
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + max(1, timeout), execute: watchdog)
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+                watchdog.cancel()
+                if !expired.claim() {
+                    continuation.resume(returning: (-1, "git \(arguments.first ?? "") took longer than \(Int(timeout)) seconds"))
+                    return
+                }
                 continuation.resume(returning: (process.terminationStatus, String(decoding: data, as: UTF8.self)))
             }
         }

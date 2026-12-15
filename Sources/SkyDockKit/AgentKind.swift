@@ -1,8 +1,8 @@
 import Foundation
 
-/// AI coding agents SkyDock shows usage for and runs in the Agent Hub. The raw values are saved
-/// (usage records, settings), so they never change; `cursor` through `generic` come from earlier
-/// versions and stay decodable.
+/// AI coding agents SkyDock shows usage for, follows in the terminal (through the hooks the
+/// person turns on in Settings → AI Agents) and runs in the Agent Hub. The raw values are saved
+/// (usage records, settings, hook commands), so they never change.
 public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case claude, codex, gemini, antigravity, cursor, aider, opencode, copilot, generic
 
@@ -19,4 +19,39 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         case .generic: return "Agent"
         }
     }
+}
+
+extension AgentKind {
+    /// An agent from a loosely written name, as hooks and scripts pass it (`Claude Code`,
+    /// `cursor-agent`). Anything unknown is `generic`.
+    public init(loose value: String) {
+        let v = value.lowercased()
+        if v.contains("claude") { self = .claude }
+        else if v.contains("codex") { self = .codex }
+        else if v.contains("gemini") { self = .gemini }
+        else if v.contains("antigravity") || v == "agy" { self = .antigravity }
+        else if v.contains("cursor") { self = .cursor }
+        else if v.contains("aider") { self = .aider }
+        else if v.contains("opencode") { self = .opencode }
+        else if v.contains("copilot") { self = .copilot }
+        else { self = AgentKind(rawValue: v) ?? .generic }
+    }
+
+    /// Executable names used to notice sessions running in a terminal without hooks.
+    public var processNames: [String] {
+        switch self {
+        case .claude: return ["claude"]
+        case .codex: return ["codex"]
+        case .gemini: return ["gemini"]
+        case .antigravity: return ["agy"]
+        case .cursor: return ["cursor-agent"]
+        case .aider: return ["aider"]
+        case .opencode: return ["opencode"]
+        case .copilot: return ["copilot"]
+        case .generic: return []
+        }
+    }
+
+    /// The agents whose settings SkyDock can add its hooks to.
+    public static let hookable: [AgentKind] = [.claude, .codex, .gemini]
 }

@@ -5,15 +5,31 @@ security-related, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## Getting set up
 
-Requires macOS 13 or later and Xcode 16 or later (Swift 6 toolchain, Swift 5 language mode).
+Building needs Xcode 16 or later, which runs on macOS 14.5 or later. The package uses Swift
+tools version 6.0 (Swift Testing needs the Swift 6 toolchain) with the Swift 5 language mode.
+Releases are built with Xcode 26 and the macOS 26 SDK, which gives SkyDock its Liquid Glass look
+on macOS 26; older Xcodes build it without that. The app itself runs on macOS 13 or later.
+
+With only the Command Line Tools installed (no Xcode), point Swift at their SDK and their
+Swift Testing plugin:
+
+```sh
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+```
 
 ```sh
 git clone https://github.com/karimmattar/SkyDock.git && cd SkyDock
 swift test                                  # SkyDockKit tests (Swift Testing)
 swift build --product SkyDockApp            # the app, debug
 scripts/build-app.sh                        # dist/SkyDock.app, DMG and ZIP
-.build/debug/SkyDockApp --render-snapshots /tmp/skydock-snapshots   # every UI state as PNGs
+dist/SkyDock.app/Contents/MacOS/SkyDock --render-snapshots /tmp/skydock-snapshots   # every UI state as PNGs
 ```
+
+Render snapshots with the app `scripts/build-app.sh` makes. A plain `swift build` records the
+deployment target (macOS 13) as its SDK, so its snapshots show the macOS 13–15 controls
+instead of macOS 26's. To render from a debug build, link it the same way:
+`swift build -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$(xcrun --show-sdk-path)"`.
 
 `SkyDockKit` and the `skydock` command build on Linux too
 (`docker run --rm -v "$PWD":/src -w /src swift:6.1 swift test`), and CI checks that they keep
@@ -22,7 +38,7 @@ doing so. The app and the agent service are macOS only.
 ## Where things go
 
 - **`Sources/SkyDockKit`**: logic that doesn't need AppKit: parsing, the IPC protocol and
-  socket, classifiers, preferences, the uninstaller and its cleanup of old agent hooks. Put new logic here when
+  socket, classifiers, preferences, agent hooks (`AgentHooks`, `HookInstaller`), the uninstaller. Put new logic here when
   you can, with tests in `Tests/SkyDockKitTests`.
 - **`Sources/SkyDockApp`**: the menu bar app: windows, SwiftUI views and services.
 - **`Sources/SkyDockCLI`**: the `skydock` command. It talks to the app over the app's socket,
@@ -82,8 +98,8 @@ doing so. The app and the agent service are macOS only.
   SKYDOCK_ACP_COMMAND_CLAUDE="$PWD/.build/debug/skydockd mock-agent" .build/debug/skydockd run
   ```
 
-  `scripts/smoke-agent-service.sh` does exactly that and drives a chat, an approval, MCP and
-  deletion through the `skydock` command; CI runs it on the built app.
+  `scripts/smoke-agent-service.sh` does exactly that and drives a chat, an approval, MCP, a
+  shared note and deletion through the `skydock` command; CI runs it on the built app.
 - **Installing your own build over another.** Ad-hoc signed builds get a new code identity
   each time. macOS then asks whether the new `skydockd` may read the tokens the previous one
   saved in the Keychain (the service waits until you answer), and launchd refuses to start the

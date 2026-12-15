@@ -37,7 +37,7 @@ struct DevTab: View {
                             Text(settings.prefs.showSystemPorts ? "All" : "Dev")
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.white.opacity(0.1)))
+                                .background(Capsule().fill(Color.islandFill))
                         }
                         .buttonStyle(.plain)
                         .help(settings.prefs.showSystemPorts ? "Showing all listeners — click to show dev servers only" : "Showing dev servers — click to include system services")
@@ -99,10 +99,16 @@ struct PortRow: View {
     var body: some View {
         let port = entry.port
         HStack(spacing: 8) {
-            Circle()
-                .fill(port.isExposed ? Color.warning : Color.success)
-                .frame(width: 6, height: 6)
-                .help(port.isExposed ? "Reachable from your network (\(port.address))" : "Local only (\(port.address))")
+            // Exposed ports get a globe, not just a different color.
+            Group {
+                if port.isExposed {
+                    Image(systemName: "globe").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.warning)
+                } else {
+                    Circle().fill(Color.success).frame(width: 6, height: 6)
+                }
+            }
+            .frame(width: 10, height: 10)
+            .help(port.isExposed ? "Reachable from your network (\(port.address))" : "Local only (\(port.address))")
             Text(verbatim: ":\(port.port)") // a port is an identifier: never "42,303"
                 .font(.system(.callout, design: .monospaced).weight(.bold))
                 .foregroundStyle(Color.islandPrimary)
@@ -139,11 +145,20 @@ struct PortRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Color.white.opacity(0.06) : .clear))
+        .background(RoundedRectangle(cornerRadius: 8).fill(hovering ? Color.islandFill : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { ports.open(entry) }
         .animation(.easeOut(duration: 0.12), value: hovering)
+        // The row's buttons only show on hover: VoiceOver gets them as actions, and the dot's
+        // color is said in words.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Port \(port.port), \(entry.project ?? port.command)")
+        .accessibilityValue(port.isExposed ? "Reachable from your network" : "Local only")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { ports.open(entry) }
+        .accessibilityAction(named: "Copy URL") { ports.copyURL(entry) }
+        .accessibilityAction(named: "Stop process \(port.pid)") { ports.kill(entry) }
     }
 }
 
@@ -168,11 +183,16 @@ struct SSHRow: View {
         }
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(hovering ? Color.white.opacity(0.06) : .clear))
+        .background(RoundedRectangle(cornerRadius: 7).fill(hovering ? Color.islandFill : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { ssh.connect(host) }
         .help("Connect to \(host.alias) in your terminal")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Connects in your terminal")
+        .accessibilityAction { ssh.connect(host) }
+        .accessibilityAction(named: "Copy ssh command") { ssh.copyCommand(host) }
     }
 }
 
@@ -216,6 +236,8 @@ struct AwakeCard: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .help("Keep awake for…")
+            .accessibilityLabel("Keep awake for")
             Toggle("Keep Awake", isOn: Binding(get: { awake.isActive }, set: { $0 ? awake.start() : awake.stop() }))
                 .toggleStyle(.switch)
                 .controlSize(.mini)

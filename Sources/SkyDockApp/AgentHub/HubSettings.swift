@@ -32,7 +32,7 @@ struct AgentHubSettings: View {
                 SettingsGroup(title: "Approvals",
                               footer: "While the approval card shows: ⌘↵ Allow Once, ⇧⌘↵ Allow for the rest of the chat, ⌘⌫ Deny. Allow works only after the card has been up for a moment, so a shortcut meant for another app can't approve something you haven't seen.") {
                     ToggleRow(title: "Answer with keyboard shortcuts", isOn: $settings.prefs.permissionHotkeysEnabled)
-                    ToggleRow(title: "Sound when an agent asks", isOn: $settings.prefs.agentNotifyOnWaiting)
+                    ToggleRow(title: "Alert when an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
                     ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
                 }
                 MCPSettingsGroups(hub: hub)
@@ -78,7 +78,7 @@ private struct ServiceStatusRow: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let note = hub.note {
-                Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.orange)
+                StatusNote(text: note, kind: .warning, symbol: "info.circle").font(.caption)
                 Button("Open Login Items") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") { NSWorkspace.shared.open(url) }
                 }
@@ -98,10 +98,10 @@ private struct ServiceStatusRow: View {
 
     private var color: Color {
         switch hub.connection {
-        case .connected: return .green
-        case .connecting: return .yellow
+        case .connected: return .success
+        case .connecting: return .warning
         case .off: return .secondary
-        case .failed: return .red
+        case .failed: return .failure
         }
     }
 }
@@ -115,7 +115,7 @@ private struct ProvidersGroup: View {
 
     var body: some View {
         SettingsGroup(title: "Agents",
-                      footer: "SkyDock installs Claude's and Codex's adapters and Gemini CLI at the versions it was tested with, and Node.js if your Mac needs it, from npm and nodejs.org. Antigravity's CLI comes from Google and updates itself. Sign in with each agent's own CLI, or save an API key here: it goes to your Keychain and only to that agent. Check runs a quick test session and lists the agent's models.") {
+                      footer: "SkyDock installs Claude's and Codex's adapters and Gemini CLI at the versions it was tested with, and Node.js if your Mac needs it, from npm and nodejs.org. Antigravity's CLI comes from Google and updates itself. Sign in with each agent's own CLI (Sign In… opens it in Terminal), or save an API key here: it goes to your Keychain and only to that agent. With both, choose which one chats and automations use. Check runs a quick test session and lists the agent's models.") {
             ForEach(AgentProvider.allCases) { provider in
                 ProviderRow(provider: provider, status: hub.providers.first { $0.provider == provider },
                             checking: checking.contains(provider), hub: hub,
@@ -150,7 +150,7 @@ private struct ProvidersGroup: View {
         settings[updated.provider] = updated
         guard let json = try? JSONValue(encoding: updated) else { return }
         hub.call(DaemonMethod.providersSetSettings, ["settings": json]) { result in
-            if case let .failure(error) = result { hub.reportError("Couldn't save the default model", error) }
+            if case let .failure(error) = result { hub.reportError("Couldn't save \(updated.provider.displayName)'s settings", error) }
             loadSettings()
         }
     }
@@ -184,6 +184,19 @@ private struct ProviderRow: View {
         return models
     }
 
+    private func auth(_ keyPath: WritableKeyPath<ProviderSettings, AuthSource>) -> Binding<AuthSource> {
+        Binding(get: { settings[keyPath: keyPath] }, set: { value in
+            var updated = settings
+            updated[keyPath: keyPath] = value
+            saveSettings(updated)
+        })
+    }
+
+    /// Choosing where sign-ins come from matters once there's a key besides the agent's own sign-in.
+    private var showsAuthChoice: Bool {
+        status?.hasAPIKey == true || settings.chatAuth != .auto || settings.automationAuth != .auto
+    }
+
     private var defaultModel: Binding<String> {
         Binding(get: { settings.defaultModel ?? "" }, set: { value in
             var updated = settings
@@ -198,13 +211,25 @@ private struct ProviderRow: View {
                 AgentIcon(kind: provider.agentKind, size: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(provider.displayName) · \(provider.agentName)")
-                    Text(stateText).font(.caption).foregroundStyle(stateColor)
+                    // The state's symbol in its color; the words stay readable (yellow text isn't, on white).
+                    Label {
+                        Text(stateText).foregroundStyle(.secondary)
+                    } icon: {
+                        Circle().fill(stateColor).frame(width: 6, height: 6)
+                    }
+                    .labelStyle(CompactLabelStyle())
+                    .font(.caption)
                 }
                 Spacer()
                 if let action = installAction {
                     Button(action.title) { hub.installAdapter(provider, force: action.force) }
                         .disabled(!hub.isConnected)
                         .help(action.help)
+                }
+                if let status, status.canSignInInTerminal, status.state == .needsAuth || status.state == .failed {
+                    Button("Sign In…") { hub.signIn(provider) }
+                        .disabled(!hub.isConnected)
+                        .help("Opens \(provider.agentName)'s own sign-in in Terminal. Click Check when you're done.")
                 }
                 if checking || installing {
                     ProgressView().controlSize(.small)
@@ -216,8 +241,10 @@ private struct ProviderRow: View {
                     .help(keyHelp)
             }
             if let line = adapterLine {
-                Text(line).font(.caption).foregroundStyle(adapter?.state == .failed ? .orange : .secondary)
-                    .textSelection(.enabled).padding(.leading, 26)
+                Group {
+                    if adapter?.state == .failed { StatusNote(text: line) } else { Text(line).foregroundStyle(.secondary) }
+                }
+                .font(.caption).textSelection(.enabled).padding(.leading, 26)
             }
             if let status, status.state == .missing, adapter?.testedVersion == nil {
                 HStack {
@@ -237,6 +264,17 @@ private struct ProviderRow: View {
                 }
                 .help("New chats and automations with \(provider.displayName) start with this model; each chat can switch.")
                 .padding(.leading, 26)
+            }
+            if showsAuthChoice {
+                Picker("Chats sign in with", selection: auth(\.chatAuth)) {
+                    ForEach(AuthSource.allCases) { Text($0.title).tag($0) }
+                }
+                .padding(.leading, 26)
+                Picker("Automations sign in with", selection: auth(\.automationAuth)) {
+                    ForEach(AuthSource.allCases) { Text($0.title).tag($0) }
+                }
+                .padding(.leading, 26)
+                .help("For example, keep chats on your plan and bill unattended automations to the API key")
             }
             if editingKey {
                 HStack {
@@ -311,8 +349,8 @@ private struct ProviderRow: View {
 
     private var stateColor: Color {
         switch status?.state {
-        case .ready: return .green
-        case .needsAuth, .failed: return .orange
+        case .ready: return .success
+        case .needsAuth, .failed: return .warning
         default: return .secondary
         }
     }
@@ -349,6 +387,9 @@ private struct MCPSettingsGroups: View {
     @State private var editingProfile: MCPProfile?
     @State private var newSecretName = ""
     @State private var newSecretValue = ""
+    @State private var confirmNewToken = false
+    @State private var deletingServer: MCPServerConfig?
+    @State private var deletingProfile: MCPProfile?
 
     var body: some View {
         Group {
@@ -360,7 +401,7 @@ private struct MCPSettingsGroups: View {
                     CopyRow(title: "Command", value: "skydock mcp")
                     HStack {
                         Spacer()
-                        Button("New Token") { loadEndpoint(rotate: true) }
+                        Button("New Token…") { confirmNewToken = true }
                             .help("Apps using the old token stop working until you give them the new one")
                     }
                 } else {
@@ -384,7 +425,10 @@ private struct MCPSettingsGroups: View {
                             saveServer(updated)
                         })).toggleStyle(.switch).labelsHidden()
                         Button("Edit…") { editingServer = server }
-                        Button(role: .destructive) { deleteServer(server) } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                        Button(role: .destructive) { deletingServer = server } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                            .help("Delete")
+                            .accessibilityLabel("Delete \(server.name)")
                     }
                 }
                 HStack {
@@ -405,9 +449,11 @@ private struct MCPSettingsGroups: View {
                         }
                         Spacer()
                         Button("Edit…") { editingProfile = profile }
-                        Button(role: .destructive) { deleteProfile(profile) } label: { Image(systemName: "trash") }
+                        Button(role: .destructive) { deletingProfile = profile } label: { Image(systemName: "trash") }
                             .buttonStyle(.borderless)
                             .disabled(profile.isDefault)
+                            .help(profile.isDefault ? "The default profile can't be deleted" : "Delete")
+                            .accessibilityLabel("Delete \(profile.name)")
                     }
                 }
                 HStack {
@@ -435,12 +481,37 @@ private struct MCPSettingsGroups: View {
                 editingServer = nil
                 if let saved { saveServer(saved) }
             }
+            .capsuleButtons()
         }
         .sheet(item: $editingProfile) { profile in
             MCPProfileEditor(profile: profile, servers: servers) { saved in
                 editingProfile = nil
                 if let saved { saveProfile(saved) }
             }
+            .capsuleButtons()
+        }
+        .confirmationDialog("Make a new token?", isPresented: $confirmNewToken) {
+            Button("New Token", role: .destructive) { loadEndpoint(rotate: true) }
+        } message: {
+            Text("Apps that use SkyDock's tools with the current token stop working until you give them the new one. Agents in SkyDock aren't affected.")
+        }
+        .confirmationDialog(deletingServer.map { "Delete “\($0.name)”?" } ?? "",
+                            isPresented: Binding(get: { deletingServer != nil }, set: { if !$0 { deletingServer = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let server = deletingServer { deleteServer(server) }
+                deletingServer = nil
+            }
+        } message: {
+            Text("Profiles that include it stop offering its tools. Chats already running keep it until they restart.")
+        }
+        .confirmationDialog(deletingProfile.map { "Delete “\($0.name)”?" } ?? "",
+                            isPresented: Binding(get: { deletingProfile != nil }, set: { if !$0 { deletingProfile = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let profile = deletingProfile { deleteProfile(profile) }
+                deletingProfile = nil
+            }
+        } message: {
+            Text("Chats and automations that use it switch to the default profile.")
         }
     }
 
@@ -556,13 +627,12 @@ private struct MCPServerEditor: View {
                 Toggle("Enabled", isOn: $server.enabled)
             }
             .formStyle(.grouped)
-            HStack {
+            SheetButtons {
                 if let message = built.validationError() { Text(message).font(.caption).foregroundStyle(.secondary) }
-                Spacer()
+            } content: {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button("Save") { done(built) }.keyboardShortcut(.defaultAction).disabled(built.validationError() != nil)
             }
-            .padding(20)
         }
         .frame(width: 540)
         .onAppear {
@@ -610,13 +680,11 @@ private struct MCPProfileEditor: View {
                 Toggle("Default for new chats", isOn: $profile.isDefault)
             }
             .formStyle(.grouped)
-            HStack {
-                Spacer()
+            SheetButtons {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button("Save") { done(profile) }.keyboardShortcut(.defaultAction)
                     .disabled(profile.name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(20)
         }
         .frame(width: 460, height: 460)
     }
@@ -634,6 +702,7 @@ private struct RemoteAgentsGroups: View {
     @State private var token = ""
     @State private var provider = AgentProvider.claude
     @State private var busy = false
+    @State private var deletingAgent: A2AAgentRecord?
 
     var body: some View {
         Group {
@@ -650,7 +719,10 @@ private struct RemoteAgentsGroups: View {
                         }
                         Spacer()
                         Button("Refresh") { refresh(agent) }
-                        Button(role: .destructive) { delete(agent) } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                        Button(role: .destructive) { deletingAgent = agent } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                            .help("Remove")
+                            .accessibilityLabel("Remove \(agent.name)")
                     }
                 }
                 if adding {
@@ -690,6 +762,15 @@ private struct RemoteAgentsGroups: View {
         }
         .onAppear(perform: load)
         .onChange(of: hub.configVersion) { _ in load() }
+        .confirmationDialog(deletingAgent.map { "Remove “\($0.name)”?" } ?? "",
+                            isPresented: Binding(get: { deletingAgent != nil }, set: { if !$0 { deletingAgent = nil } })) {
+            Button("Remove", role: .destructive) {
+                if let agent = deletingAgent { delete(agent) }
+                deletingAgent = nil
+            }
+        } message: {
+            Text("Chats with it stay in your list but can't send new messages. Automations that send it work stop until you pick another agent.")
+        }
     }
 
     private func load() {

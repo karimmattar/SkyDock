@@ -331,7 +331,7 @@ final class MediaBridgeProcess {
 
     private var process: Process?
     private var input: FileHandle?
-    private var buffer = Data()
+    private var output: FileHandle?
     private var stopping = false
 
     var isRunning: Bool { process?.isRunning ?? false }
@@ -352,22 +352,24 @@ final class MediaBridgeProcess {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: resources.perl)
         process.arguments = [resources.script, resources.library, "stream"]
-        var environment = ProcessInfo.processInfo.environment
-        environment["PERL5LIB"] = nil
-        environment["PERL5OPT"] = nil
-        process.environment = environment
+        process.environment = Self.environment(from: ProcessInfo.processInfo.environment)
 
         let stdout = Pipe(), stdin = Pipe()
         process.standardOutput = stdout
         process.standardInput = stdin
         process.standardError = FileHandle.nullDevice
+        // Each run gets its own line buffer: a restart never sees the old process's half line.
+        // FileHandle calls one handle's readability handler one at a time.
+        let lines = JSONLineBuffer()
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty else {
                 handle.readabilityHandler = nil
                 return
             }
-            self?.consume(data)
+            let objects = lines.append(data)
+            guard !objects.isEmpty else { return }
+            DispatchQueue.main.async { objects.forEach { self?.onMessage?($0) } }
         }
         process.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async {
@@ -384,7 +386,19 @@ final class MediaBridgeProcess {
         }
         self.process = process
         self.input = stdin.fileHandleForWriting
+        self.output = stdout.fileHandleForReading
         return true
+    }
+
+    /// Only what Perl and the bridge need. Nothing else from SkyDock's environment reaches the
+    /// interpreter: `PERL5LIB`, `PERLLIB`, `PERL5OPT`, `PERL5DB` and friends would change what it
+    /// loads or runs.
+    static func environment(from parent: [String: String]) -> [String: String] {
+        var environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        for key in ["HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME"] {
+            if let value = parent[key], !value.isEmpty { environment[key] = value }
+        }
+        return environment
     }
 
     func send(_ line: String) {
@@ -398,22 +412,32 @@ final class MediaBridgeProcess {
 
     func stop() {
         stopping = true
+        output?.readabilityHandler = nil
+        output = nil
         try? input?.close()
+        input = nil
         process?.terminate()
         process = nil
     }
+}
 
-    private func consume(_ data: Data) {
-        // Called on a background queue.
+/// Splits a byte stream into JSON-object lines. One per bridge run; used by one reader at a time.
+final class JSONLineBuffer: @unchecked Sendable {
+    private var buffer = Data()
+    static let limit = 16 * 1024 * 1024
+
+    func append(_ data: Data) -> [[String: Any]] {
         buffer.append(data)
+        var objects: [[String: Any]] = []
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = buffer[buffer.startIndex..<newline]
             buffer.removeSubrange(buffer.startIndex...newline)
             guard !line.isEmpty,
                   let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
-            DispatchQueue.main.async { [weak self] in self?.onMessage?(object) }
+            objects.append(object)
         }
-        if buffer.count > 16 * 1024 * 1024 { buffer.removeAll() }
+        if buffer.count > Self.limit { buffer.removeAll() }
+        return objects
     }
 }
 

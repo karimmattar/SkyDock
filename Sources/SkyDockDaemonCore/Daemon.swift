@@ -57,6 +57,7 @@ public final class Daemon: @unchecked Sendable {
     let acp: ACPAgentDriver
     let a2a: A2ADriver
     let mcp: MCPService
+    let context: ContextService
     let automations: AutomationEngine
     let a2aServer: A2AServer
     let adapters: AdapterManager
@@ -67,6 +68,8 @@ public final class Daemon: @unchecked Sendable {
     private var reaper: DispatchSourceTimer?
     /// Results of the last provider check (state queue).
     private var checked: [AgentProvider: ProviderStatus] = [:]
+    /// The sign-in command each agent offered in its last check (ACP terminal auth). State queue.
+    private var terminalSignIn: [AgentProvider: [String]] = [:]
     /// Called when the daemon wants the process to exit (shutdown, restart).
     public var onExit: ((Int32) -> Void)?
 
@@ -88,8 +91,9 @@ public final class Daemon: @unchecked Sendable {
         pool = ProcessPool(idleLimit: options.idleLimit)
         acp = ACPAgentDriver(pool: pool)
         a2a = A2ADriver(store: store, secrets: secrets)
+        context = ContextService(store: store, bus: bus, sessions: sessions, environment: environment)
         mcp = MCPService(store: store, secrets: secrets, environment: environment, sessions: sessions, bus: bus,
-                         bridgeCommand: options.bridgeCommand)
+                         context: context, bridgeCommand: options.bridgeCommand, socketPath: socketPath)
         automations = AutomationEngine(store: store, sessions: sessions, bus: bus, secrets: secrets, environment: environment,
                                        worktreesDirectory: SkyDockHome.worktreesDirectory(environment: env, home: options.home))
         a2aServer = A2AServer(store: store, secrets: secrets, automations: automations, sessions: sessions)
@@ -99,20 +103,33 @@ public final class Daemon: @unchecked Sendable {
         acp.sink = sessions
         a2a.sink = sessions
         sessions.drivers = [.acp: acp, .a2a: a2a]
-        acp.mcpServers = { [unowned self] chat, agent in self.mcp.servers(for: chat, agent: agent) }
-        pool.launchSpec = { [unowned self] provider in try self.launchSpec(for: provider) }
-        sessions.onTurnFinished = { [unowned self] chatID, result in
-            self.automations.turnFinished(chatID: chatID, result: result)
+        // Weak: these outlive the daemon in tests that start and stop several.
+        acp.mcpServers = { [weak self] chat, agent in self?.mcp.servers(for: chat, agent: agent) ?? [] }
+        pool.launchSpec = { [weak self] provider, purpose in
+            guard let self else { throw AgentError.startFailed("SkyDock's agent service is stopping") }
+            return try self.launchSpec(for: provider, purpose: purpose)
         }
-        mcp.runAutomation = { [unowned self] reference, input, trigger in
+        sessions.onTurnFinished = { [weak self] chatID, result in
+            self?.automations.turnFinished(chatID: chatID, result: result)
+        }
+        sessions.onUsage = { [weak self] chatID, usage in
+            self?.automations.usageReported(chatID: chatID, usage: usage)
+        }
+        // An agent's request: a paused automation stays paused, and one already running is
+        // skipped rather than queued (`manual` is for the person's own clicks).
+        mcp.runAutomation = { [weak self] reference, input, trigger in
             try await DaemonQueue.run {
-                guard let automation = self.automations.find(reference) else {
+                guard let self, let automation = self.automations.find(reference) else {
                     throw AgentError.notFound("The automation “\(reference)”")
                 }
-                return try self.automations.start(automation, trigger: trigger, input: input, manual: true).id
+                let run = try self.automations.start(automation, trigger: trigger, input: input, manual: false)
+                if run.status == .skipped { throw AgentError.invalid("“\(automation.name)” is already running.") }
+                return run.id
             }
         }
-        mcp.extraRoutes["/hooks/"] = { [unowned self] request in await self.automations.handleWebhook(request) }
+        mcp.extraRoutes["/hooks/"] = { [weak self] request in
+            await self?.automations.handleWebhook(request) ?? .text(503, "Stopping")
+        }
         // Weak: an install queued before the service stopped can finish after it's gone.
         adapters.isRunning = { [weak self] provider in
             self?.pool.connections.values.contains { $0.provider == provider && $0.isAlive } ?? false
@@ -142,6 +159,7 @@ public final class Daemon: @unchecked Sendable {
         DaemonQueue.state.sync {
             _ = try? store.markInterruptedSessions(message: SessionManager.interruptedMessage)
             _ = try? store.defaultMCPProfile()
+            try? store.purgeDeletedMemory()
             if options.startHTTP {
                 do { try mcp.start() } catch {
                     FileHandle.standardError.write(Data("skydockd: SkyDock's MCP endpoint didn't start: \(error)\n".utf8))
@@ -220,8 +238,9 @@ public final class Daemon: @unchecked Sendable {
 
     /// How to start a provider's agent, in this order: the test override, a command set in
     /// Settings, a program in `~/.skydock/bin`, the adapter SkyDock installed, then the first one
-    /// on the login shell's PATH.
-    func launchSpec(for provider: AgentProvider) throws -> AgentLaunchSpec {
+    /// on the login shell's PATH. Signs in as Settings says for chats or automations: the
+    /// provider's own login (subscription), the saved API key, or (auto) the key when saved.
+    func launchSpec(for provider: AgentProvider, purpose: AgentPurpose = .chat) throws -> AgentLaunchSpec {
         let profile = ProviderCatalog.profile(for: provider)
         var env = environment.environment()
         var command: [String]?
@@ -257,9 +276,75 @@ public final class Daemon: @unchecked Sendable {
             }
             throw AgentError.notInstalled(provider: provider, hint: "Install it with: \(profile.installHint)")
         }
-        let apiKey = secrets.secret(profile.apiKeySecret)
+        let settings = try? store.providerSettings(provider)
+        let auth = (purpose == .automation ? settings?.automationAuth : settings?.chatAuth) ?? .auto
+        var apiKey = secrets.secret(profile.apiKeySecret)
+        switch auth {
+        case .auto:
+            break
+        case .subscription:
+            // The CLI's own sign-in only: no key from SkyDock or from the login shell.
+            apiKey = nil
+            for name in Self.apiKeyVariables { env.removeValue(forKey: name) }
+        case .apiKey:
+            guard apiKey != nil else {
+                throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(purpose == .automation ? "automations" : "chats") use an API key, "
+                                             + "but none is saved. Save one in Settings → Agent Hub → Agents, or switch to the subscription.")
+            }
+        }
         env.merge(profile.environment(apiKey: apiKey)) { _, new in new }
         return AgentLaunchSpec(command: command, legacy: legacy, environment: env, apiKey: apiKey, source: source)
+    }
+
+    /// Environment variables CLIs read API keys from; left out when signing in with a subscription.
+    static let apiKeyVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY",
+                                  "GEMINI_API_KEY", "GOOGLE_API_KEY"]
+
+    /// What to run in Terminal to sign in with the provider's own account: the command the agent
+    /// offered (ACP terminal sign-in), else the CLI's own login. State queue.
+    func signInCommand(_ provider: AgentProvider) -> [String]? {
+        if let offered = terminalSignIn[provider], let program = offered.first, program.hasPrefix("/"),
+           FileManager.default.isExecutableFile(atPath: program) {
+            return offered
+        }
+        guard let command = ProviderCatalog.profile(for: provider).signInCommand, let program = command.first,
+              let resolved = LoginEnvironment.resolve(program, path: environment.path) else { return nil }
+        return [resolved] + command.dropFirst()
+    }
+
+    /// Writes a `.command` file that runs the sign-in in Terminal (0700, in `~/.skydock/sign-in`).
+    func writeSignInScript(_ provider: AgentProvider, command: [String]) throws -> String {
+        let folder = SkyDockHome.directory(environment: options.environment, home: options.home) + "/sign-in"
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let path = folder + "/\(provider.rawValue).command"
+        let quoted = command.map(Self.shellQuoted).joined(separator: " ")
+        let script = """
+        #!/bin/sh
+        # SkyDock: sign in to \(provider.displayName) with your own account.
+        export PATH=\(Self.shellQuoted(environment.path))
+        cd "$HOME" || exit 1
+        clear
+        printf '%s\\n\\n' \(Self.shellQuoted("Signing in to \(provider.displayName) for SkyDock. Follow the steps below."))
+        \(quoted)
+        status=$?
+        echo
+        if [ "$status" -eq 0 ]; then
+          echo "Done. Go back to SkyDock and choose Check again."
+        else
+          echo "Sign-in ended with status $status."
+        fi
+        """
+        try? FileManager.default.removeItem(atPath: path)
+        guard FileManager.default.createFile(atPath: path, contents: Data(script.utf8),
+                                             attributes: [.posixPermissions: 0o700]) else {
+            throw AgentError.startFailed("Couldn't write \(path)")
+        }
+        return path
+    }
+
+    static func shellQuoted(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// The adapter part of a provider's status: what runs, and SkyDock's install of it.
@@ -321,6 +406,7 @@ public final class Daemon: @unchecked Sendable {
         if let previous = checked[provider] {
             var status = previous
             status.hasAPIKey = hasKey
+            status.canSignInInTerminal = signInCommand(provider) != nil
             status.adapter = adapterStatus(provider, source: previous.adapter?.source)
             return status
         }
@@ -329,7 +415,8 @@ public final class Daemon: @unchecked Sendable {
             let known = knownModels(provider)
             return ProviderStatus(provider: provider, state: .found, command: spec.command, hasAPIKey: hasKey,
                                   modes: profile.knownModes, models: known.models, currentModel: known.current,
-                                  adapter: adapterStatus(provider, source: spec.source), installHint: profile.installHint)
+                                  adapter: adapterStatus(provider, source: spec.source), installHint: profile.installHint,
+                                  canSignInInTerminal: signInCommand(provider) != nil)
         } catch {
             return ProviderStatus(provider: provider, state: .missing, hasAPIKey: hasKey, modes: profile.knownModes,
                                   adapter: adapterStatus(provider, source: nil),
@@ -369,10 +456,13 @@ public final class Daemon: @unchecked Sendable {
             guard let connection else { throw AgentError.startFailed("No connection") }
             defer { connection.shutdown() }
             let info = connection.info
+            let offered = info.authMethods.compactMap(\.terminalCommand).first
+            await DaemonQueue.run { self.terminalSignIn[provider] = offered }
+            let canSignIn = await DaemonQueue.run { self.signInCommand(provider) != nil }
             var status = ProviderStatus(provider: provider, state: .ready, command: command, version: info.version,
                                         protocolVersion: info.protocolVersion, authMethods: info.authMethods.map(\.id),
                                         hasAPIKey: spec.apiKey != nil, modes: profile.knownModes, adapter: adapter,
-                                        installHint: profile.installHint, checkedAt: Date())
+                                        installHint: profile.installHint, checkedAt: Date(), canSignInInTerminal: canSignIn)
             do {
                 let setup = try await connection.newSession(mcpServers: [])
                 if !setup.modes.isEmpty { status.modes = setup.modes }
@@ -539,6 +629,7 @@ public final class Daemon: @unchecked Sendable {
                     "pending": try self.encode(self.sessions.broker.requests.filter { $0.sessionID == id }),
                     "live": ["text": .string(live.text), "thought": .string(live.thought)],
                     "running": .bool(self.sessions.isTurnActive(id)),
+                    "usage": try self.sessions.usage(id).map { try self.encode($0) } ?? .null,
                 ]
             }
 
@@ -570,7 +661,7 @@ public final class Daemon: @unchecked Sendable {
             return ["ok": true]
 
         case DaemonMethod.sessionsFork:
-            let forked = try await sessions.fork(chatID: try params.requiredString("id"))
+            let forked = try await sessions.fork(chatID: try params.requiredString("id"), origin: .user)
             return ["session": try encode(forked)]
 
         case DaemonMethod.sessionsResume:
@@ -873,6 +964,9 @@ public final class Daemon: @unchecked Sendable {
             guard !A2A.cardURLs(for: agent.cardURL).isEmpty else {
                 throw AgentError.invalid("Enter the agent's http(s) address or Agent Card URL.")
             }
+            if let name = agent.authSecretName, !A2AAgentRecord.isAllowedSecretName(name, agentID: agent.id) {
+                throw AgentError.invalid("A remote agent's token must be its own or one of your secrets named user.<name>.")
+            }
             if let token = params["authToken"]?.stringValue {
                 let name = "a2a.\(agent.id)"
                 try secrets.setSecret(token.isEmpty ? nil : token, for: name)
@@ -919,6 +1013,27 @@ public final class Daemon: @unchecked Sendable {
             if params["rotateToken"]?.boolValue == true { try? secrets.setSecret(nil, for: A2AServer.tokenSecret) }
             return await DaemonQueue.run { self.a2aServerJSON() }
 
+        case DaemonMethod.providersSignInCommand:
+            guard let provider = params["provider"]?.stringValue.flatMap(AgentProvider.init(loose:)) else {
+                throw AgentError.invalid("Unknown provider")
+            }
+            return try await DaemonQueue.run {
+                guard let command = self.signInCommand(provider) else {
+                    throw AgentError.invalid("\(provider.displayName) has no sign-in to run in Terminal. "
+                                             + ProviderCatalog.profile(for: provider).signInHint)
+                }
+                let path = try self.writeSignInScript(provider, command: command)
+                return ["command": .array(command.map(JSONValue.string)), "path": .string(path)]
+            }
+
+        // MARK: Shared context
+        case DaemonMethod.memoryList, DaemonMethod.memoryWrite, DaemonMethod.memoryDelete, DaemonMethod.memoryPin,
+             DaemonMethod.artifactsList, DaemonMethod.artifactsGet, DaemonMethod.artifactsDelete:
+            return try await DaemonQueue.run { try self.handleContext(method, params) }
+
+        case DaemonMethod.sessionsHandoff:
+            return try await handoff(params)
+
         default:
             throw JSONRPCError.methodNotFound(method)
         }
@@ -951,7 +1066,7 @@ public final class Daemon: @unchecked Sendable {
                 provider = agent.provider
                 if workspace.isEmpty { workspace = self.options.home }
             }
-            guard let provider else { throw AgentError.invalid("provider must be claude, gpt or gemini") }
+            guard let provider else { throw AgentError.invalid("provider must be claude, gpt, gemini or antigravity") }
             guard workspace.hasPrefix("/") else { throw AgentError.invalid("Choose the folder to work in.") }
             let settings = try? self.store.providerSettings(provider)
             let defaultMode = settings?.defaultMode ?? ProviderCatalog.defaultMode(for: provider)

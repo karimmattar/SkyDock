@@ -3,8 +3,9 @@ import SwiftUI
 import SkyDockKit
 
 /// Borderless, non-activating panel that floats above the menu bar on every Space,
-/// including next to full-screen apps. It only becomes key when a text field needs it,
-/// so hovering the island never steals keyboard focus from the frontmost app.
+/// including next to full-screen apps. It becomes key when you click it, open it with the
+/// shortcut or type in one of its fields, never on hover, so hovering the island doesn't
+/// steal keyboard focus from the frontmost app.
 final class NotchPanel: NSPanel {
     init(contentRect: NSRect) {
         super.init(contentRect: contentRect,
@@ -141,7 +142,9 @@ final class NotchWindowController {
         return true
     }
 
-    /// Clicking the island while collapsed expands it.
+    /// Clicking the island while collapsed expands it. Any click on the open island also
+    /// gives it the keyboard, so Esc, ⌘W and ⌘1…⌘0 work whether it opened on hover, by a
+    /// click or with the shortcut. Hovering alone never takes the keyboard.
     func mouseDown(at point: NSPoint) {
         guard notchContains(model.interactiveRect, point) else { return }
         // Banners handle their own taps (action button, tap-to-open).
@@ -151,6 +154,15 @@ final class NotchWindowController {
             let tab = services.activities.banner == nil ? services.activities.current?.tab : nil
             services.dock.expand(tab: tab, screen: displayID)
         }
+        takeKeyboard()
+    }
+
+    /// Makes the panel key without activating SkyDock (it's a non-activating panel), so the
+    /// app you were in gets the keyboard back when the island closes. Only while the island
+    /// is open here: a key panel with nothing to show would swallow your typing.
+    private func takeKeyboard() {
+        guard services.dock.expandedScreen == displayID, !panel.isKeyWindow else { return }
+        panel.makeKeyAndOrderFront(nil)
     }
 
     func expansionChanged(expandedHere: Bool, keyboard: Bool) {

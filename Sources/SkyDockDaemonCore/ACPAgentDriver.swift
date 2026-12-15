@@ -60,11 +60,15 @@ final class ACPAgentDriver: AgentDriver, ACPConnectionDelegate, @unchecked Senda
         bindings[chat.id]?.setup.models ?? []
     }
 
+    /// Automations' chats run in their own agent processes, which may sign in another way.
+    static func purpose(of chat: ChatSession) -> AgentPurpose { chat.origin == .automation ? .automation : .chat }
+
     func prepare(_ chat: ChatSession) async throws -> ChatSession {
         let existing = await DaemonQueue.run { self.bindings[chat.id] }
         if let existing, existing.connection.isAlive { return chat }
 
-        let connection = try await pool.connection(provider: chat.provider, workspace: chat.workspacePath)
+        let connection = try await pool.connection(provider: chat.provider, workspace: chat.workspacePath,
+                                                   purpose: Self.purpose(of: chat))
         let servers = await DaemonQueue.run { self.mcpServers?(chat, connection.info) ?? [] }
         var updated = chat
         var setup: ACP.SessionSetup?
@@ -149,7 +153,7 @@ final class ACPAgentDriver: AgentDriver, ACPConnectionDelegate, @unchecked Senda
             connection.activeTurns += 1
             connection.lastActivity = Date()
             for attachment in attachments where !WorkspacePolicy.contains(root: chat.workspacePath, path: attachment.path) {
-                connection.extraReadablePaths.insert(WorkspacePolicy.resolved(attachment.path))
+                connection.allowReading(attachment.path, sessionID: binding.externalID)
             }
         }
         defer {
@@ -278,7 +282,8 @@ final class ACPAgentDriver: AgentDriver, ACPConnectionDelegate, @unchecked Senda
             return
         }
         // Only start an agent to delete when it can actually delete (closing is pointless then).
-        guard let connection = try? await pool.connection(provider: chat.provider, workspace: chat.workspacePath),
+        guard let connection = try? await pool.connection(provider: chat.provider, workspace: chat.workspacePath,
+                                                          purpose: Self.purpose(of: chat)),
               connection.info.canDelete else { return }
         await connection.delete(sessionID: externalID)
     }

@@ -1,5 +1,14 @@
-# SkyDock has no third-party Swift packages; the only dependencies are the GitHub Actions the
-# workflows use. They are pinned to commit SHAs, and Dependabot proposes updates weekly.
+# SkyDock has no third-party Swift packages. Its dependencies are:
+#
+# * the GitHub Actions the workflows use, pinned to commit SHAs; Dependabot proposes updates
+#   weekly.
+# * the agent adapters SkyDock installs for its users (Resources/Adapters/<provider>: an exact
+#   version in package.json plus a package-lock.json with an integrity hash for every package).
+#   A new adapter version has to be tried with each agent before it ships, so version bumps
+#   stay manual (scripts/update-adapters.sh, then the checks it lists): `open-pull-requests-limit:
+#   0` turns Dependabot's version updates off for these folders, while its security updates
+#   (Settings → Code security → Dependabot security updates) still open a pull request when a
+#   package in a lockfile has a known vulnerability.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,3 +21,15 @@ updates:
     commit-message:
       prefix: ci
     labels: [dependencies]
+
+  - package-ecosystem: npm
+    directories:
+      - /Resources/Adapters/claude
+      - /Resources/Adapters/gpt
+      - /Resources/Adapters/gemini
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: adapters
+    labels: [dependencies, agent-hub]

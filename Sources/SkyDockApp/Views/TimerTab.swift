@@ -109,7 +109,7 @@ struct TimerTab: View {
                         .foregroundStyle(Color.islandPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.islandCard))
                     }
                     .buttonStyle(.plain)
                 }
@@ -124,7 +124,7 @@ struct TimerTab: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(customError ? 0.14 : 0.08)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(customError ? Color.islandCardHover : Color.islandFill))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(customError ? Color.failure : .clear, lineWidth: 1))
                 PillButton(title: "Start", tint: DockTab.timer.tint, prominent: true, action: startCustom)
                 PillButton(title: "Pomodoro", symbol: "leaf.fill", tint: DockTab.timer.tint, prominent: true) { timers.startPomodoro() }

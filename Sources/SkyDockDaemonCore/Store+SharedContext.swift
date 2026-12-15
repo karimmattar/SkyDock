@@ -106,11 +106,13 @@ extension Store {
                 next.version = current.version + 1
                 next.deletedAt = nil
                 next.updatedAt = now
+                try unindexMemory(where: "id = ?", [.text(current.id)])
                 try db.run("""
                 UPDATE memory_entries SET content = ?, tags_json = ?, source = ?, source_session = ?, pinned = ?,
                     version = ?, deleted_at = NULL, updated_at = ? WHERE id = ?
                 """, [.text(content), jsonText(tags), .text(source), text(sourceSessionID), flag(next.pinned),
                       .int(Int64(next.version)), time(now), .text(current.id)])
+                try indexMemory(where: "id = ?", [.text(current.id)])
                 return next
             }
             if let expectedVersion, expectedVersion > 0 { throw MemoryError.conflict(current: 0) }
@@ -122,8 +124,32 @@ extension Store {
                 version, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?,?)
             """, [.text(entry.id), .text(place.scope.rawValue), .text(place.scopeID), .text(key), .text(content),
                   jsonText(tags), .text(source), text(sourceSessionID), flag(entry.pinned), time(now), time(now)])
+            try indexMemory(where: "id = ?", [.text(entry.id)])
             return entry
         }
+    }
+
+    // The search index follows each write that changes a note's key, text or tags, in the same
+    // transaction (see `ensureMemorySearchIndex` for why not triggers). Deleting and restoring
+    // only set `deleted_at`, so a tombstone stays indexed until it's purged; search skips it.
+
+    /// Takes the matching notes out of the search index. Call it before changing or removing them:
+    /// an external-content FTS5 index forgets a row by being given its old values.
+    private func unindexMemory(where filter: String, _ values: [SQLiteDatabase.Value]) throws {
+        guard hasFullTextSearch else { return }
+        try db.run("""
+        INSERT INTO memory_fts(memory_fts, rowid, mem_key, content, tags_json)
+            SELECT 'delete', seq, mem_key, content, tags_json FROM memory_entries WHERE \(filter)
+        """, values)
+    }
+
+    /// Adds the matching notes to the search index as they now are.
+    private func indexMemory(where filter: String, _ values: [SQLiteDatabase.Value]) throws {
+        guard hasFullTextSearch else { return }
+        try db.run("""
+        INSERT INTO memory_fts(rowid, mem_key, content, tags_json)
+            SELECT seq, mem_key, content, tags_json FROM memory_entries WHERE \(filter)
+        """, values)
     }
 
     public func memoryEntry(id: String) throws -> MemoryEntry? {
@@ -217,8 +243,12 @@ extension Store {
 
     /// Removes tombstones older than `days`.
     public func purgeDeletedMemory(olderThanDays days: Double = 30) throws {
-        try db.run("DELETE FROM memory_entries WHERE deleted_at IS NOT NULL AND deleted_at < ?",
-                   [.double(Date().timeIntervalSince1970 - days * 86_400)])
+        let expired = "deleted_at IS NOT NULL AND deleted_at < ?"
+        let cutoff: [SQLiteDatabase.Value] = [.double(Date().timeIntervalSince1970 - days * 86_400)]
+        try db.transaction {
+            try unindexMemory(where: expired, cutoff)
+            try db.run("DELETE FROM memory_entries WHERE \(expired)", cutoff)
+        }
     }
 
     static let scopeOrder = "CASE scope WHEN 'task' THEN 0 WHEN 'workspace' THEN 1 ELSE 2 END"

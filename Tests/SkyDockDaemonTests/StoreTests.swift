@@ -225,6 +225,9 @@ final class TemporaryFolder {
         let second = try store.writeMemory(place: workspace, key: "test-command", content: "Run make test", source: "gpt",
                                            expectedVersion: 1)
         #expect(second.id == first.id && second.version == 2 && second.source == "gpt")
+        // The search index follows the new text.
+        #expect(try store.searchMemory("pytest", in: [workspace]).isEmpty)
+        #expect(try store.searchMemory("make", in: [workspace]).first?.version == 2)
         // A stale version is a conflict, not a silent overwrite.
         #expect(throws: Store.MemoryError.conflict(current: 2)) {
             try store.writeMemory(place: workspace, key: "test-command", content: "x", source: "gemini", expectedVersion: 1)
@@ -272,6 +275,32 @@ final class TemporaryFolder {
         try store.purgeDeletedMemory()
         #expect(try store.memoryEntry(id: revived.id) == nil)
         #expect(try store.searchMemory("back", in: [workspace]).isEmpty)
+
+        // The index matches the notes exactly after all of that (FTS5 checks it against the table).
+        #expect(store.hasFullTextSearch)
+        try store.db.execute("INSERT INTO memory_fts(memory_fts, rank) VALUES('integrity-check', 1)")
+        // No trigger writes to it: with trusted_schema off, the SQLite in macOS 13 to 15 refuses that.
+        #expect(try store.db.query("SELECT name FROM sqlite_master WHERE type = 'trigger'").isEmpty)
+    }
+
+    @Test func dropsTheOldSearchTriggers() throws {
+        let folder = TemporaryFolder()
+        let path = folder.path + "/old.db"
+        // A database from before the change, with the triggers that kept the index in step.
+        do {
+            let store = try Store(path: path)
+            try store.db.execute("""
+            CREATE TRIGGER memory_fts_insert AFTER INSERT ON memory_entries BEGIN
+                INSERT INTO memory_fts(rowid, mem_key, content, tags_json) VALUES(new.seq, new.mem_key, new.content, new.tags_json);
+            END;
+            """)
+        }
+        let store = try Store(path: path)
+        #expect(try store.db.query("SELECT name FROM sqlite_master WHERE type = 'trigger'").isEmpty)
+        // Each note is indexed once, not once by the trigger and again by the write.
+        try store.writeMemory(place: .global, key: "k", content: "unique words here", source: "user")
+        try store.db.execute("INSERT INTO memory_fts(memory_fts, rank) VALUES('integrity-check', 1)")
+        #expect(try store.searchMemory("unique", in: [.global]).count == 1)
     }
 
     @Test func keepsArtifactsInlineOrInPrivateFiles() throws {

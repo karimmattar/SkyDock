@@ -185,27 +185,26 @@ public final class Store: @unchecked Sendable {
         CREATE INDEX IF NOT EXISTS handoffs_by_task ON handoffs(task_id, created_at DESC);
     """
 
-    /// The full-text index over memory, kept in step by triggers. Built on its own (not in the
-    /// migration) so a SQLite without FTS5 still opens the database; then search uses LIKE.
+    /// The full-text index over memory. Built on its own (not in the migration) so a SQLite without
+    /// FTS5 still opens the database; then search uses LIKE.
+    ///
+    /// The note writes keep it in step themselves (`indexMemory`), not triggers: with
+    /// `trusted_schema` off, a trigger may write only to a virtual table its module marks
+    /// innocuous, and the SQLite in macOS 13 to 15 doesn't mark FTS5 so. Every note write there
+    /// failed with "unsafe use of virtual table". Databases from before this change lose those
+    /// triggers here.
     private func ensureMemorySearchIndex() throws -> Bool {
+        try db.execute("""
+        DROP TRIGGER IF EXISTS memory_fts_insert;
+        DROP TRIGGER IF EXISTS memory_fts_delete;
+        DROP TRIGGER IF EXISTS memory_fts_update;
+        """)
         if try !db.query("SELECT name FROM sqlite_master WHERE name = 'memory_fts'").isEmpty { return true }
         do {
             try db.transaction {
                 try db.execute("""
                 CREATE VIRTUAL TABLE memory_fts USING fts5(mem_key, content, tags_json, content='memory_entries',
                     content_rowid='seq', tokenize='porter unicode61');
-                CREATE TRIGGER memory_fts_insert AFTER INSERT ON memory_entries BEGIN
-                    INSERT INTO memory_fts(rowid, mem_key, content, tags_json) VALUES(new.seq, new.mem_key, new.content, new.tags_json);
-                END;
-                CREATE TRIGGER memory_fts_delete AFTER DELETE ON memory_entries BEGIN
-                    INSERT INTO memory_fts(memory_fts, rowid, mem_key, content, tags_json)
-                    VALUES('delete', old.seq, old.mem_key, old.content, old.tags_json);
-                END;
-                CREATE TRIGGER memory_fts_update AFTER UPDATE OF mem_key, content, tags_json ON memory_entries BEGIN
-                    INSERT INTO memory_fts(memory_fts, rowid, mem_key, content, tags_json)
-                    VALUES('delete', old.seq, old.mem_key, old.content, old.tags_json);
-                    INSERT INTO memory_fts(rowid, mem_key, content, tags_json) VALUES(new.seq, new.mem_key, new.content, new.tags_json);
-                END;
                 INSERT INTO memory_fts(memory_fts) VALUES('rebuild');
                 """)
             }

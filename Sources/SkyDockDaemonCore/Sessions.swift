@@ -136,6 +136,8 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
         /// A tool ran since the last text: the next text is a new message.
         var turnTextBreak = false
         var lastAnswer: String?
+        /// How the last turn ended, for a wait that starts after it did.
+        var lastResult: TurnResult?
         /// Context sent with the next prompt (a fork or reattach the provider couldn't do).
         var pendingContext: String?
         /// Unattended chats answer permissions themselves.
@@ -525,16 +527,17 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
                                                              "decision": "cancelled"])
         }
         let answer = runtimes[chatID]?.turnText
+        let result = TurnResult(stopReason: failure != nil && !cancelled ? "error" : reason,
+                                answer: answer?.isEmpty == false ? answer : nil, error: cancelled ? nil : failure)
         var waiters: [(TurnResult) -> Void] = []
         update(chatID) { r in
             r.turnActive = false
             r.lastAnswer = answer?.isEmpty == false ? answer : r.lastAnswer
+            r.lastResult = result
             waiters = r.waiters
             r.waiters.removeAll()
         }
         sleep.release()
-        let result = TurnResult(stopReason: failure != nil && !cancelled ? "error" : reason,
-                                answer: answer?.isEmpty == false ? answer : nil, error: cancelled ? nil : failure)
         if let failure, !cancelled {
             setStatus(chatID, .error, error: failure)
         } else {
@@ -573,12 +576,16 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
         driver.forceStop(chat)
     }
 
-    /// Waits for the current turn to end (immediately returns the last answer when idle).
+    /// Waits for the current turn to end. With none running it returns at once: how the last turn
+    /// ended (a fast turn, or one that failed to start, can end before the caller starts waiting),
+    /// or "idle" when this run of the service hasn't finished one.
     func waitForTurn(chatID: String, timeout: TimeInterval) async -> TurnResult? {
         await withCheckedContinuation { (continuation: CheckedContinuation<TurnResult?, Never>) in
             DaemonQueue.state.async {
                 guard self.isTurnActive(chatID) else {
-                    continuation.resume(returning: TurnResult(stopReason: "idle", answer: self.runtimes[chatID]?.lastAnswer, error: nil))
+                    let runtime = self.runtimes[chatID]
+                    continuation.resume(returning: runtime?.lastResult
+                                        ?? TurnResult(stopReason: "idle", answer: runtime?.lastAnswer, error: nil))
                     return
                 }
                 let once = OnceFlag()

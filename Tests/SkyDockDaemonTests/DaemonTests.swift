@@ -108,6 +108,9 @@ struct DaemonTests {
         let result = try await test.wait(id)
         #expect(result["stopReason"]?.stringValue == "end_turn")
         #expect(result["answer"]?.stringValue == "Echo: hello there")
+        // Waiting after the turn ended reports how it ended, not just "idle".
+        let again = try await test.wait(id)
+        #expect(again["stopReason"]?.stringValue == "end_turn" && again["answer"]?.stringValue == "Echo: hello there")
         let kinds = try await test.events(id).map(\.kind)
         // Streamed pieces are saved as one text event per run of text.
         #expect(kinds == [.userPrompt, .thoughtChunk, .textChunk, .turnEnd])
@@ -247,6 +250,9 @@ struct DaemonTests {
         let gpt = try await missing.createChat("hi", provider: "gpt")
         let result = try await missing.wait(gpt)
         #expect(result["error"]?.stringValue?.contains("isn't installed") == true)
+        // The turn fails before anyone waits; a later wait still reports why.
+        let later = try await missing.wait(gpt)
+        #expect(later["stopReason"]?.stringValue == "error" && later["error"]?.stringValue?.contains("isn't installed") == true)
     }
 
     @Test func explainsTurnsTheServiceStopped() async throws {

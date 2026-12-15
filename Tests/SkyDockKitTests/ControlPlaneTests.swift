@@ -6,6 +6,9 @@ import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
+#if canImport(FoundationNetworking)
+import FoundationNetworking   // URLSession lives here on Linux
+#endif
 
 /// The agent hub's protocol code: JSON-RPC, ACP, MCP, A2A, schedules, templates and policies.
 @Suite struct ControlPlaneProtocolTests {

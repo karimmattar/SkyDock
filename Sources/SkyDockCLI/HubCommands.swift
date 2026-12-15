@@ -555,6 +555,14 @@ func startDaemon() {
     if !daemonIsRunning() { fail("skydockd didn't start; see \(SkyDockHome.logsDirectory())") }
 }
 
+#if canImport(Darwin)
+private let spawnInNewSession = Int16(POSIX_SPAWN_SETSID)
+#else
+/// glibc's POSIX_SPAWN_SETSID (glibc 2.26 and later). Its header defines it only under
+/// _GNU_SOURCE, which Swift's Glibc module doesn't set, so the name isn't visible from Swift.
+private let spawnInNewSession: Int16 = 0x80
+#endif
+
 /// Starts the service in its own session with no terminal, so it outlives this shell and logs
 /// to its file.
 func spawnService(_ argv: [String]) {
@@ -574,7 +582,7 @@ func spawnService(_ argv: [String]) {
     for fd: Int32 in [0, 1, 2] {
         posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0)
     }
-    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+    posix_spawnattr_setflags(&attributes, spawnInNewSession)
     var cArgs: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
     defer { cArgs.forEach { free($0) } }
     var pid = pid_t()

@@ -289,8 +289,7 @@ public final class JSONRPCPeer: @unchecked Sendable {
     }
 
     private func write(_ json: JSONValue) {
-        var data = Data(json.compactText.utf8)
-        data.append(0x0A)
+        let data = Data((json.compactText + "\n").utf8)
         lock.lock()
         if closed { lock.unlock(); return }
         queuedBytes += data.count

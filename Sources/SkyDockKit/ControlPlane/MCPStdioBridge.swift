@@ -24,7 +24,7 @@ public enum MCPStdioBridge {
         let group = DispatchGroup()
         let queue = DispatchQueue(label: "app.skydock.mcp-stdio", attributes: .concurrent)
 
-        func write(_ value: JSONValue) {
+        @Sendable func write(_ value: JSONValue) {
             writeLock.lock()
             defer { writeLock.unlock() }
             output.write(Data((value.compactText + "\n").utf8))

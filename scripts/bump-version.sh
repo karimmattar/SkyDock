@@ -2,7 +2,7 @@
 # Starts a new SkyDock version: sets the version, raises the build number by one and adds an
 # "Unreleased" section to CHANGELOG.md for you to fill in.
 #
-# Usage: scripts/bump-version.sh <major.minor.patch>      e.g. scripts/bump-version.sh 1.1.0
+# Usage: scripts/bump-version.sh <major.minor.patch>      e.g. scripts/bump-version.sh 2.1.0
 #
 # When the version is ready to ship, replace "Unreleased" with the date (YYYY-MM-DD), merge
 # it into main, then tag it (see "Releasing a new version" in README.md).

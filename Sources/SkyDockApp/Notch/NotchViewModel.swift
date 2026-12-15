@@ -150,7 +150,7 @@ final class NotchViewModel: ObservableObject {
 
     var topRadius: CGFloat {
         switch mode {
-        case .expanded: return 10
+        case .expanded: return 12
         case .banner: return 8
         default: return 6
         }
@@ -158,12 +158,17 @@ final class NotchViewModel: ObservableObject {
 
     var bottomRadius: CGFloat {
         switch mode {
-        case .expanded: return 30
+        case .expanded: return 28
         case .banner: return 22
         case .compact, .peek: return 12
         case .idle, .hidden: return geometry.hasHardwareNotch ? 10 : 12
         }
     }
+
+    /// Space between the open island's edges and its content, the same on the sides and
+    /// the bottom. Cards use `bottomRadius - contentInset` as their corner radius
+    /// (`DS.Radius.card`), so their corners sit concentric with the island's.
+    static let contentInset: CGFloat = 12
 
     static let earWidth: CGFloat = 74
     static let detailRowHeight: CGFloat = 30

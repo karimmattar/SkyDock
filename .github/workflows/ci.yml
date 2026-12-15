@@ -49,10 +49,16 @@ jobs:
 
   build:
     name: Universal app (Apple silicon runner)
-    runs-on: macos-15
+    # Built with Xcode 26 (the macOS 26 SDK), so on macOS 26 SkyDock gets Liquid Glass and the
+    # current look of every standard control. The app still runs on macOS 13 and later; the
+    # smoke tests below run it on macOS 15. Pinned, so a new default Xcode on the image can't
+    # change a release unnoticed: to move on, install the new version and change this path.
+    runs-on: macos-26
     timeout-minutes: 40
     permissions:
       contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +75,8 @@ jobs:
         run: swift test
       - name: Build universal app, DMG and ZIP
         run: scripts/build-app.sh
+        env:
+          MIN_SDK: "26"   # the design people see on macOS 26 depends on it
       - name: Upload app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -83,6 +91,8 @@ jobs:
   smoke:
     name: Smoke test (${{ matrix.name }})
     needs: build
+    # On macOS 15 on purpose: the app built with the macOS 26 SDK must keep working, with its
+    # classic look, on systems before Liquid Glass, on Apple silicon and on Intel.
     strategy:
       fail-fast: false
       matrix:
@@ -181,11 +191,13 @@ jobs:
           "$CLI" agent-hook claude < <(sleep 30)
           test $(( $(date +%s) - START )) -le 5
           # A second launch must hand over to the running instance and exit.
-          "$APP/Contents/MacOS/SkyDock" && echo "second instance exited cleanly"
+          # (Its own line: bash -e ignores a failure on the left of &&.)
+          "$APP/Contents/MacOS/SkyDock"
+          echo "second instance exited cleanly"
           kill -0 $APP_PID
           kill $APP_PID
           wait $APP_PID || true
-          ! "$CLI" ping 2>/dev/null
+          if "$CLI" ping >/dev/null 2>&1; then echo "::error::SkyDock still answers after quitting"; exit 1; fi
       - name: Performance
         run: |
           # Fresh preferences so the welcome tour from the previous step doesn't skew the numbers.
@@ -205,6 +217,9 @@ jobs:
       - name: Uninstall
         run: |
           set -o pipefail
+          # Fails the step if the command succeeds. (bash -e ignores a failed `! command`, so
+          # that form could never fail the step.)
+          refute() { if "$@" >/dev/null 2>&1; then echo "::error::Should have failed: $*"; exit 1; fi; }
           # An installed copy with everything SkyDock can add to a Mac, running.
           mkdir -p ~/Applications ~/.local/bin ~/.claude
           INSTALLED="$HOME/Applications/SkyDock.app"
@@ -227,23 +242,25 @@ jobs:
           grep -q "Claude Code hooks in ~/.claude/settings.json" uninstall-plan.txt
           grep -q "Shell setup in ~/.zshrc" uninstall-plan.txt
           grep -q "skydock command: $HOME/.local/bin/skydock" uninstall-plan.txt
-          test -d "$INSTALLED" && test -L ~/.local/bin/skydock && grep -q agent-hook ~/.claude/settings.json
+          test -d "$INSTALLED"
+          test -L ~/.local/bin/skydock
+          grep -q agent-hook ~/.claude/settings.json
 
           # The real thing: stops the running copy, removes everything, then deletes the data once it exits.
           "$INSTALLED/Contents/MacOS/SkyDock" --uninstall --yes | tee uninstall-run.txt
           sleep 5
-          ! "$ICLI" ping 2>/dev/null
+          refute "$ICLI" ping
           grep -q "✓ Move SkyDock to the Trash" uninstall-run.txt
           test ! -e "$INSTALLED"
           test ! -e ~/.local/bin/skydock
           test ! -e ~/Library/"Application Support"/SkyDock
           test ! -e ~/Library/Preferences/app.skydock.SkyDock.plist
           test ! -e ~/Library/Caches/app.skydock.SkyDock
-          ! defaults read app.skydock.SkyDock >/dev/null 2>&1
+          refute defaults read app.skydock.SkyDock
           test ! -e ~/.claude/settings.json.skydock-backup
-          ! grep -q agent-hook ~/.claude/settings.json
+          refute grep -q agent-hook ~/.claude/settings.json
           grep -q '"model"' ~/.claude/settings.json
-          ! grep -q shell-init ~/.zshrc
+          refute grep -q shell-init ~/.zshrc
           grep -q KEEP_ME ~/.zshrc
           echo "Uninstall left nothing behind and kept everything else."
       - name: App log
@@ -263,8 +280,11 @@ jobs:
     # nobody move or delete them; the `release` environment then asks a maintainer to approve.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [core-linux, smoke]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # macOS, so a Developer ID build can be signed and notarized here, after the approval:
+    # the signing secrets live in the `release` environment and reach no other job. Same
+    # Xcode as the build job.
+    runs-on: macos-26
+    timeout-minutes: 60
     environment:
       name: release
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.ref_name }}
@@ -273,6 +293,10 @@ jobs:
       id-token: write        # sign the provenance attestation (Sigstore)
       attestations: write    # store the attestation
       artifact-metadata: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      # "true" once the Developer ID secrets are set (README, "Signing and notarization").
+      SIGNING: ${{ secrets.DEVELOPER_ID_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -304,11 +328,82 @@ jobs:
             echo "::error::Release $TAG already exists"
             exit 1
           fi
-          (cd dist && sha256sum -c SHA256SUMS.txt)
-          test -f "dist/SkyDock-$VERSION.dmg" && test -f "dist/SkyDock-$VERSION.zip"
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+          test -f "dist/SkyDock-$VERSION.dmg"
+          test -f "dist/SkyDock-$VERSION.zip"
+      - name: Sign and notarize (Developer ID)
+        if: env.SIGNING == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in CERTIFICATE_PASSWORD NOTARY_APPLE_ID NOTARY_TEAM_ID NOTARY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::DEVELOPER_ID_CERTIFICATE is set but the secret for $name is not: set all five or none"
+              exit 1
+            fi
+          done
+          # A throwaway keychain that only this job can unlock, removed in the last step.
+          KEYCHAIN="$RUNNER_TEMP/skydock-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          umask 077
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" \
+            -f pkcs12 -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # codesign looks identities up in the search list.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk '/"Developer ID Application: / { print $2; exit }')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::DEVELOPER_ID_CERTIFICATE holds no Developer ID Application identity"
+            exit 1
+          fi
+          xcrun notarytool store-credentials skydock-notary --keychain "$KEYCHAIN" \
+            --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD"
+          # The exact app the smoke tests ran, signed with hardened runtime: nothing is rebuilt.
+          VERSION="${TAG#v}"
+          ditto -x -k "dist/SkyDock-$VERSION.zip" dist
+          REPACKAGE=1 VERSION="$VERSION" SIGN_IDENTITY="$IDENTITY" \
+            NOTARY_PROFILE=skydock-notary NOTARY_KEYCHAIN="$KEYCHAIN" scripts/build-app.sh
+          codesign --display --verbose=2 dist/SkyDock.app 2>&1 | grep -E '^(Authority|TeamIdentifier|Runtime)'
+          rm -rf dist/SkyDock.app
+      - name: Remove the signing keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true
+      - name: Release notes and Homebrew cask
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+          NOTARIZED=0
+          [ "$SIGNING" = "true" ] && NOTARIZED=1
+          NOTARIZED=$NOTARIZED scripts/make-cask.sh "$VERSION" dist/SHA256SUMS.txt "$GITHUB_REPOSITORY" > dist/skydock.rb
           {
             cat notes.md
             echo
+            if [ "$NOTARIZED" != 1 ]; then
+              echo "### Opening it the first time"
+              echo
+              echo "This build is not notarized by Apple yet, so macOS stops it the first time you open it."
+              echo "Open **System Settings → Privacy & Security** and click **Open Anyway**."
+              echo "[Step-by-step guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/getting-started.md)"
+              echo
+            fi
             echo "### Verify your download"
             echo
             echo '```sh'

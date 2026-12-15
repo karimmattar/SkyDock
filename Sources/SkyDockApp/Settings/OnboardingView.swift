@@ -2,18 +2,24 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-/// First-run tour: what SkyDock does, optional permissions and developer setup.
+/// First-run tour in four short steps: where SkyDock lives, which parts to use, the
+/// permissions those parts need, and a last check before opening the island. Choices apply
+/// straight away, like everywhere else in Settings, so closing the window early keeps them.
 struct OnboardingView: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var services: AppServices
     @ObservedObject var permissions: PermissionsCenter
     @State private var page: Int
+    @State private var showOtherPermissions = false
+    @State private var showDeveloperSetup = false
     @State private var cliMessage: String?
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var loginMessage: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let finish: () -> Void
 
-    static let pages = 3
+    static let pages = 4
+    static let size = CGSize(width: 680, height: 580)
 
     init(permissions: PermissionsCenter, initialPage: Int = 0, finish: @escaping () -> Void) {
         self.permissions = permissions
@@ -22,88 +28,112 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                switch page {
-                case 0: welcome
-                case 1: permissionsPage.padding(.horizontal, 36).padding(.top, 30)
-                default: developerPage.padding(.horizontal, 36).padding(.top, 30)
-                }
+        Group {
+            switch page {
+            case 0: welcomePage
+            case 1: choosePage
+            case 2: permissionsPage
+            default: readyPage
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .transition(reduceMotion ? .opacity
-                        : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                      removal: .move(edge: .leading).combined(with: .opacity)))
-            .id(page)
-
-            HStack {
-                HStack(spacing: 6) {
-                    ForEach(0..<Self.pages, id: \.self) { index in
-                        Circle().fill(index == page ? settings.accent : Color.secondary.opacity(0.3)).frame(width: 7, height: 7)
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Page \(page + 1) of \(Self.pages)")
-                if page == Self.pages - 1 {
-                    // Offered at the end of the tour, where people decide to keep the app.
-                    Toggle("Launch SkyDock at login", isOn: Binding(get: { launchAtLogin }, set: { value in
-                        LaunchAtLogin.set(value)
-                        launchAtLogin = LaunchAtLogin.isEnabled
-                    }))
-                    .toggleStyle(.checkbox)
-                    .padding(.leading, DS.Space.m)
-                }
-                Spacer()
-                if page > 0 {
-                    Button("Back") { withAnimation(DS.Motion.content) { page -= 1 } }
-                }
-                Button(page == Self.pages - 1 ? "Start Using SkyDock" : "Continue") {
-                    if page == Self.pages - 1 {
-                        finish()
-                    } else {
-                        withAnimation(DS.Motion.content) { page += 1 }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding(20)
         }
-        .frame(width: 640, height: 520)
-        .tint(settings.accent)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .transition(reduceMotion ? .opacity
+                    : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                  removal: .move(edge: .leading).combined(with: .opacity)))
+        .id(page)
+        // The step dots and buttons float over the page in a glass bar on macOS 26.
+        .bottomBar { footer }
+        .frame(width: Self.size.width, height: Self.size.height)
+        // Back from System Settings with a permission switched on: show it straight away.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissions.refresh()
+        }
     }
 
-    private var welcomeLine: String {
-        let hotkey = settings.prefs.toggleHotkey.displayString
-        if NSScreen.screens.contains(where: \.hasHardwareNotch) {
-            return "Your notch is now a live island. Hover over it (or press \(hotkey)) to open it."
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack(spacing: DS.Space.s) {
+            HStack(spacing: 6) {
+                ForEach(0..<Self.pages, id: \.self) { index in
+                    Capsule()
+                        .fill(index == page ? Color.accentColor : Color.secondary.opacity(0.3))
+                        .frame(width: index == page ? 16 : 7, height: 7)
+                }
+            }
+            .animation(reduceMotion ? nil : DS.Motion.selection, value: page)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Step \(page + 1) of \(Self.pages)")
+            Spacer()
+            if page > 0 {
+                Button("Back") { go(to: page - 1) }
+                    .glassButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+            }
+            Button(page == Self.pages - 1 ? "Open SkyDock" : "Continue") {
+                if page == Self.pages - 1 { finish() } else { go(to: page + 1) }
+            }
+            .prominentGlassButtonStyle()
+            .keyboardShortcut(.defaultAction)
         }
-        return "SkyDock lives at the top center of your screen. Hover there (or press \(hotkey)) to open it."
+        .controlSize(.large)
+        .padding(.horizontal, DS.Space.xxl)
+        .padding(.vertical, DS.Space.l)
     }
 
-    private var welcome: some View {
+    private func go(to newPage: Int) {
+        withAnimation(DS.Motion.content) { page = min(max(newPage, 0), Self.pages - 1) }
+    }
+
+    private func pageHeader(_ title: String, _ subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var groupBackground: some View {
+        RoundedRectangle.continuous(DS.Radius.group).fill(Color.groupFill)
+    }
+
+    // MARK: 1. Welcome
+
+    private var hasNotch: Bool { NSScreen.screens.contains(where: \.hasHardwareNotch) }
+
+    private var welcomePage: some View {
         VStack(spacing: 0) {
             hero
-            VStack(spacing: DS.Space.m) {
-                Text("Welcome to SkyDock").font(.largeTitle.bold())
-                Text(welcomeLine)
+            VStack(spacing: DS.Space.s) {
+                Text("Welcome to SkyDock").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Music, files, timers, your clipboard and AI agents, right at the top of your screen.")
                     .font(.title3)
-                    .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: DS.Space.xl), GridItem(.flexible())],
-                          alignment: .leading, spacing: DS.Space.m) {
-                    feature("music.note", .systemPink, "Now Playing", "Controls & live activity for any player")
-                    feature("tray.full.fill", .systemBlue, "File Shelf", "Drop files on the notch, AirDrop them")
-                    feature("doc.on.clipboard.fill", .systemTeal, "Clipboard", "History with JSON/JWT/Base64 tools")
-                    feature("sparkles", .systemPurple, "AI Agents", "Claude Code, Codex & Gemini status")
-                    feature("terminal.fill", .darkGray, "Dev Hub", "Ports, dev servers, SSH, keep-awake")
-                    feature("timer", .systemOrange, "Focus", "Timers, Pomodoro, calendar & meetings")
-                }
-                .padding(.top, DS.Space.s)
             }
-            .padding(.horizontal, 36)
-            .padding(.top, DS.Space.xs)
+            .padding(.horizontal, 56)
+            VStack(alignment: .leading, spacing: DS.Space.m) {
+                let prefs = settings.prefs
+                findRow("laptopcomputer", Color(nsColor: .systemBlue),
+                        hasNotch ? "Hover over the notch" : "Hover over the top of the screen",
+                        prefs.toggleHotkeyEnabled
+                            ? "Or press \(prefs.toggleHotkey.displayString) to open SkyDock from any app."
+                            : "SkyDock opens right where you point.")
+                if prefs.commandBarHotkeyEnabled {
+                    findRow("magnifyingglass", Color(nsColor: .systemIndigo),
+                            "Press \(prefs.commandBarHotkey.displayString) for the Command Bar",
+                            "Find any tool, app or Mac command, and get quick answers.")
+                }
+                if prefs.showMenuBarIcon {
+                    findRow("menubar.rectangle", Color(nsColor: .systemGray),
+                            "Or use the menu bar icon",
+                            "Settings, the Command Bar and this tour are always there.")
+                }
+            }
+            .frame(maxWidth: 470, alignment: .leading)
+            .padding(.top, DS.Space.xxl)
         }
     }
 
@@ -122,95 +152,282 @@ struct OnboardingView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private func feature(_ symbol: String, _ color: NSColor, _ title: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: DS.Space.m - 2) {
-            SettingsTile(symbol: symbol, color: Color(nsColor: color), size: 28)
+    private func findRow(_ symbol: String, _ color: Color, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: DS.Space.m) {
+            SettingsTile(symbol: symbol, color: color, size: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.headline)
-                Text(text).font(.callout).foregroundStyle(.secondary)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var permissionsPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Optional permissions").font(.title.bold())
-            Text("Everything is optional and can be changed later in Settings → Permissions.")
-                .foregroundStyle(.secondary)
-            ForEach([PermissionKind.calendar, .reminders, .accessibility]) { kind in
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: kind.symbol).font(.title2).frame(width: 30).foregroundStyle(settings.accent)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(kind.title).font(.headline)
-                        Text(kind.purpose).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    if permissions.granted[kind] == true {
-                        Label("Granted", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    } else {
-                        Button("Allow…") {
-                            switch kind {
-                            case .calendar: services.calendar.requestCalendarAccess()
-                            case .reminders: services.calendar.requestRemindersAccess()
-                            default: permissions.requestAccessibility()
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { permissions.refresh() }
-                        }
+    // MARK: 2. Make it yours
+
+    private var choosePage: some View {
+        let selected = FeaturePreset.matching(settings.prefs)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
+                pageHeader("Make SkyDock yours",
+                           "Start from a set, then switch any part on or off. What you switch off doesn't run at all.")
+                // Equal-height cards, whatever their descriptions wrap to.
+                HStack(alignment: .top, spacing: DS.Space.m) {
+                    ForEach(FeaturePreset.allCases) { preset in
+                        presetCard(preset, isSelected: preset == selected)
                     }
                 }
-                .padding(DS.Space.m)
-                .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color(nsColor: .controlBackgroundColor)))
+                .fixedSize(horizontal: false, vertical: true)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: DS.Space.xl), GridItem(.flexible())],
+                          alignment: .leading, spacing: DS.Space.m) {
+                    ForEach(FeatureArea.allCases) { area in areaToggle(area) }
+                }
+                .padding(DS.Space.m + 2)
+                .background(groupBackground)
             }
-            Spacer()
+            .padding(.horizontal, 36)
+            .padding(.top, 32)
+            .padding(.bottom, DS.Space.l)
+        }
+    }
+
+    private func presetCard(_ preset: FeaturePreset, isSelected: Bool) -> some View {
+        Button {
+            withAnimation(DS.Motion.selection) { preset.apply(to: &settings.prefs) }
+        } label: {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                HStack {
+                    Image(systemName: preset.symbolName)
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                    Spacer()
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.body)
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.5))
+                }
+                Text(preset.title).font(.headline)
+                Text(preset.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(DS.Space.m)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle.continuous(DS.Radius.group)
+                .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.groupFill))
+            .overlay(RoundedRectangle.continuous(DS.Radius.group)
+                .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isSelected ? 2 : 1))
+            .contentShape(RoundedRectangle.continuous(DS.Radius.group))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(preset.title)
+        .accessibilityValue(preset.subtitle)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func areaToggle(_ area: FeatureArea) -> some View {
+        let canTurnOff = area.canTurnOff(in: settings.prefs)
+        return Toggle(isOn: Binding(get: { area.isOn(in: settings.prefs) },
+                                    set: { on in area.set(on, in: &settings.prefs) })) {
+            HStack(spacing: DS.Space.s + 2) {
+                SettingsTile(symbol: area.symbolName, color: area.tint, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(area.title).fontWeight(.medium)
+                    Text(area.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: DS.Space.xs)
+            }
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .disabled(!canTurnOff)
+        .help(canTurnOff ? area.subtitle : "The island always keeps at least one tab.")
+    }
+
+    // MARK: 3. Permissions
+
+    private var permissionsPage: some View {
+        let prefs = settings.prefs
+        let needed = PermissionKind.allCases.filter { $0.isNeededNow(prefs) }
+        let others = PermissionKind.allCases.filter { !$0.isNeededNow(prefs) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
+                pageHeader("Permissions",
+                           "Only what your choices need. Anything else is asked the first time you use it, and every permission is optional.")
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    Text("For your choices").font(.headline).accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: DS.Space.m) {
+                        if needed.isEmpty {
+                            Label("Nothing you chose needs a permission.", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(Array(needed.enumerated()), id: \.element) { index, kind in
+                            if index > 0 { Divider() }
+                            permissionRow(kind, prefs: prefs)
+                        }
+                    }
+                    .padding(DS.Space.m + 2)
+                    .background(groupBackground)
+                }
+                DisclosureGroup(isExpanded: $showOtherPermissions) {
+                    VStack(alignment: .leading, spacing: DS.Space.m) {
+                        ForEach(Array(others.enumerated()), id: \.element) { index, kind in
+                            if index > 0 { Divider() }
+                            permissionRow(kind, prefs: prefs)
+                        }
+                    }
+                    .padding(DS.Space.m + 2)
+                    .background(groupBackground)
+                    .padding(.top, DS.Space.s)
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Other permissions").font(.headline)
+                        Text("For features you turn on later. You can also allow them in Settings → Permissions.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(.horizontal, 36)
+            .padding(.top, 32)
+            .padding(.bottom, DS.Space.l)
         }
         .onAppear { permissions.refresh() }
     }
 
-    private var developerPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("For developers").font(.title.bold())
-            Text("Install the skydock command so terminals, scripts and AI coding agents can light up the island.")
-                .foregroundStyle(.secondary)
-            HStack {
-                Image(systemName: "terminal").font(.title2).frame(width: 30).foregroundStyle(settings.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Command-line tool").font(.headline)
-                    Text(CLIInstaller.installedPath.map { "Installed at \($0)" } ?? (cliMessage ?? "Adds skydock to /usr/local/bin (or ~/.local/bin)."))
-                        .font(.callout).foregroundStyle(.secondary)
+    private func permissionRow(_ kind: PermissionKind, prefs: Preferences) -> some View {
+        PermissionRow(kind: kind,
+                      usedBy: kind == .automation ? [] : kind.uses(prefs).filter(\.active).map(\.feature)) {
+            PermissionAccessControl(kind: kind, permissions: permissions)
+        }
+    }
+
+    // MARK: 4. Ready
+
+    private var readyPage: some View {
+        let prefs = settings.prefs
+        return ScrollView {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
+                pageHeader("You're all set",
+                           hasNotch ? "SkyDock is in your notch. Here's how to reach it, and one last choice."
+                                    : "SkyDock is at the top of your screen. Here's how to reach it, and one last choice.")
+                VStack(alignment: .leading, spacing: DS.Space.m) {
+                    Toggle(isOn: Binding(get: { launchAtLogin }, set: { value in
+                        loginMessage = LaunchAtLogin.set(value)
+                        launchAtLogin = LaunchAtLogin.isEnabled
+                    })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            // Same name as the switch in Settings → General.
+                            Text("Launch SkyDock at login")
+                            Text("So the island is there every time you start your Mac.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(.switch)
+                    if let loginMessage {
+                        Label {
+                            Text(loginMessage).foregroundStyle(.secondary)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
+                        }
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                Spacer()
-                if CLIInstaller.installedPath == nil {
-                    Button("Install") {
-                        cliMessage = CLIInstaller.install().message
+                .padding(DS.Space.m + 2)
+                .background(groupBackground)
+
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    Text("Shortcuts").font(.headline).accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: DS.Space.s + 2) {
+                        if prefs.toggleHotkeyEnabled {
+                            shortcutRow("Open or close the island", prefs.toggleHotkey)
+                        }
+                        if prefs.commandBarHotkeyEnabled {
+                            shortcutRow("Command Bar", prefs.commandBarHotkey)
+                        }
+                        if prefs.clipboardHotkeyEnabled, FeatureArea.clipboard.isOn(in: prefs) {
+                            shortcutRow("Clipboard history", prefs.clipboardHotkey)
+                        }
+                        Text("Change them in Settings → Shortcuts.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(DS.Space.m + 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(groupBackground)
+                }
+
+                DisclosureGroup(isExpanded: $showDeveloperSetup) {
+                    developerSetup.padding(.top, DS.Space.s)
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("For developers").font(.headline)
+                        Text("The skydock command for your terminal, scripts and AI coding agents.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            .padding(DS.Space.m)
-            .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color(nsColor: .controlBackgroundColor)))
+            .padding(.horizontal, 36)
+            .padding(.top, 32)
+            .padding(.bottom, DS.Space.l)
+        }
+    }
 
-            HStack {
-                Image(systemName: "sparkles").font(.title2).frame(width: 30).foregroundStyle(settings.accent)
+    private func shortcutRow(_ title: String, _ combo: KeyCombo) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(combo.displayString)
+                .font(.body.monospaced())
+                .padding(.horizontal, DS.Space.s)
+                .padding(.vertical, DS.Space.xxs)
+                .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.primary.opacity(0.07)))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var developerSetup: some View {
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            HStack(alignment: .top, spacing: DS.Space.m) {
+                SettingsTile(symbol: "terminal.fill", color: FeatureArea.dev.tint, size: 26)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("AI coding agents").font(.headline)
-                    Text("Turn on hooks for Claude Code, Codex and Gemini CLI in the Agents tab or Settings → AI Agents.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    Text("Command-line tool")
+                    Text(CLIInstaller.installedPath.map { "Installed at \($0)." }
+                         ?? (cliMessage ?? "Adds skydock to /usr/local/bin, or ~/.local/bin."))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: DS.Space.s)
+                if CLIInstaller.installedPath == nil {
+                    Button("Install") { cliMessage = CLIInstaller.install().message }
                 }
             }
-            .padding(DS.Space.m)
-            .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color(nsColor: .controlBackgroundColor)))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Try it:").font(.headline)
+            Divider()
+            HStack(alignment: .top, spacing: DS.Space.m) {
+                SettingsTile(symbol: "sparkles", color: FeatureArea.agents.tint, size: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AI coding agents")
+                    Text("Switch on Claude Code, Codex or Gemini CLI in the Agents tab, then restart the agent.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                Text("Try it in Terminal").font(.caption).foregroundStyle(.secondary)
                 Text("skydock notify \"Hello from the terminal\" --style success")
-                Text("skydock run -- sleep 5")
                 Text("skydock timer 25m Focus")
             }
             .font(.system(.callout, design: .monospaced))
             .textSelection(.enabled)
-            Spacer()
         }
+        .padding(DS.Space.m + 2)
+        .background(groupBackground)
     }
 }
 
@@ -309,6 +526,9 @@ struct BrandSky: View {
             CloudBank(color: ground, backColor: night ? .white : nil, backOpacity: night ? 0.1 : 0.5)
                 .frame(height: cloudHeight)
         }
+        // The back clouds' lowest puffs reach past the bottom edge; at night they'd show as
+        // faint shapes on the window below.
+        .clipped()
     }
 }
 
@@ -320,7 +540,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
 
     init(services: AppServices, onClose: @escaping (_ completedTour: Bool) -> Void) {
         self.onClose = onClose
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: OnboardingView.size),
                               styleMask: [.titled, .closable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
@@ -352,7 +572,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
 
     func show() {
         guard let window else { return }
-        if !window.isVisible { window.place(contentSize: NSSize(width: 640, height: 520)) }
+        if !window.isVisible { window.place(contentSize: OnboardingView.size) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

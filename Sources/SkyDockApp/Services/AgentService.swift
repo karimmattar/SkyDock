@@ -63,9 +63,15 @@ final class AgentService: ObservableObject {
 
     // MARK: Events
 
+    /// Called when Claude Code or Codex finishes a turn or a session (wired to usage tracking).
+    var onTurnFinished: (() -> Void)?
+
     func handle(_ event: AgentEvent) {
         let now = Date()
         let id = "\(event.agent.rawValue):\(event.sessionID)"
+        if event.state == .done || event.state == .ended, event.agent == .claude || event.agent == .codex {
+            onTurnFinished?()
+        }
         if event.state == .ended {
             sessions.removeAll { $0.id == id }
             updateActivity()
@@ -101,6 +107,8 @@ final class AgentService: ObservableObject {
         let isNewCompletion = reportsOnlyCompletions && session.state == .done
         guard previous != session.state || isNewCompletion else { return }
         let prefs = settings.prefs
+        // Switching off Coding Agents (or the AI Agents part) quiets its banners too.
+        guard prefs.isActivityEnabled(.agent) else { return }
         switch session.state {
         case .waiting where prefs.agentNotifyOnWaiting:
             activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
@@ -252,14 +260,14 @@ final class AgentService: ObservableObject {
             let claudePath = (env["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude") + "/settings.json"
             let geminiPath = NSHomeDirectory() + "/.gemini/settings.json"
             let codexPath = (env["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex") + "/config.toml"
-            func jsonInstalled(_ path: String, _ events: [(event: String, matcher: String?)]) -> Bool {
+            func jsonInstalled(_ path: String, _ agent: AgentKind) -> Bool {
                 guard let text = try? String(contentsOfFile: path, encoding: .utf8),
                       let json = try? JSONParser.parse(text) else { return false }
-                return HookInstaller.isInstalled(in: json, events: events)
+                return HookInstaller.isInstalled(in: json, events: HookInstaller.events(for: agent), agent: agent)
             }
             let state: [AgentKind: Bool] = [
-                .claude: jsonInstalled(claudePath, HookInstaller.claudeEvents),
-                .gemini: jsonInstalled(geminiPath, HookInstaller.geminiEvents),
+                .claude: jsonInstalled(claudePath, .claude),
+                .gemini: jsonInstalled(geminiPath, .gemini),
                 .codex: (try? String(contentsOfFile: codexPath, encoding: .utf8)).map(HookInstaller.isCodexInstalled) ?? false,
             ]
             DispatchQueue.main.async { self?.installed = state }
@@ -281,9 +289,13 @@ final class AgentService: ObservableObject {
                 case .codex:
                     executable = HookInstaller.installedCodexExecutable(config: text)
                 case .claude, .gemini:
-                    let events = config.agent == .claude ? HookInstaller.claudeEvents : HookInstaller.geminiEvents
-                    executable = (try? JSONParser.parse(text)).flatMap {
-                        HookInstaller.installedHookExecutable(in: $0, events: events)
+                    let events = HookInstaller.events(for: config.agent)
+                    let json = try? JSONParser.parse(text)
+                    executable = json.flatMap { HookInstaller.installedHookExecutable(in: $0, events: events) }
+                    // Gemini hooks from SkyDock 1.0 timed out after 5 ms and were never switched on.
+                    if executable != nil, let json, HookInstaller.needsRepair(json, agent: config.agent) {
+                        stale.append(config.agent)
+                        continue
                     }
                 default:
                     executable = nil
@@ -295,7 +307,7 @@ final class AgentService: ObservableObject {
             guard !stale.isEmpty else { return }
             DispatchQueue.main.async {
                 for agent in stale {
-                    Log.services.info("Reinstalling \(agent.rawValue, privacy: .public) hooks: their skydock path no longer exists")
+                    Log.services.info("Reinstalling \(agent.rawValue, privacy: .public) hooks: moved app or outdated format")
                     self?.setHooks(agent, installed: true) { _, _ in }
                 }
             }

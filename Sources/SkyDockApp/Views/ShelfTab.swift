@@ -7,7 +7,6 @@ import SkyDockKit
 struct ShelfTab: View {
     @ObservedObject var shelf: ShelfStore
     @ObservedObject var model: NotchViewModel
-    @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var dock: DockController
     @State private var selection: Set<UUID> = []
 
@@ -30,15 +29,15 @@ struct ShelfTab: View {
 
     private var dropZone: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(isDragging ? settings.accent : Color.white.opacity(0.18),
+            .strokeBorder(isDragging ? DockTab.shelf.tint : Color.white.opacity(0.18),
                           style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isDragging ? settings.accent.opacity(0.12) : Color.islandCard))
+                .fill(isDragging ? DockTab.shelf.tint.opacity(0.12) : Color.islandCard))
             .overlay(
                 VStack(spacing: 6) {
                     Image(systemName: isDragging ? "tray.and.arrow.down.fill" : "tray")
                         .font(.largeTitle)
-                        .foregroundStyle(isDragging ? settings.accent : Color.islandTertiary)
+                        .foregroundStyle(isDragging ? DockTab.shelf.tint : Color.islandTertiary)
                         .symbolRenderingMode(.hierarchical)
                     Text(isDragging ? "Drop to keep on the Shelf" : "Drop files on the notch")
                         .font(.body.weight(.semibold))
@@ -54,7 +53,7 @@ struct ShelfTab: View {
     }
 
     private var airDropZone: some View {
-        AirDropDropZone(tint: settings.accent) { urls in
+        AirDropDropZone(tint: DockTab.shelf.tint) { urls in
             dock.isFileDragActive = false
             share(urls: urls)
         }
@@ -93,7 +92,7 @@ struct ShelfTab: View {
             .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.islandCard))
+        .islandCard()
     }
 
     @ViewBuilder
@@ -164,7 +163,6 @@ struct ShelfTile: View {
     let item: ShelfItem
     let thumbnail: NSImage?
     let selected: Bool
-    @EnvironmentObject var settings: SettingsStore
     @State private var hovering = false
 
     var body: some View {
@@ -189,7 +187,7 @@ struct ShelfTile: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? settings.accent.opacity(0.3) : (hovering ? Color.white.opacity(0.08) : .clear))
+                .fill(selected ? DockTab.shelf.tint.opacity(0.3) : (hovering ? Color.white.opacity(0.08) : .clear))
         )
         .onHover { hovering = $0 }
         .help(item.path)

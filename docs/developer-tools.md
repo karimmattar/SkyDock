@@ -19,9 +19,9 @@ Every server listening on your Mac, with the project it belongs to, for example
 - **Copy URL** copies `http://localhost:<port>`.
 - **Stop** a process: click the **octagon**, then **Kill** to confirm. SkyDock asks the
   process to quit, and forces it after 2 seconds if it doesn't.
-- **The coloured dot:**
+- **The colored dot:**
   - **Green**: reachable only from this Mac.
-  - **Orange**: reachable from your network. Hover over it to see the address. Handy for
+  - **Yellow**: reachable from your network. Hover over it to see the address. Handy for
     catching a dev server you didn't mean to share.
 - **Dev / All**: Dev shows your servers; All adds macOS's own services.
 

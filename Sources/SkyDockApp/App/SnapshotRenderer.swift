@@ -33,6 +33,9 @@ enum SnapshotRenderer {
         let directory = URL(fileURLWithPath: (outputDirectory as NSString).expandingTildeInPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         useRepositoryIconIfUnbundled()
+        MenuPickerRendering.standIn = true   // AppKit pop-up buttons draw blank offscreen
+        LiquidGlass.isSuppressed = true      // so does glass, which the window server draws
+        AgentAppIcons.isEnabled = false  // docs show SkyDock's symbols, never other companies' logos
 
         // Isolated settings so rendering never touches the user's preferences.
         let defaults = UserDefaults(suiteName: "app.skydock.snapshots") ?? .standard
@@ -52,6 +55,10 @@ enum SnapshotRenderer {
         services.ssh.loadDemo()
         services.system.loadDemo()
         services.battery.loadDemo()
+        services.usage.loadDemo()
+        // Permissions as on a fresh Mac where Calendars was allowed: shows both states.
+        services.permissions.loadDemo([.accessibility: false, .calendar: true, .reminders: false,
+                                       .camera: false, .screenRecording: false])
 
         let displayID: CGDirectDisplayID = 9_999
         var scenarios: [Scenario] = []
@@ -123,7 +130,8 @@ enum SnapshotRenderer {
                     .environmentObject(services)
             }
             .frame(width: size.width, height: size.height)
-            capture(view, size: size, to: directory.appendingPathComponent("\(name).png"))
+            // The island's window is always dark (NotchWindowController), so render it that way.
+            capture(view, size: size, to: directory.appendingPathComponent("\(name).png"), appearance: .darkAqua)
         }
         // Every Settings page, at the window's default size.
         let settingsSize = CGSize(width: 820, height: 600)
@@ -164,7 +172,7 @@ enum SnapshotRenderer {
                     appearance: sheet.dark ? .darkAqua : .aqua)
         }
         // The welcome tour, every page, plus the first page in Dark Mode.
-        let tourSize = CGSize(width: 640, height: 520)
+        let tourSize = OnboardingView.size
         var tourCount = 0
         for page in 0..<OnboardingView.pages {
             for dark in page == 0 ? [false, true] : [false] {
@@ -177,7 +185,62 @@ enum SnapshotRenderer {
                 tourCount += 1
             }
         }
-        print("Rendered \(scenarios.count + SettingsSection.allCases.count + 1 + sheets.count + tourCount) snapshots to \(directory.path)")
+        // The Command Bar over a desktop: suggestions, a search, and a unit conversion in Dark Mode.
+        let barDefaults = UserDefaults(suiteName: "app.skydock.snapshots.commandbar") ?? .standard
+        barDefaults.removeObject(forKey: "SkyDock.commandBarRecents")
+        let bars: [(name: String, query: String, dark: Bool)] = [
+            ("65-command-bar", "", false), ("66-command-bar-search", "screen", false), ("67-command-bar-convert-dark", "10 km to mi", true),
+        ]
+        for bar in bars {
+            let model = CommandBarModel(services: services, defaults: barDefaults)
+            model.loadDemo(query: bar.query)
+            let rows = model.results.count
+            let size = CGSize(width: CommandBarView.width + 120, height: CommandBarView.height(rows: rows) + 100)
+            let view = ZStack {
+                LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                CommandBarView(model: model, blending: .withinWindow)
+                    .frame(height: CommandBarView.height(rows: rows))
+                    .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+            }
+            capture(view, size: size, to: directory.appendingPathComponent("\(bar.name).png"), appearance: bar.dark ? .darkAqua : .aqua)
+        }
+        // For the demo video: the bar where it opens, under the notch, in the same 16:9 desktop
+        // frame as the island renders.
+        var desktopBars = 0
+        if showcase {
+            services.dock.collapse()
+            let island = NotchViewModel(displayID: displayID, geometry: notched, dock: services.dock,
+                                        activities: services.activities, settings: services.settings)
+            let width = island.windowSize.width
+            let size = CGSize(width: width, height: (width * 9 / 16).rounded())
+            for (name, query) in [("68-command-bar-desktop", "text"), ("69-command-bar-desktop-convert", "10 km to mi")] {
+                let model = CommandBarModel(services: services, defaults: barDefaults)
+                model.loadDemo(query: query)
+                let view = SnapshotBackdrop {
+                    ZStack(alignment: .top) {
+                        IslandRootView(model: island)
+                            .environmentObject(services.settings)
+                            .environmentObject(services.dock)
+                            .environmentObject(services.activities)
+                            .environmentObject(services)
+                        CommandBarView(model: model, blending: .withinWindow)
+                            .frame(width: CommandBarView.width, height: CommandBarView.height(rows: model.results.count))
+                            .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+                            .padding(.top, (size.height * 0.2).rounded())
+                    }
+                }
+                .frame(width: size.width, height: size.height)
+                capture(view, size: size, to: directory.appendingPathComponent("\(name).png"))
+                desktopBars += 1
+            }
+        }
+        // Added up in steps: as one long sum inside the string, it takes older Swift compilers
+        // too long to type-check, and the build fails.
+        var rendered: Int = scenarios.count + sheets.count + tourCount
+        rendered += SettingsSection.allCases.count + 1
+        rendered += bars.count + desktopBars
+        print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 
     /// Every live activity and banner, driven through the same services and command router the
@@ -238,7 +301,7 @@ enum SnapshotRenderer {
                 send(IPCCommand.activityStart, ["id": "tests", "title": "npm test", "subtitle": "web-dashboard"])
                 // Backdate the start so the elapsed clock reads like a real run, not 0:00.
                 if var task = services.activities.activity(id: "task:tests") {
-                    task.trailing = .elapsed(since: Date().addingTimeInterval(-102), services.settings.accent)
+                    task.trailing = .elapsed(since: Date().addingTimeInterval(-102), .brandSky)
                     services.activities.set(task, lifetime: 600)
                 }
             },
@@ -277,6 +340,20 @@ enum SnapshotRenderer {
             },
             Scenario("87-idle-hover", notched, hovering: true) {
                 reset()
+            },
+            Scenario("88-banner-memory", notched) {
+                reset()
+                services.activities.post(SystemAlerts.memoryBanner(critical: false))
+            },
+            Scenario("89-banner-disk", notched) {
+                reset()
+                services.activities.post(SystemAlerts.diskBanner(free: 6_800_000_000))
+            },
+            Scenario("90-banner-usage-limit", notched) {
+                reset()
+                let now = Date()
+                let window = RateLimitWindow(usedPercent: 92, windowMinutes: 300, resetsAt: now.addingTimeInterval(47 * 60))
+                services.activities.post(UsageService.limitBanner(window, now: now))
             },
         ]
     }

@@ -97,7 +97,6 @@ struct ClipboardRow: View {
     let item: ClipboardItem
     let image: NSImage?
     let selected: Bool
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack(spacing: 8) {
@@ -109,7 +108,7 @@ struct ClipboardRow: View {
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             if item.pinned {
-                Image(systemName: "pin.fill").font(.caption).foregroundStyle(settings.accent)
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(DockTab.clipboard.tint)
             }
             Text(Format.relative(from: Date(), to: item.date))
                 .font(.caption)
@@ -164,7 +163,6 @@ struct ClipboardRow: View {
 struct ClipboardDetail: View {
     let item: ClipboardItem?
     let clipboard: ClipboardService
-    @EnvironmentObject var settings: SettingsStore
     @State private var output: String?
     @State private var outputError: String?
     @State private var appliedTransform: TextTransform?
@@ -282,7 +280,7 @@ struct ClipboardDetail: View {
         VStack(alignment: .leading, spacing: 5) {
             if let output {
                 HStack(spacing: 6) {
-                    PillButton(title: "Copy Result", symbol: "doc.on.doc", tint: settings.accent, prominent: true) {
+                    PillButton(title: "Copy Result", symbol: "doc.on.doc", tint: DockTab.clipboard.tint, prominent: true) {
                         clipboard.copyText(output, announce: appliedTransform?.title ?? "Copied")
                     }
                     PillButton(title: "Back", symbol: "arrow.uturn.backward") {

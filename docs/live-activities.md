@@ -25,12 +25,12 @@ while paused** in **Settings → Live Activities**.
   <img src="images/hud-brightness.png" width="520" alt="Brightness level shown in the notch">
 </p>
 
-Change the volume and the level appears right in the notch, next to the usual macOS display.
+Change the volume or the screen brightness and the level appears right in the notch, next to
+the usual macOS display. No permission needed. Brightness works on the built-in display.
 
-Want SkyDock's display **instead of** the macOS one, for brightness too? Turn on **Replace
-the system HUD** in **Settings → Live Activities**. It needs [Accessibility](permissions.md).
-SkyDock then handles the volume and brightness keys itself; hold <kbd>⌥⇧</kbd> while pressing
-them for finer steps. Brightness works on the built-in display.
+Want SkyDock's display **instead of** the macOS one? Turn on **Replace the system HUD** in
+**Settings → Live Activities**. It needs [Accessibility](permissions.md). SkyDock then handles
+the volume and brightness keys itself; hold <kbd>⌥⇧</kbd> while pressing them for finer steps.
 
 ## Meetings
 
@@ -43,7 +43,7 @@ A few minutes before a meeting (5 by default), a countdown appears with the meet
 service. When it starts, a banner pops up with **Join**, and one click takes you into the call.
 This needs [Calendars](permissions.md).
 
-It recognises Zoom, Google Meet, Microsoft Teams, Webex, FaceTime, Slack huddles, Whereby,
+It recognizes Zoom, Google Meet, Microsoft Teams, Webex, FaceTime, Slack huddles, Whereby,
 Around, Jitsi, Amazon Chime, GoTo Meeting, BlueJeans and Discord. Change the heads-up time in
 **Settings → Live Activities → Announce meetings**.
 
@@ -121,14 +121,35 @@ Start a dev server and SkyDock offers to **Open** it in your browser.
 Scripts, Shortcuts and automations can show their own banners.
 [More about automation →](automation.md)
 
+## Mac health alerts
+
+SkyDock keeps an eye on your Mac's health in the background and speaks up only when something
+needs you:
+
+<p align="center">
+  <img src="images/banner-memory.png" width="520" alt="Memory is running low banner, with a Show button">
+  <img src="images/banner-disk-full.png" width="520" alt="Your disk is almost full banner: 6.8 GB left, with a Storage button">
+</p>
+
+| Banner | When | Tap it to |
+|---|---|---|
+| **Memory is running low** | macOS reports memory pressure; red when memory is almost full | See what's using memory |
+| **Your Mac is running hot** | macOS starts slowing your Mac to cool it down | See what's using the processor |
+| **Your disk is almost full** | Less than 10 GB (or 5% of the disk) is free | Open Storage in System Settings |
+
+Each alert appears once, then waits until things are back to normal before it can appear again.
+The checks cost next to nothing: SkyDock listens for macOS's own signals and looks at the disk
+twice an hour. Switch them off with **System alerts** in **Settings → Live Activities**.
+
 ## Choose what appears
 
 <p align="center"><img src="images/settings-live-activities.png" width="680" alt="SkyDock Settings, Live Activities page"></p>
 
 In **Settings → Live Activities**:
 
-- **Show around the notch** has a switch for each kind. Turning one off only hides it from the
-  notch. The feature itself keeps working in its tab.
+- **Show around the notch** has a switch for each kind. Turning one off hides it from the
+  notch and stops its banners and sounds, such as a meeting starting, a low battery or an
+  agent that needs you. The feature itself keeps working in its tab.
 - **Notifications** turns off banners, except for errors.
 - **Banner duration** sets how long banners stay (4 seconds by default). Hovering over a banner
   keeps it open.

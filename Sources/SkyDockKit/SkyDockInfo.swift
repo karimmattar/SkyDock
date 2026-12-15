@@ -8,8 +8,8 @@ import Foundation
 public enum SkyDockInfo {
     /// Product name, as shown to people. One word, capital S and D.
     public static let name = "SkyDock"
-    public static let version = "1.0.0"
-    public static let build = "1"
+    public static let version = "2.0.0"
+    public static let build = "4"
     public static let bundleIdentifier = "app.skydock.SkyDock"
 
     /// GitHub `owner/name` of the project. Every link below is derived from it.

@@ -131,8 +131,8 @@ final class QuickActionsService: ObservableObject {
         guard !running.contains(action.id) else { return }
         running.insert(action.id)
         let activityID = "action:\(action.id.uuidString)"
-        activities.set(LiveActivity(id: activityID, kind: .task, leading: .symbol(action.symbol, settings.accent),
-                                    trailing: .spinner(settings.accent), title: action.title, tab: .actions))
+        activities.set(LiveActivity(id: activityID, kind: .task, leading: .symbol(action.symbol, DockTab.actions.tint),
+                                    trailing: .spinner(DockTab.actions.tint), title: action.title, tab: .actions))
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Shell.runInLoginShell(command, timeout: 600)
@@ -190,7 +190,7 @@ final class NotesStore: ObservableObject {
 // MARK: - Permissions
 
 enum PermissionKind: String, CaseIterable, Identifiable {
-    case accessibility, calendar, reminders, camera, automation
+    case accessibility, calendar, reminders, camera, screenRecording, automation
 
     var id: String { rawValue }
 
@@ -200,17 +200,19 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .calendar: return "Calendars"
         case .reminders: return "Reminders"
         case .camera: return "Camera"
+        case .screenRecording: return "Screen Recording"
         case .automation: return "Automation"
         }
     }
 
     var purpose: String {
         switch self {
-        case .accessibility: return "Replace the system volume/brightness HUD and paste clipboard items. Optional."
-        case .calendar: return "Show today's meetings with one-click join buttons."
-        case .reminders: return "Show and complete reminders due today."
-        case .camera: return "Mirror tab (camera preview). Only while the tab is open."
-        case .automation: return "Control Music/Spotify when the media bridge is unavailable."
+        case .accessibility: return "Lets SkyDock replace the volume and brightness display, and paste clipboard items for you."
+        case .calendar: return "Shows today's meetings, with one-click join buttons."
+        case .reminders: return "Shows reminders due today, so you can tick them off."
+        case .camera: return "Shows your camera in the Mirror tab, only while the tab is open."
+        case .screenRecording: return "Copies text and scans QR codes from part of the screen, only when you ask."
+        case .automation: return "Controls Music and Spotify, switches Dark Mode and empties the Trash. macOS asks the first time."
         }
     }
 
@@ -219,8 +221,31 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .accessibility: return "accessibility"
         case .calendar: return "calendar"
         case .reminders: return "checklist"
-        case .camera: return "camera"
-        case .automation: return "gearshape.2"
+        case .camera: return "camera.fill"
+        case .screenRecording: return "rectangle.dashed.badge.record"
+        case .automation: return "gearshape.2.fill"
+        }
+    }
+
+    /// The features that use this permission, and whether each is turned on, so Settings can
+    /// say what a permission is for and point out one that nothing uses any more.
+    func uses(_ prefs: Preferences) -> [(feature: String, active: Bool)] {
+        let tabs = prefs.visibleTabs
+        switch self {
+        case .accessibility:
+            return [("System HUD replacement", prefs.replaceSystemHUD),
+                    ("Paste clipboard items", prefs.clipboardPasteOnSelect),
+                    ("Paste as plain text", prefs.plainPasteHotkeyEnabled)]
+        case .calendar:
+            return [("Meetings on Home", tabs.contains(.home) || prefs.isActivityEnabled(.meeting))]
+        case .reminders:
+            return [("Reminders on Home", tabs.contains(.home))]
+        case .camera:
+            return [("Mirror tab", tabs.contains(.mirror))]
+        case .screenRecording:
+            return [("Text and QR codes from the screen", prefs.commandBarHotkeyEnabled || tabs.contains(.actions))]
+        case .automation:
+            return [("Media controls fallback", true), ("Dark mode and Empty Trash actions", true)]
         }
     }
 
@@ -231,9 +256,22 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .calendar: anchor = "Privacy_Calendars"
         case .reminders: anchor = "Privacy_Reminders"
         case .camera: anchor = "Privacy_Camera"
+        case .screenRecording: anchor = "Privacy_ScreenCapture"
         case .automation: anchor = "Privacy_Automation"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
+    }
+
+    /// The permission's service name for `tccutil`.
+    var tccService: String {
+        switch self {
+        case .accessibility: return "Accessibility"
+        case .calendar: return "Calendar"
+        case .reminders: return "Reminders"
+        case .camera: return "Camera"
+        case .screenRecording: return "ScreenCapture"
+        case .automation: return "AppleEvents"
+        }
     }
 }
 
@@ -241,12 +279,21 @@ final class PermissionsCenter: ObservableObject {
     @Published private(set) var granted: [PermissionKind: Bool] = [:]
     /// Watches for the Accessibility switch after a request; see `requestAccessibility()`.
     private var accessibilityWatch: Timer?
+    /// Snapshot rendering shows a fixed state, the same on every Mac.
+    private var isShowingDemo = false
+
+    func loadDemo(_ state: [PermissionKind: Bool]) {
+        isShowingDemo = true
+        granted = state
+    }
 
     func refresh() {
+        guard !isShowingDemo else { return }
         granted[.accessibility] = AXIsProcessTrusted()
         granted[.calendar] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .event))
         granted[.reminders] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .reminder))
         granted[.camera] = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        granted[.screenRecording] = CGPreflightScreenCaptureAccess()
     }
 
     func requestAccessibility() {
@@ -254,6 +301,53 @@ final class PermissionsCenter: ObservableObject {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         openSettings(.accessibility)
         watchForAccessibilityGrant()
+    }
+
+    /// macOS shows its prompt the first time; after that, System Settings is where to switch it
+    /// on. A new grant counts only once SkyDock is reopened, which macOS offers to do.
+    func requestScreenRecording() {
+        if !CGRequestScreenCaptureAccess() { openSettings(.screenRecording) }
+    }
+
+    // MARK: Permissions left over from another signature
+    //
+    // macOS saves Accessibility, Screen Recording and Automation against the app's code
+    // signature (its designated requirement). A build signed with a certificate keeps the
+    // same one across updates, but an ad hoc signature (no certificate) is just a hash of the
+    // code, so each build is a stranger to the permissions given to the one before: System
+    // Settings still shows SkyDock switched on, macOS refuses it, and while that entry exists
+    // macOS won't ask again. Removing SkyDock's own entries (never another app's) makes macOS
+    // ask afresh.
+
+    private static let lastSignatureKey = "permissions.lastSignature"
+
+    /// The first time SkyDock runs with a new signature, removes its entries that can no longer
+    /// work, so System Settings shows the truth and the next request asks again.
+    func clearLeftoversAfterUpdate() {
+        guard !isShowingDemo, Bundle.main.bundleIdentifier != nil,
+              let signature = CodeSignature.designatedRequirement() else { return }
+        let defaults = UserDefaults.standard
+        guard defaults.string(forKey: Self.lastSignatureKey) != signature else { return }
+        // Once per signature, even if tccutil fails: retrying on every launch could remove a
+        // permission given since.
+        defaults.set(signature, forKey: Self.lastSignatureKey)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            // Entries saved before belong to another signature. A permission that does work
+            // (the same build reinstalled) stays; Automation has no such check, so it's cleared.
+            Self.removeEntry(.automation)
+            if !AXIsProcessTrusted() { Self.removeEntry(.accessibility) }
+            if !CGPreflightScreenCaptureAccess() { Self.removeEntry(.screenRecording) }
+            DispatchQueue.main.async { self?.refresh() }
+        }
+    }
+
+    /// Removes SkyDock's own entry for `kind`.
+    private static func removeEntry(_ kind: PermissionKind) {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let result = Shell.run("/usr/bin/tccutil", ["reset", kind.tccService, id], timeout: 5)
+        if !result.succeeded {
+            Log.app.error("tccutil reset \(kind.tccService, privacy: .public) failed: \(result.stderr, privacy: .public)")
+        }
     }
 
     /// macOS sends no event when the user flips SkyDock on in System Settings, and SkyDock
@@ -293,7 +387,8 @@ enum LaunchAtLogin {
         SMAppService.mainApp.status == .requiresApproval
     }
 
-    @discardableResult
+    /// Turns launch at login on or off. Returns what to tell the person, if anything: the
+    /// error, or where to approve SkyDock when macOS wants them to confirm it.
     static func set(_ enabled: Bool) -> String? {
         do {
             if enabled {
@@ -301,10 +396,15 @@ enum LaunchAtLogin {
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            return nil
         } catch {
-            return error.localizedDescription
+            // register() also throws when the login item was switched off in System Settings.
+            return requiresApproval ? approvalHint : error.localizedDescription
         }
+        return requiresApproval ? approvalHint : nil
+    }
+
+    private static var approvalHint: String {
+        "Approve SkyDock in System Settings → General → Login Items."
     }
 }
 
@@ -314,6 +414,8 @@ final class HotkeyManager {
     enum Action: UInt32 {
         case toggle = 1
         case clipboard = 2
+        case commandBar = 3
+        case plainPaste = 4
     }
 
     var handler: ((Action) -> Void)?

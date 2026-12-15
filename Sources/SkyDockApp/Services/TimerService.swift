@@ -93,7 +93,7 @@ final class TimerService: ObservableObject {
         }
         countdown = nil
         activities.remove(id: Self.activityID)
-        activities.post(Banner(key: "timer", leading: .symbol("bell.fill", settings.accent), title: "\(c.label) finished",
+        activities.post(Banner(key: "timer", leading: .symbol("bell.fill", DockTab.timer.tint), title: "\(c.label) finished",
                                body: Format.duration(c.duration), style: .success, duration: 8,
                                actionTitle: "+5 min", action: .custom("timer.snooze")))
         Feedback.sound("Glass", enabled: settings.prefs.soundEffects)
@@ -116,7 +116,7 @@ final class TimerService: ObservableObject {
         if announce {
             let title = finishedPhase == .focus ? "Focus session done — take a break" : "Break's over — back to focus"
             activities.post(Banner(key: "timer", leading: .symbol(next == .focus ? "brain.head.profile" : "cup.and.saucer.fill",
-                                                                  next == .focus ? settings.accent : .success),
+                                                                  next.tint),
                                    title: title, body: "\(next.title) · \(Format.duration(state.currentDuration))",
                                    style: .success, duration: 6))
             Feedback.sound(finishedPhase == .focus ? "Hero" : "Glass", enabled: settings.prefs.soundEffects)
@@ -128,7 +128,7 @@ final class TimerService: ObservableObject {
             activities.remove(id: Self.activityID)
             return
         }
-        let color: Color = pomodoro.map { $0.phase == .focus ? settings.accent : .success } ?? .warning
+        let color = pomodoro?.phase.tint ?? DockTab.timer.tint
         let symbol: String
         if let pomodoro { symbol = pomodoro.phase == .focus ? "brain.head.profile" : "cup.and.saucer.fill" } else { symbol = "timer" }
         activities.set(LiveActivity(id: Self.activityID, kind: .timer, leading: .symbol(symbol, color),
@@ -153,8 +153,8 @@ final class TimerService: ObservableObject {
         } else {
             stopwatchStart = Date()
             activities.set(LiveActivity(id: Self.stopwatchActivityID, kind: .timer,
-                                        leading: .symbol("stopwatch", settings.accent),
-                                        trailing: .elapsed(since: Date().addingTimeInterval(-stopwatchAccumulated), settings.accent),
+                                        leading: .symbol("stopwatch", DockTab.timer.tint),
+                                        trailing: .elapsed(since: Date().addingTimeInterval(-stopwatchAccumulated), DockTab.timer.tint),
                                         title: "Stopwatch", tab: .timer), priority: ActivityKind.timer.defaultPriority - 1)
         }
     }

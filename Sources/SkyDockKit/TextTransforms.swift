@@ -9,7 +9,7 @@ public struct TransformError: Error, CustomStringConvertible, Equatable {
 public enum TextTransform: String, CaseIterable, Identifiable, Codable {
     case formatJSON, minifyJSON, decodeJWT
     case base64Encode, base64Decode
-    case urlEncode, urlDecode
+    case urlEncode, urlDecode, cleanURL
     case epochToDate, dateToEpoch
     case colorConvert
     case sha256
@@ -29,6 +29,7 @@ public enum TextTransform: String, CaseIterable, Identifiable, Codable {
         case .base64Decode: return "Base64 Decode"
         case .urlEncode: return "URL Encode"
         case .urlDecode: return "URL Decode"
+        case .cleanURL: return "Remove Tracking"
         case .epochToDate: return "Epoch → Date"
         case .dateToEpoch: return "Date → Epoch"
         case .colorConvert: return "Color → RGB/HSL"
@@ -55,6 +56,7 @@ public enum TextTransform: String, CaseIterable, Identifiable, Codable {
         case .decodeJWT: return "key.horizontal"
         case .base64Encode, .base64Decode: return "lock.doc"
         case .urlEncode, .urlDecode: return "link"
+        case .cleanURL: return "eye.slash"
         case .epochToDate, .dateToEpoch: return "clock"
         case .colorConvert: return "paintpalette"
         case .sha256: return "number"
@@ -72,7 +74,7 @@ public enum TextTransform: String, CaseIterable, Identifiable, Codable {
         case .json: return [.formatJSON, .minifyJSON, .escapeJSONString, .base64Encode]
         case .jwt: return [.decodeJWT, .base64Decode]
         case .base64: return [.base64Decode, .sha256]
-        case .url: return [.urlDecode, .urlEncode, .base64Encode]
+        case .url: return [.cleanURL, .urlDecode, .urlEncode, .base64Encode]
         case .timestamp: return [.epochToDate]
         case .hexColor: return [.colorConvert]
         case .uuid: return [.uppercase, .lowercase]
@@ -102,6 +104,10 @@ public enum TextTransform: String, CaseIterable, Identifiable, Codable {
             var allowed = CharacterSet.alphanumerics
             allowed.insert(charactersIn: "-._~")
             return input.addingPercentEncoding(withAllowedCharacters: allowed) ?? input
+        case .cleanURL:
+            let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard ContentClassifier.isURL(trimmed) else { throw TransformError("Not a link") }
+            return LinkCleaner.clean(trimmed) ?? trimmed
         case .urlDecode:
             guard let s = input.replacingOccurrences(of: "+", with: " ").removingPercentEncoding else {
                 throw TransformError("Not valid percent-encoding")
@@ -264,4 +270,36 @@ public enum SHA256 {
     }
 
     @inline(__always) private static func rotr(_ x: UInt32, _ n: UInt32) -> UInt32 { (x >> n) | (x << (32 - n)) }
+}
+
+/// Removes tracking parameters from web links ("utm_source", "fbclid", "gclid"…), keeping
+/// everything else, including the order of the remaining parameters and the fragment.
+public enum LinkCleaner {
+    /// Exact parameter names used only for tracking.
+    static let trackers: Set<String> = [
+        "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid", "li_fat_id",
+        "mc_cid", "mc_eid", "_hsenc", "_hsmi", "hsctatracking", "mkt_tok", "igshid", "igsh", "si", "ref_src", "ref_url",
+        "s_cid", "vero_id", "vero_conv", "oly_anon_id", "oly_enc_id", "rb_clickid", "_openstat", "wickedid", "srsltid",
+        "spm", "scm", "trk", "trkcampaign", "ga_source", "ga_medium", "ga_campaign", "ga_content", "ga_term", "ncid",
+        "cmpid", "sr_share", "__twitter_impression",
+    ]
+    /// Parameter-name prefixes used only for tracking.
+    static let trackerPrefixes = ["utm_", "pk_", "mtm_", "hmb_", "_ga", "_gl", "ga_", "itm_", "stm_"]
+
+    /// The link without tracking parameters, or nil when there is nothing to remove (or it isn't
+    /// an http(s) link).
+    public static func clean(_ link: String) -> String? {
+        guard var components = URLComponents(string: link),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let items = components.queryItems, !items.isEmpty else { return nil }
+        let kept = items.filter { !isTracker($0.name) }
+        guard kept.count != items.count else { return nil }
+        components.queryItems = kept.isEmpty ? nil : kept
+        return components.string
+    }
+
+    static func isTracker(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return trackers.contains(lower) || trackerPrefixes.contains { lower.hasPrefix($0) }
+    }
 }

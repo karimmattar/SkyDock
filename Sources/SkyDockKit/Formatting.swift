@@ -52,6 +52,38 @@ public enum Format {
         "\(Int((min(max(fraction, 0), 1) * 100).rounded()))%"
     }
 
+    /// Token counts: `950`, `12K`, `1.2M`, `3.4B`.
+    public static func tokens(_ value: Int) -> String {
+        let v = Double(max(0, value))
+        if v < 1000 { return "\(Int(v))" }
+        let units: [(Double, String)] = [(1e9, "B"), (1e6, "M"), (1e3, "K")]
+        for (scale, unit) in units where v >= scale * 0.9995 {
+            let scaled = v / scale
+            // 9.96K rounds to 10.0 at one decimal: show it as 10K like every value from 10 up.
+            let tenths = (scaled * 10).rounded() / 10
+            return (tenths >= 10 ? String(Int(scaled.rounded())) : oneDecimal(scaled)) + unit
+        }
+        return "\(Int(v))"
+    }
+
+    /// US dollars: `$0`, `<$0.01`, `$4.20`, `$1,234`.
+    public static func usd(_ value: Double) -> String {
+        if value <= 0 { return "$0" }
+        if value < 0.01 { return "<$0.01" }
+        if value < 1000 {
+            let cents = Int((value * 100).rounded())
+            return "$\(cents / 100).\(pad(cents % 100))"
+        }
+        let whole = Int(value.rounded())
+        var digits = String(whole)
+        var grouped = ""
+        while digits.count > 3 {
+            grouped = "," + digits.suffix(3) + grouped
+            digits.removeLast(3)
+        }
+        return "$" + digits + grouped
+    }
+
     static func pad(_ v: Int) -> String { v < 10 ? "0\(v)" : "\(v)" }
 
     static func oneDecimal(_ v: Double) -> String {

@@ -157,8 +157,22 @@ public enum UnixSocket {
             }
         }
         guard result == 0 else { throw UnixSocketError.connectFailed(errno) }
+        return try exchange(request, over: fd)
+    }
 
-        try writeAll(fd, try request.encodedLine())
+    /// Writes one request on a connected socket and reads the response.
+    ///
+    /// A busy server answers and closes without reading the request (see `reject`), and it can
+    /// close before the request is fully written. The write then fails with EPIPE or
+    /// ECONNRESET, but the server's answer is already waiting in this socket, so read it
+    /// instead of reporting a broken pipe.
+    static func exchange(_ request: IPCRequest, over fd: Int32) throws -> IPCResponse {
+        do {
+            try writeAll(fd, try request.encodedLine())
+        } catch UnixSocketError.writeFailed(let code) where code == EPIPE || code == ECONNRESET {
+            guard let line = try? readLine(fd), !line.isEmpty else { throw UnixSocketError.writeFailed(code) }
+            return try IPCResponse.decode(line: line)
+        }
         let line = try readLine(fd)
         guard !line.isEmpty else { throw UnixSocketError.closedWithoutResponse }
         return try IPCResponse.decode(line: line)

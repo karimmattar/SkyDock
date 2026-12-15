@@ -34,13 +34,21 @@ final class NowPlayingService: ObservableObject {
     enum Source: String { case none, bridge, appNotifications }
 
     @Published private(set) var info: NowPlayingInfo?
-    @Published private(set) var tint: Color = .white
+    /// The playing track's color: its artwork's, or Home's red without artwork.
+    @Published private(set) var tint: Color = DockTab.home.tint
     @Published private(set) var source: Source = .none
 
     private let activities: ActivityCenter
     private let settings: SettingsStore
     private let bridge = MediaBridgeProcess()
     private var restartAttempts = 0
+    /// Between `start()` and `stop()`. Nothing runs while Home and Now Playing are both off.
+    private var isRunning = false
+
+    /// Whether anything shows what's playing: the Home tab or the Now Playing live activity.
+    static func isWanted(_ prefs: Preferences) -> Bool {
+        !prefs.hiddenTabs.contains(.home) || prefs.isActivityEnabled(.media)
+    }
     private var fallbackObservers: [NSObjectProtocol] = []
     private var pausedSince: Date?
     private var pauseHideWorkItem: DispatchWorkItem?
@@ -57,7 +65,14 @@ final class NowPlayingService: ObservableObject {
     }
 
     func start() {
-        bridge.onMessage = { [weak self] message in self?.handleBridge(message) }
+        guard !isRunning else { return }
+        isRunning = true
+        restartAttempts = 0
+        bridge.onMessage = { [weak self] message in
+            // Messages already on their way when it stopped are dropped.
+            guard let self, self.isRunning else { return }
+            self.handleBridge(message)
+        }
         bridge.onExit = { [weak self] status in self?.bridgeExited(status: status) }
         if bridge.start() {
             source = .bridge
@@ -68,9 +83,13 @@ final class NowPlayingService: ObservableObject {
     }
 
     func stop() {
+        guard isRunning else { return }
+        isRunning = false
         bridge.stop()
         fallbackObservers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         fallbackObservers.removeAll()
+        source = .none
+        apply(nil)
     }
 
     // MARK: Controls
@@ -154,6 +173,7 @@ final class NowPlayingService: ObservableObject {
     }
 
     private func bridgeExited(status: Int32) {
+        guard isRunning else { return }
         Log.media.error("Media bridge exited with status \(status)")
         guard restartAttempts < 3 else {
             startFallback()
@@ -162,7 +182,8 @@ final class NowPlayingService: ObservableObject {
         restartAttempts += 1
         let delay = Double(restartAttempts * restartAttempts) * 2
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
+            // Not if it was stopped in the meantime.
+            guard let self, self.isRunning, self.source == .bridge else { return }
             if !self.bridge.start() { self.startFallback() }
         }
     }
@@ -268,10 +289,10 @@ final class NowPlayingService: ObservableObject {
         let artworkChanged = next?.artwork !== info?.artwork
         info = next
         if artworkChanged {
-            if settings.prefs.tintFromArtwork, let color = next?.artwork?.averageColor {
+            if let color = next?.artwork?.averageColor {
                 tint = Color(nsColor: color)
             } else {
-                tint = .white
+                tint = DockTab.home.tint
             }
         }
         updateActivity()

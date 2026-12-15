@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="docs/media/skydock-demo.mp4">
-    <img src="docs/media/skydock-demo.gif" width="800" alt="SkyDock in 30 seconds: music, meetings, the file shelf, clipboard history, timers, battery, AI coding agents and developer tools around the MacBook notch">
+    <img src="docs/media/skydock-demo.gif" width="800" alt="SkyDock in 30 seconds: music, meetings, the file shelf, clipboard history, timers, AI coding agents, developer tools and the Command Bar around the MacBook notch">
   </a>
   <br>
   <sub>▶︎ <a href="docs/media/skydock-demo.mp4">Watch the 30-second tour in full quality</a> · Made from SkyDock's own screens with sample data</sub>
@@ -31,8 +31,8 @@
 SkyDock turns the dead space around the MacBook notch into a living, glanceable
 island. Media, timers, meetings, files and charging show up as **live activities** around
 the camera. Hover the notch (or press <kbd>⌃⌥Space</kbd>) to open a full **dock**
-with ten tabs. On Macs and external displays without a notch, SkyDock draws a
-virtual one.
+with ten tabs, or press <kbd>⌃⌥K</kbd> for the **Command Bar**. On Macs and external
+displays without a notch, SkyDock draws a virtual one.
 
 ## Highlights
 
@@ -41,28 +41,32 @@ virtual one.
 |---|---|
 | 🎵 **Now Playing** | Artwork, scrubber and controls for Music, Spotify, browsers, Podcasts and any app that reports Now Playing (works on macOS 15.4+ too). Live audio bars around the notch. |
 | 🗂 **File Shelf** | Drag files onto the notch to park them, then drag them out into any app. AirDrop drop zone, compress, copy, Quick Look thumbnails. Finished downloads offer *Add to Shelf*. |
-| 📋 **Clipboard history** | Searchable, pinnable history with images and files. Skips passwords (respects password-manager markers and an app blocklist). |
+| 📋 **Clipboard history** | Searchable, pinnable history with images and files. Skips passwords (respects password-manager markers and an app blocklist). Optional link cleaning (strips `utm_`, `fbclid`…), auto-clear after a few minutes or on screen lock, and paste as plain text. |
 | 📅 **Calendar & Reminders** | Next meetings with **one-click Join** (Zoom, Meet, Teams, Webex, FaceTime, Slack…), a heads-up before they start, and reminders due today. |
 | ⏱ **Timers** | Countdown presets, natural input (`90s`, `1h30m`), Pomodoro with breaks, stopwatch with laps. The countdown ticks next to the notch. |
 | 🔋 **Battery & HUD** | Charging and low-battery activities, health and cycle count. Volume and brightness HUD in the notch, with an optional replacement for the system HUD. |
+| 🔍 **Command Bar** | <kbd>⌃⌥K</kbd> from anywhere: open apps and tabs, run Mac commands (lock, sleep displays, Dark Mode, eject, quit apps, mute the mic, switch the sound output), find clipboard items, do sums and unit conversions, start timers. |
+| 🖼 **Screen tools** | Copy text from any part of the screen, scan QR codes and pick colors. Read on your Mac with Apple's Vision, never uploaded. |
 | ⚡️ **Quick actions** | Launch apps, folders, URLs, Shortcuts or shell commands from the notch. |
 | 📝 **Notes** and 🪞 **Mirror** | A scratchpad that saves itself, and a camera check before calls. The camera runs only while the tab is open. |
+| 🩺 **Health alerts** | A heads-up when memory runs low, the Mac runs hot or the disk is nearly full. Event-driven, so it costs next to nothing. |
 
 ### For developers & engineers
 | | |
 |---|---|
 | 🤖 **AI coding agents** | Live status for **Claude Code, Codex CLI and Gemini CLI**: working, *needs your input*, done or error, with the project name. One-click hook install; Cursor, Aider and others work through `skydock agent-hook`. |
+| 📊 **AI usage & limits** | Today's tokens and their API value, a 7-day chart, Claude's 5-hour window and Codex's 5-hour and weekly limits, with a warning at 90%. Read from the agents' own local logs: no sign-in, no API key. Also `skydock usage`. |
 | 🖥 **Long-running commands** | Add one line to your shell config: when a command that took more than 10 s finishes while you're elsewhere, the notch tells you whether it succeeded and how long it took. |
 | 🌐 **Ports & dev servers** | Every listening port with its project folder. Open, copy the URL or stop the process. Warns when a server is exposed to the network, and announces new dev servers. |
-| 🧰 **Clipboard dev tools** | Detects JSON, JWT, Base64, URLs, UUIDs, epoch timestamps, colours and code. One click to format/minify JSON, decode a JWT, convert timestamps and colours, hash (SHA-256) or change case. |
+| 🧰 **Clipboard dev tools** | Detects JSON, JWT, Base64, URLs, UUIDs, epoch timestamps, colors and code. One click to format/minify JSON, decode a JWT, convert timestamps and colors, hash (SHA-256) or change case. |
 | 🔐 **SSH hosts** | Hosts from `~/.ssh/config` (including `Include`) with one-click connect. |
 | ☕️ **Keep awake** | Prevent sleep indefinitely or for a set time, e.g. during long builds or downloads. |
 | 📟 **System monitor** | CPU, memory pressure, GPU, network, disk and top processes. It samples only while the tab is visible. |
-| ⌨️ **`skydock` CLI + URL scheme** | Drive the island from scripts, Makefiles, CI hooks or Shortcuts: `skydock notify`, `skydock run`, `skydock progress`, `skydock timer`, `skydock://notify?...` |
+| ⌨️ **`skydock` CLI + URL scheme** | Drive the island from scripts, Makefiles, CI hooks or Shortcuts: `skydock notify`, `skydock run`, `skydock progress`, `skydock timer`, `skydock usage`, `skydock bar`, `skydock://notify?...` |
 
 ### Customizable
 Tab order and visibility, default tab, island size (compact, regular, large), animation
-style (bouncy, smooth, snappy), accent colours, tint from album artwork, hover and close
+style (bouncy, smooth, snappy), hover and close
 delays, open on hover or click, live activities per kind, banner duration, displays
 (built-in, main or all), hide in full screen, global shortcuts, quick actions, Pomodoro
 lengths, timer presets, clipboard limits and blocklist. Settings can be exported and
@@ -79,8 +83,11 @@ covers those basics for free and adds a layer for people who live in terminals a
 | Apple silicon **and Intel** | Varies | **Universal binary** |
 | Macs without a notch / external displays | Varies | **Virtual notch, per-display placement** |
 | Media, file shelf, calendar, HUD | ✓ | ✓ (+ AirDrop zone, meeting Join, downloads) |
-| Clipboard history with dev transforms | Rare | ✓ |
+| Clipboard history with dev transforms | Rare | ✓ (+ link cleaning, auto-clear) |
+| Keyboard launcher with Mac commands, sums and units | Rare | ✓ Command Bar |
+| Text and QR codes from the screen, on device | Rare | ✓ |
 | AI coding-agent status (Claude Code, Codex, Gemini) | Rare | ✓ one-click hooks |
+| AI plan usage and limits, without an API key | Rare | ✓ Claude Code and Codex |
 | Shell "command finished" notifications | Rare | ✓ zsh, bash, fish |
 | Ports / dev servers / SSH | Rare | ✓ |
 | Scriptable (CLI, URL scheme, Unix socket) | Rare | ✓ |
@@ -99,8 +106,8 @@ covers those basics for free and adds a layer for people who live in terminals a
      Security**, scroll down and click **Open Anyway**.
    - **macOS 13–14:** right-click (or Control-click) the app in Finder → **Open** → **Open**.
    - Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/SkyDock.app"`
-4. Follow the short welcome tour. Every permission is optional, and the last page can set
-   SkyDock to launch at login. Step by step, with pictures: [Getting started](docs/getting-started.md).
+4. Follow the short welcome tour: choose what SkyDock does, allow only the permissions those
+   choices need (every one is optional), and have SkyDock start with your Mac. Step by step, with pictures: [Getting started](docs/getting-started.md).
 
 Want to be sure the download is genuine? Every release is built by CI from a tagged commit
 on `main` and carries a signed provenance attestation:
@@ -141,6 +148,8 @@ skydock timer 25m "Deep work"           # skydock pomodoro · skydock timer stop
 skydock awake 2h                        # on | off | toggle | <duration>
 skydock shelf ./dist/*.dmg              # put files on the shelf
 skydock open agents                     # home shelf clipboard dev agents timer system actions notes mirror
+skydock bar "10 km to mi"               # open the Command Bar, optionally with a search
+skydock usage --days 7                  # Claude Code and Codex tokens, API value and limits (--json)
 skydock status
 ```
 
@@ -151,6 +160,7 @@ skydock://notify?title=Backup%20done&style=success
 skydock://timer?duration=10m&label=Tea
 skydock://awake/on?minutes=90
 skydock://open/clipboard
+skydock://commandbar
 ```
 
 ### Notify when long commands finish
@@ -196,9 +206,10 @@ agent, even when SkyDock isn't running.
   files 0600). Concealed and transient pasteboard types (password managers) are never stored.
 - The control socket is only accessible to your user (0600, in a 0700 folder), every
   connection's peer UID is verified, and at most a few requests are served at once.
-- `skydock://` links can be opened by any web page, so they can only show a banner, start a
-  timer, open a tab or report agent status. They can't use icons from files or other apps,
-  "Open" buttons or sounds, and nothing that adds files or removes data has a link.
+- `skydock://` links can be opened by any web page, so they can only show a banner or a live
+  activity, start a timer or Keep Awake, open or close the island, a tab or the Command Bar
+  (never with text typed in), or report agent status. They can't use icons from files or other
+  apps, "Open" buttons or sounds, and nothing that adds files or removes data has a link.
 - Importing settings that add Quick Actions (which can run shell commands) asks first and
   lists every new action.
 - The update check only ever links to this repository's releases, and ignores drafts and
@@ -209,18 +220,23 @@ agent, even when SkyDock isn't running.
 - Media information on macOS 15.4+ comes through a small helper library hosted by the system
   `/usr/bin/perl`, the only way left to read system-wide Now Playing data. It reads playback
   state and sends play/pause/skip/seek commands, nothing else. Source: `Sources/SkyDockMediaBridge`.
-- Every permission is optional:
+- Screen tools capture only the area you select, run text and barcode recognition on the Mac
+  (Vision), and delete the capture immediately. AI usage is read from the agents' local logs,
+  incrementally, and never leaves the Mac.
+- Every permission is optional, and **Settings → Permissions** shows which of your features
+  use each one, and flags permissions nothing uses any more:
 
 | Permission | Unlocks |
 |---|---|
 | Calendars / Reminders | Upcoming meetings with Join buttons; reminders due today |
-| Accessibility | Replacing the system volume/brightness HUD; paste-on-select in clipboard history |
+| Accessibility | Replacing the system volume/brightness HUD; paste-on-select and plain-text paste |
 | Camera | The Mirror tab (camera on only while the tab is open) |
-| Automation | Music/Spotify control fallback when the media bridge is unavailable |
+| Screen Recording | Copy Text from Screen and Scan QR Code (only the area you select, only when you ask) |
+| Automation | Toggle Dark Mode and Empty Trash; Music/Spotify control fallback |
 
 ## Uninstalling
 
-**Settings → Storage → Uninstall SkyDock…** removes everything SkyDock stored on or added to
+**Uninstall…** in **Settings → Storage** removes everything SkyDock stored on or added to
 your Mac and moves the app to the Trash. You see exactly what will go before anything is
 touched, then each step as it runs:
 
@@ -239,7 +255,7 @@ The data is deleted right after SkyDock quits, so nothing it saves on the way ou
 If a step needs an administrator (a link in `/usr/local/bin`, or a copy in `/Applications` that
 another user installed), macOS asks for your password once.
 
-**Erase All Data…** on the same page does the same but keeps the app, and restarts it as if
+**Erase…** on the same page does the same but keeps the app, and restarts it as if
 newly installed.
 
 From Terminal:
@@ -273,27 +289,68 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Releasing a new version
 
-1. **Start the version.** `scripts/bump-version.sh 1.1.0` sets the version, raises the build
-   number and adds a `## [1.1.0] - Unreleased` section to [CHANGELOG.md](CHANGELOG.md).
+1. **Start the version.** `scripts/bump-version.sh 2.1.0` sets the version, raises the build
+   number and adds a `## [2.1.0] - Unreleased` section to [CHANGELOG.md](CHANGELOG.md).
 2. **Describe it.** Fill in that section as you work. Its text becomes the release notes.
 3. **Date it.** When it's ready, replace `Unreleased` with the date (`2026-12-24`), check with
-   `scripts/check-release.sh 1.1.0`, and merge the pull request into `main`.
+   `scripts/check-release.sh 2.1.0`, and merge the pull request into `main`.
 4. **Tag it.** On the merged commit on `main`:
    ```sh
    git switch main && git pull --ff-only
-   scripts/check-release.sh 1.1.0
-   git tag -s v1.1.0 -m "SkyDock 1.1.0"      # -a instead of -s if you don't sign tags
-   git push origin v1.1.0
+   scripts/check-release.sh 2.1.0
+   git tag -s v2.1.0 -m "SkyDock 2.1.0"      # -a instead of -s if you don't sign tags
+   git push origin v2.1.0
    ```
 5. **Approve it.** CI builds and tests on Linux, Apple silicon and Intel, then the release
    job waits for your approval (Actions → the run → **Review deployments**). It publishes
-   the DMG, ZIP, checksums and a build provenance attestation.
+   the DMG, ZIP, checksums, a build provenance attestation and the Homebrew cask
+   (`skydock.rb`). With the Developer ID secrets set, it signs and notarizes them first.
+6. **Update Homebrew.** Copy `skydock.rb` from the release to `Casks/skydock.rb` in your tap
+   repository (below), so `brew upgrade` finds the new version.
 
 Release tags can't be moved or deleted once pushed, so a mistake means a new patch version.
 The release job stops without publishing if the tagged commit isn't on `main`, the version
 already has a release, the tag doesn't match the app's version, or the CHANGELOG section is
 missing, still marked Unreleased, or has empty bullets. Installed copies find the new version
 through the update check (Settings → About → Check Now).
+
+### Signing and notarization
+
+Without an Apple Developer account, releases are ad-hoc signed: they work, but macOS asks people
+to confirm the first launch in System Settings, and permissions may need granting again after an
+update. With a Developer ID certificate the release job signs the app with hardened runtime and
+has Apple notarize it, so it opens like any App Store app. Add five secrets to the `release`
+environment (only the approved release job can read them):
+
+```sh
+# Developer ID Application certificate and private key, exported from Keychain Access as .p12
+base64 -i DeveloperID.p12 | gh secret set DEVELOPER_ID_CERTIFICATE --env release
+gh secret set DEVELOPER_ID_CERTIFICATE_PASSWORD --env release   # the .p12 export password
+gh secret set NOTARY_APPLE_ID --env release     # the Apple Account of the developer team
+gh secret set NOTARY_TEAM_ID --env release      # 10-character Team ID (developer.apple.com → Membership)
+gh secret set NOTARY_PASSWORD --env release     # an app-specific password from account.apple.com
+```
+
+The job re-signs the very app the smoke tests ran (nothing is rebuilt), notarizes the DMG,
+staples the ticket to the DMG and the app, and checks the result with `spctl` before
+publishing. To build a signed copy on your own Mac instead:
+`SIGN_IDENTITY="Developer ID Application: …" NOTARY_PROFILE=<notarytool profile> scripts/build-app.sh`.
+
+### Homebrew
+
+Each release carries a ready-made cask, `skydock.rb` (written by `scripts/make-cask.sh`).
+Publish it once from a tap repository named `homebrew-tap`:
+
+```sh
+gh repo create homebrew-tap --public --description "Homebrew casks for SkyDock"
+git clone https://github.com/<you>/homebrew-tap && cd homebrew-tap && mkdir Casks
+gh release download v2.0.0 --repo <you>/SkyDock --pattern skydock.rb --dir Casks
+git add Casks && git commit -m "skydock 2.0.0" && git push
+```
+
+People then install and update with `brew install --cask <you>/tap/skydock` and `brew upgrade`.
+The cask also links the `skydock` command and removes SkyDock's data on `brew uninstall --zap`.
+Builds that aren't notarized show a short note about the first launch.
 
 ### Repository protection
 
@@ -325,6 +382,7 @@ Sources/
 scripts/build-app.sh   Universal bundle, signing, DMG (with Finder layout)/ZIP, checksums
 scripts/bump-version.sh  Starts a new version (version, build number, CHANGELOG section)
 scripts/check-release.sh Checks a version is ready to tag and prints its release notes
+scripts/make-cask.sh   Writes the Homebrew cask for a release
 scripts/setup-github.sh  Applies the rulesets and repository settings on GitHub
 scripts/brand/         Renders the icon, glyph, banners and DMG background from code
 Brand/                 Logo, icon and banner files plus the brand guide
@@ -333,7 +391,7 @@ docs/DesignSystem.md   Type, color, spacing, motion and accessibility rules for 
 scripts/docs/          Rebuilds the guide's pictures and the demo video from SkyDock's own renders
 scripts/record-demo.sh Plays a 30-second tour of the real app, for your own screen recording
 .github/workflows/     CI: Linux tests, universal build, smoke tests on Apple silicon and Intel,
-                       UI snapshots, attested releases on tags; CodeQL
+                       UI snapshots, attested (and, with the secrets, notarized) releases; CodeQL
 .github/rulesets/      Branch and tag protection for main and v* tags
 ```
 
@@ -341,7 +399,7 @@ To refresh the User Guide's pictures and the demo video after a UI change:
 
 ```sh
 "dist/SkyDock.app/Contents/MacOS/SkyDock" --render-showcase /tmp/showcase
-python3 scripts/docs/make-media.py all /tmp/showcase   # needs Pillow; no ffmpeg required
+python3 scripts/docs/make-media.py all /tmp/showcase   # needs Pillow and Xcode's command line tools; no ffmpeg
 ```
 
 Every CI run renders the island in each state with demo data (`SkyDock --render-snapshots <dir>`),

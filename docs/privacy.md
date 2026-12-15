@@ -10,6 +10,12 @@ SkyDock is built to keep your information on your Mac.
   your Library folder with permissions that let only your user account read them.
 - **Passwords are never kept** in clipboard history ([how](clipboard.md#privacy)).
 - **The camera is only on while the Mirror tab is open.**
+- **Screen tools look only where you point.** Copy Text and Scan QR Code see only the area you
+  select, read it on your Mac, and delete the capture straight away.
+- **AI usage stays local.** The usage panel reads the logs Claude Code and Codex already keep on
+  your Mac; no sign-in, no API key, nothing sent.
+- **Copied links can be cleaned** of tracking tags, and the clipboard can empty itself after a
+  few minutes or when you lock the screen ([how](clipboard.md#privacy)).
 - **Every permission is optional** ([what each one does](permissions.md)).
 - **Open source**: anyone can read exactly what SkyDock does.
 
@@ -42,15 +48,15 @@ settings move; clipboard history, the Shelf and Notes stay where they are.
 
 ## Start fresh
 
-**Settings → Storage → Erase All Data…** removes everything SkyDock stored and added, then
-restarts it as if it were newly installed.
+In **Settings → Storage**, click **Erase…** next to **Erase All Data**. It removes everything
+SkyDock stored and added, then restarts it as if it were newly installed.
 
 ## Uninstall SkyDock
 
 The thorough way, which leaves nothing behind:
 
 1. Open **Settings → Storage**.
-2. Click **Uninstall SkyDock…**.
+2. Next to **Uninstall SkyDock**, click **Uninstall…**.
 3. Read the list of what will be removed, then click **Uninstall**.
 
 <p align="center">

@@ -18,8 +18,7 @@ playing and you want to change it.
 - **Click the artwork** to bring up the app that's playing.
 - Works with **Apple Music, Spotify, Podcasts, web browsers** (YouTube and others) and any app
   that appears in the macOS Now Playing controls, including on macOS 15.4 and later.
-- The controls take on the colours of the album art. Prefer your accent colour? Turn off **Tint
-  media controls from album artwork** in **Settings → Appearance**.
+- The controls take on the colors of the album art. Without artwork they're Home's pink.
 
 ## Meetings
 

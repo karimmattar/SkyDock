@@ -91,6 +91,25 @@ final class LockedBox<Value>: @unchecked Sendable {
         #expect(try UnixSocket.send(IPCRequest(command: "fast"), to: path).ok)
     }
 
+    /// The race behind a busy answer, made deterministic: the server has already answered and
+    /// closed before the client writes its request. The client must return that answer, not
+    /// fail with "Broken pipe".
+    @Test func readsTheAnswerWhenTheServerClosedBeforeTheRequest() throws {
+        var fds: [Int32] = [0, 0]
+        #expect(socketpair(AF_UNIX, UnixSocket.streamType, 0, &fds) == 0)
+        let (client, server) = (fds[0], fds[1])
+        defer { close(client) }
+        UnixSocket.disableSigPipe(client)
+        UnixSocket.setTimeout(client, seconds: 2)
+
+        try UnixSocket.writeAll(server, try IPCResponse.failure("SkyDock is busy. Try again.").encodedLine())
+        close(server)
+
+        let response = try UnixSocket.exchange(IPCRequest(command: "ping"), over: client)
+        #expect(response.ok == false)
+        #expect(response.message == "SkyDock is busy. Try again.")
+    }
+
     @Test func malformedRequestsGetAnErrorNotACrash() throws {
         let dir = SocketFixture.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -183,6 +202,13 @@ final class LockedBox<Value>: @unchecked Sendable {
 
 @Suite struct URLCommandTrustTests {
     func req(_ s: String) -> IPCRequest? { URLCommand.request(from: URL(string: s)!) }
+
+    @Test func commandBarLinkCannotTypeIntoTheBar() throws {
+        let request = try #require(req("skydock://commandbar?query=Empty%20Trash"))
+        #expect(request.command == IPCCommand.commandBar)
+        #expect(request.params["query"] == nil)
+        #expect(request.origin == .url)
+    }
 
     @Test func requestsFromURLsAreMarkedUntrusted() throws {
         let request = try #require(req("skydock://notify?title=Hi"))
@@ -375,7 +401,7 @@ final class LockedBox<Value>: @unchecked Sendable {
         let path = "/Applications/SkyDock.app/Contents/MacOS/skydock"
         let installed = HookInstaller.install(into: .object([]),
                                               command: HookInstaller.hookCommand(cliPath: path, agent: .claude),
-                                              events: HookInstaller.claudeEvents)
+                                              events: HookInstaller.claudeEvents, agent: .claude)
         #expect(HookInstaller.installedHookExecutable(in: installed, events: HookInstaller.claudeEvents) == path)
         #expect(HookInstaller.installedHookExecutable(in: .object([]), events: HookInstaller.claudeEvents) == nil)
     }

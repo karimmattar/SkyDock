@@ -44,7 +44,7 @@ final class ShelfStore: ObservableObject {
         guard added > 0 else { return }
         save()
         if announce {
-            activities.post(Banner(key: "shelf", leading: .symbol("tray.and.arrow.down.fill", settings.accent),
+            activities.post(Banner(key: "shelf", leading: .symbol("tray.and.arrow.down.fill", DockTab.shelf.tint),
                                    title: added == 1 ? "Added to Shelf" : "Added \(added) items to Shelf",
                                    body: added == 1 ? urls.first?.lastPathComponent : nil,
                                    duration: 2, action: .openTab(.shelf)))
@@ -236,8 +236,8 @@ final class DownloadsWatcher {
             if !initial {
                 let display = Self.finalName(for: name)
                 activities.set(LiveActivity(id: "download:\(name)", kind: .download,
-                                            leading: .symbol("arrow.down.circle.fill", settings.accent),
-                                            trailing: .spinner(settings.accent), title: display, subtitle: "Downloading",
+                                            leading: .symbol("arrow.down.circle.fill", DockTab.shelf.tint),
+                                            trailing: .spinner(DockTab.shelf.tint), title: display, subtitle: "Downloading",
                                             tab: .shelf))
             }
         }
@@ -254,6 +254,7 @@ final class DownloadsWatcher {
 
     /// The "Downloaded" banner, with an Add to Shelf button.
     fileprivate func announceDownload(_ url: URL) {
+        guard settings.prefs.isActivityEnabled(.download) else { return }
         let name = url.lastPathComponent
         activities.post(Banner(key: "download:\(name)", leading: .symbol("checkmark.circle.fill", .success),
                                title: "Downloaded", body: name, style: .success, duration: 4,

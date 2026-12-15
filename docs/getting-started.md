@@ -6,7 +6,7 @@ You'll be up and running in about two minutes.
 
 - A Mac with **macOS 13 Ventura or later**, with Apple silicon or Intel.
 - **Any Mac works.** On a MacBook with a notch, the island sits around the camera. Other Macs
-  and external displays get a virtual notch at the top centre of the screen.
+  and external displays get a virtual notch at the top center of the screen.
 
 ## 1. Download and install
 
@@ -47,19 +47,52 @@ Privacy & Security** works on these versions too.
   <img src="images/tour-welcome.png" width="560" alt="The SkyDock welcome tour, first page">
 </p>
 
-The tour has three short pages:
+The tour has four short steps:
 
-1. **Welcome**: how to open the island, and what SkyDock can do.
-2. **Optional permissions**: allow Calendars, Reminders and Accessibility if you want the
-   features they unlock. You can skip all of them ([what each one does](permissions.md)).
-3. **For developers**: install the `skydock` command and turn on AI agent status. Not a
-   developer? Just skip it.
+1. **Welcome**: where SkyDock lives and the three ways to open it.
+2. **Make SkyDock yours**: pick a starting set, then switch any part on or off.
+3. **Permissions**: only the ones your choices need, each with what it's for.
+4. **You're all set**: have SkyDock start with your Mac, and see its shortcuts.
 
-On the last page, tick **Launch SkyDock at login** so SkyDock is ready every time you start
-your Mac. Click **Start Using SkyDock** and the island opens for the first time.
+Click **Continue** to move on, or **Back** to change something. On the last step, click
+**Open SkyDock** and the island opens for the first time.
+
+### Choose what SkyDock does
+
+Start from one of three sets, then switch individual parts on or off:
+
+- **Everything**: every feature, ready to go.
+- **Developer**: everything except Notes and Mirror.
+- **Light**: the essentials (Now Playing & Calendar, File Shelf, Timers & Focus, Quick Actions,
+  Volume & Brightness, and Battery & Charging), lightest on battery.
 
 <p align="center">
-  <img src="images/tour-developers.png" width="560" alt="The last page of the welcome tour, with the Launch SkyDock at login checkbox">
+  <img src="images/tour-choose.png" width="560" alt="The Make SkyDock yours step, with the Everything, Developer and Light sets and a switch for each part of SkyDock">
+</p>
+
+Anything you switch off doesn't run at all: its tab leaves the island, and SkyDock stops the
+work behind it, such as recording what you copy or watching your Downloads folder. To change
+your mind later, open the tour again (see below) and switch the part back on.
+
+### Allow only what you need
+
+The permissions step lists just the permissions your choices use, with what each one is for.
+Click **Allow…** for the ones you want; every one is optional. Permissions for parts you
+switched off wait under **Other permissions**, and SkyDock asks for them the first time you
+use them. [What each permission does →](permissions.md)
+
+<p align="center">
+  <img src="images/tour-permissions.png" width="560" alt="The Permissions step, listing Calendars, Reminders and Camera with an Allow button for each">
+</p>
+
+### Finish
+
+Turn on **Launch SkyDock at login** so SkyDock is ready every time you start your Mac. The
+same step shows the shortcuts that open SkyDock from any app. Developers can open **For
+developers** to install the `skydock` command.
+
+<p align="center">
+  <img src="images/tour-ready.png" width="560" alt="The last step of the welcome tour, with the Launch SkyDock at login switch and the SkyDock shortcuts">
 </p>
 
 Closed the tour early? Open it again any time from the menu bar icon → **Welcome Tour**, or
@@ -76,7 +109,7 @@ when it's always there.
   <img src="images/settings-general.png" width="680" alt="SkyDock Settings, General page, with Launch SkyDock at login">
 </p>
 
-**In the welcome tour:** tick **Launch SkyDock at login** on the last page.
+**In the welcome tour:** turn on **Launch SkyDock at login** on the last step.
 
 **In macOS:**
 
@@ -96,10 +129,11 @@ System Settings and click **−**.
 - **The island.** Hover over the notch to open it and move away to close it, or press
   <kbd>⌃⌥Space</kbd>. [More about the island](the-island.md).
 - **The menu bar icon.** SkyDock lives in the menu bar and has no Dock icon. Its menu has
-  **Open SkyDock**, **Go To** (any tab), **Keep Awake**, **Timer**, **Settings…**, **Check for
-  Updates…**, **Welcome Tour** and **Quit SkyDock**.
-- **Settings.** Choose **Settings…** from the menu bar icon or click the gear in the open
-  island. Opening SkyDock again from Applications or Spotlight also brings up Settings.
+  **Open SkyDock**, **Command Bar**, **Go To** (any tab), **Keep Awake**, **Timer**,
+  **Settings…**, **Check for Updates…**, **Welcome Tour** and **Quit SkyDock**.
+- **Settings.** Choose **Settings…** from the menu bar icon, or search the Command Bar for
+  **SkyDock Settings**. Opening SkyDock again from Applications or Spotlight also brings up
+  Settings.
 
 ## Updating
 

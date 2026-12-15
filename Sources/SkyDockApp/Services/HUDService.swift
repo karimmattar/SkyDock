@@ -5,8 +5,8 @@ import SkyDockKit
 
 /// Volume & brightness feedback in the notch.
 ///
-/// * Observe mode (default, no permissions): listens to CoreAudio volume/mute changes and
-///   shows a compact level indicator.
+/// * Observe mode (default, no permissions): listens to CoreAudio volume/mute changes and to
+///   DisplayServices brightness changes, and shows a compact level indicator.
 /// * Replace mode (opt-in, needs Accessibility): intercepts the hardware volume and
 ///   brightness keys, applies the change itself and suppresses the system OSD.
 final class HUDService {
@@ -19,6 +19,13 @@ final class HUDService {
     private var tapSource: CFRunLoopSource?
     private var lastVolume: Float?
     private var lastMuted: Bool?
+    private var lastBrightness: Float?
+    private var observingBrightness = false
+    private var brightnessQuietUntil = Date.distantPast
+
+    /// Smallest brightness change shown in observe mode. A key press moves 1/16, or 1/64 with
+    /// ⌥⇧; automatic brightness drifts in smaller steps and isn't worth a HUD.
+    static let minimumBrightnessChange: Float = 1.0 / 80
 
     static let activityID = "hud"
 
@@ -33,6 +40,37 @@ final class HUDService {
         // Don't flash the HUD for the values read at launch.
         suppressUntil = Date().addingTimeInterval(1.5)
         updateKeyInterception()
+        observeBrightness()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            // The level can jump as displays wake; that isn't something the user just did.
+            workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.brightnessQuietUntil = Date().addingTimeInterval(3)
+            }
+        }
+        // A closed lid hides the built-in display; start watching once it's back.
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.observeBrightness()
+        }
+    }
+
+    // MARK: Brightness (observe mode)
+
+    private func observeBrightness() {
+        guard !observingBrightness else { return }
+        lastBrightness = Brightness.get()
+        observingBrightness = Brightness.observe { [weak self] level in self?.brightnessChanged(level) }
+    }
+
+    private func brightnessChanged(_ level: Float) {
+        let previous = lastBrightness
+        lastBrightness = level
+        // With "Replace the system HUD" on, SkyDock set this level itself and already showed it.
+        guard eventTap == nil, settings.prefs.showBrightnessHUD,
+              Date() > suppressUntil, Date() > brightnessQuietUntil,
+              let previous, abs(level - previous) >= Self.minimumBrightnessChange else { return }
+        showBrightness(level)
     }
 
     func settingsChanged() { updateKeyInterception() }
@@ -152,7 +190,7 @@ final class HUDService {
         else if volume < 0.67 { symbol = "speaker.wave.2.fill" }
         else { symbol = "speaker.wave.3.fill" }
         activities.set(LiveActivity(id: Self.activityID, kind: .hud, leading: .symbol(symbol, .white),
-                                    trailing: .level(muted ? 0 : Double(volume), settings.accent),
+                                    trailing: .level(muted ? 0 : Double(volume), FeatureArea.levels.tint),
                                     title: "Volume", subtitle: muted ? "Muted" : Format.percent(Double(volume))),
                        lifetime: 1.6)
     }
@@ -161,7 +199,7 @@ final class HUDService {
         guard settings.prefs.showBrightnessHUD else { return }
         let symbol = value < 0.5 ? "sun.min.fill" : "sun.max.fill"
         activities.set(LiveActivity(id: Self.activityID, kind: .hud, leading: .symbol(symbol, .white),
-                                    trailing: .level(Double(value), .warning), title: "Brightness",
+                                    trailing: .level(Double(value), FeatureArea.levels.tint), title: "Brightness",
                                     subtitle: Format.percent(Double(value))), lifetime: 1.6)
     }
 
@@ -257,6 +295,11 @@ enum Brightness {
     private static let getter: GetFn? = handle.flatMap { dlsym($0, "DisplayServicesGetBrightness") }.map { unsafeBitCast($0, to: GetFn.self) }
     private static let setter: SetFn? = handle.flatMap { dlsym($0, "DisplayServicesSetBrightness") }.map { unsafeBitCast($0, to: SetFn.self) }
 
+    private typealias RegisterFn = @convention(c) (CGDirectDisplayID, UnsafeRawPointer?, CFNotificationCallback) -> Int32
+    private static let register: RegisterFn? = handle.flatMap { dlsym($0, "DisplayServicesRegisterForBrightnessChangeNotifications") }
+        .map { unsafeBitCast($0, to: RegisterFn.self) }
+    private static var changeHandler: ((Float) -> Void)?
+
     private static var builtInDisplay: CGDirectDisplayID? {
         NSScreen.screens.first(where: { $0.isBuiltIn })?.displayID
     }
@@ -270,5 +313,19 @@ enum Brightness {
     static func set(_ value: Float) -> Bool {
         guard let setter, let display = builtInDisplay else { return false }
         return setter(display, value) == 0
+    }
+
+    /// Calls `handler` on the main queue with the new level each time the built-in display's
+    /// brightness is set: by the keys, Control Center, System Settings or automatic brightness.
+    /// Needs no permission. Returns false when there's no built-in display or no API.
+    static func observe(_ handler: @escaping (Float) -> Void) -> Bool {
+        guard let register, let display = builtInDisplay else { return false }
+        changeHandler = handler
+        let callback: CFNotificationCallback = { _, _, _, _, info in
+            guard let level = ((info as NSDictionary?)?["value"] as? NSNumber)?.floatValue else { return }
+            if Thread.isMainThread { Brightness.changeHandler?(level) }
+            else { DispatchQueue.main.async { Brightness.changeHandler?(level) } }
+        }
+        return register(display, nil, callback) == 0
     }
 }

@@ -30,10 +30,7 @@ struct ActivityLeadingView: View {
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
         case .agent(let kind):
-            Image(systemName: kind.symbol)
-                .font(.system(size: size * 0.72, weight: .bold))
-                .foregroundStyle(kind.tint)
-                .frame(width: size, height: size)
+            AgentIcon(kind: kind, size: size)
         case .image(let image):
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
@@ -315,10 +312,12 @@ struct IslandButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = DS.Radius.control
     var prominent = false
     var tint: Color = .white
+    /// Scales the prominent fill: 1 for tinted buttons, lower for the neutral gray ones.
+    var fillStrength: Double = 1
 
     func makeBody(configuration: Configuration) -> some View {
         IslandButtonBody(configuration: configuration, padding: padding, cornerRadius: cornerRadius,
-                         prominent: prominent, tint: tint)
+                         prominent: prominent, tint: tint, fillStrength: fillStrength)
     }
 
     private struct IslandButtonBody: View {
@@ -327,6 +326,7 @@ struct IslandButtonStyle: ButtonStyle {
         let cornerRadius: CGFloat
         let prominent: Bool
         let tint: Color
+        let fillStrength: Double
         @State private var hovering = false
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -336,7 +336,7 @@ struct IslandButtonStyle: ButtonStyle {
                 .padding(padding)
                 .background(
                     RoundedRectangle.continuous(cornerRadius)
-                        .fill(prominent ? tint.opacity(configuration.isPressed ? 0.42 : (hovering ? 0.34 : 0.24))
+                        .fill(prominent ? tint.opacity((configuration.isPressed ? 0.42 : (hovering ? 0.34 : 0.24)) * fillStrength)
                               : Color.white.opacity(configuration.isPressed ? 0.18 : (hovering ? 0.1 : 0)))
                 )
                 .contentShape(RoundedRectangle.continuous(cornerRadius))
@@ -354,6 +354,8 @@ struct IconButton: View {
     var size: CGFloat = 13
     var tint: Color = .islandSecondary
     var help: String? = nil
+    /// The hover highlight's corner radius. Pass a large value for a round button.
+    var cornerRadius: CGFloat = DS.Radius.control - 1
     let action: () -> Void
 
     var body: some View {
@@ -363,13 +365,16 @@ struct IconButton: View {
                 .foregroundStyle(tint)
                 .frame(width: size + 8, height: size + 8)
         }
-        .buttonStyle(IslandButtonStyle(padding: 3, cornerRadius: DS.Radius.control - 1))
+        .buttonStyle(IslandButtonStyle(padding: 3, cornerRadius: cornerRadius))
         .help(help ?? "")
         .accessibilityLabel(help ?? symbol)
     }
 }
 
-/// A pill-shaped labelled button.
+/// A capsule-shaped labelled button, the shape macOS 26 uses for buttons.
+///
+/// `prominent` with a color is the tinted style: a soft fill of the color with the label in
+/// it. Without `prominent` it's a neutral gray capsule.
 struct PillButton: View {
     let title: String
     var symbol: String? = nil
@@ -386,7 +391,9 @@ struct PillButton: View {
             .foregroundStyle(prominent ? tint : Color.islandPrimary)
             .padding(.horizontal, DS.Space.xs)
         }
-        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: DS.Radius.control + 1, prominent: true, tint: prominent ? tint : .white))
+        // A corner radius larger than half the height draws a capsule.
+        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: 100, prominent: true,
+                                       tint: prominent ? tint : .white, fillStrength: prominent ? 1 : 0.6))
     }
 }
 
@@ -398,7 +405,17 @@ struct Card<Content: View>: View {
         content()
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle.continuous(DS.Radius.card).fill(Color.islandCard))
+            .islandCard()
+    }
+}
+
+extension View {
+    /// The island's card surface: a soft fill with a hairline edge. The default radius is
+    /// concentric with the open island's corners; anything that sits beside a card should
+    /// use the same radius, so a row of tiles and cards reads as one set.
+    func islandCard(cornerRadius: CGFloat = DS.Radius.card, highlighted: Bool = false) -> some View {
+        background(RoundedRectangle.continuous(cornerRadius).fill(highlighted ? Color.islandCardHover : Color.islandCard))
+            .overlay(RoundedRectangle.continuous(cornerRadius).strokeBorder(Color.islandCardEdge, lineWidth: 1))
     }
 }
 

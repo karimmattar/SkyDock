@@ -13,12 +13,15 @@ import Testing
         #expect(decoded == p)
     }
 
-    @Test func accentChoices() {
-        #expect(Preferences().accent == .sky)
-        #expect(AccentChoice.allCases.first == .system)
-        #expect(AccentChoice.system.title == "System")
-        #expect(Preferences.decode(Data(#"{"accent":"system"}"#.utf8)).accent == .system)
-        #expect(Preferences.decode(Data(#"{"accent":"mint"}"#.utf8)).accent == .mint)
+    /// From 1.2 every part's color is built in. Settings saved with 1.1's accent color and
+    /// artwork tint still load and keep everything else; the two old keys are dropped.
+    @Test func settingsWithTheRemovedColorChoicesStillLoad() throws {
+        let stored = #"{"accent":"mint","tintFromArtwork":false,"hoverDelay":0.8}"#
+        let p = Preferences.decode(Data(stored.utf8))
+        #expect(p.hoverDelay == 0.8)
+        let saved = String(decoding: try p.encoded(), as: UTF8.self)
+        #expect(!saved.contains("\"accent\""))
+        #expect(!saved.contains("tintFromArtwork"))
     }
 
     @Test func missingKeysUseDefaults() {
@@ -29,6 +32,27 @@ import Testing
         #expect(p.pomodoro.shortBreakMinutes == 5)
         #expect(p.islandSize == .regular)
         #expect(p.quickActions == QuickAction.defaults)
+    }
+
+    /// Settings saved by 1.0 have none of 1.1's keys: they keep their Quick Actions (including
+    /// ones 1.1 no longer ships) and pick up the new defaults.
+    @Test func settingsFromAnOlderVersionKeepTheirActions() throws {
+        var old = Preferences()
+        old.quickActions = [QuickAction(title: "Sleep Display", symbol: "moon", kind: .shell, value: "pmset displaysleepnow")]
+        old.hoverDelay = 0.7
+        let newKeys: Set<String> = ["agentUsageEnabled", "agentLimitWarnings", "clipboardCleanLinks",
+                                    "clipboardAutoClearMinutes", "clipboardClearOnLock", "systemAlerts",
+                                    "commandBarHotkey", "commandBarHotkeyEnabled", "plainPasteHotkey",
+                                    "plainPasteHotkeyEnabled"]
+        let json = try #require(try JSONSerialization.jsonObject(with: old.encoded()) as? [String: Any])
+        #expect(newKeys.isSubset(of: Set(json.keys)))
+        let stored = try JSONSerialization.data(withJSONObject: json.filter { !newKeys.contains($0.key) })
+
+        let p = Preferences.decode(stored)
+        #expect(p.quickActions.map(\.title) == ["Sleep Display"])
+        #expect(p.hoverDelay == 0.7)
+        #expect(p.commandBarHotkeyEnabled && p.agentUsageEnabled && p.systemAlerts)
+        #expect(!p.clipboardCleanLinks && !p.plainPasteHotkeyEnabled && p.clipboardAutoClearMinutes == 0)
     }
 
     @Test func invalidValuesAreDroppedIndividually() {

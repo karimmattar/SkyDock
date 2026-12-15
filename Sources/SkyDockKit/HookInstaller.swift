@@ -36,10 +36,38 @@ public enum HookInstaller {
         "\(shellQuote(cliPath)) \(marker) \(agent.rawValue)"
     }
 
-    /// Returns true when the settings already contain a SkyDock hook for every event.
-    public static func isInstalled(in settings: JSONValue, events: [(event: String, matcher: String?)]) -> Bool {
+    /// The events SkyDock listens to in an agent's JSON settings.
+    public static func events(for agent: AgentKind) -> [(event: String, matcher: String?)] {
+        agent == .gemini ? geminiEvents : claudeEvents
+    }
+
+    /// How long the agent waits for a hook. The CLI exits within 2 seconds, so this is a backstop.
+    /// Gemini CLI reads hook timeouts in milliseconds, Claude Code in seconds.
+    static func timeout(for agent: AgentKind) -> String {
+        agent == .gemini ? "5000" : "5"
+    }
+
+    /// Returns true when the settings already contain a working SkyDock hook for every event.
+    public static func isInstalled(in settings: JSONValue, events: [(event: String, matcher: String?)],
+                                   agent: AgentKind) -> Bool {
         guard let hooks = settings["hooks"] else { return false }
-        return events.allSatisfy { containsSkyDockHook(hooks[$0.event]) }
+        guard events.allSatisfy({ containsSkyDockHook(hooks[$0.event]) }) else { return false }
+        return !needsRepair(settings, agent: agent)
+    }
+
+    /// True when SkyDock's hooks are present but the agent won't run them as written.
+    /// SkyDock 1.0 gave Gemini CLI a 5 ms timeout and didn't turn its hooks on.
+    public static func needsRepair(_ settings: JSONValue, agent: AgentKind) -> Bool {
+        guard agent == .gemini, let hooks = settings["hooks"] else { return false }
+        if hooks["enabled"] != .bool(true) || settings["tools"]?["enableHooks"] == .bool(false) { return true }
+        for (event, _) in geminiEvents {
+            for group in hooks[event]?.arrayValue ?? [] {
+                for hook in group["hooks"]?.arrayValue ?? [] where isSkyDockHook(hook) {
+                    if let ms = hook["timeout"]?.doubleValue, ms < 1_000 { return true }
+                }
+            }
+        }
+        return false
     }
 
     static func containsSkyDockHook(_ groups: JSONValue?) -> Bool {
@@ -55,9 +83,12 @@ public enum HookInstaller {
     }
 
     /// Installs (idempotently) SkyDock hooks into a Claude/Gemini style settings document.
-    /// Existing SkyDock hooks are replaced so the CLI path stays current.
+    /// Existing SkyDock hooks are replaced so the CLI path stays current. For Gemini CLI, which
+    /// runs no hooks until they're switched on, this also sets `hooks.enabled` (and
+    /// `tools.enableHooks`, which older versions need).
     public static func install(into settings: JSONValue, command: String,
-                               events: [(event: String, matcher: String?)]) -> JSONValue {
+                               events: [(event: String, matcher: String?)],
+                               agent: AgentKind) -> JSONValue {
         var root = settings
         if case .null = root { root = .object([]) }
         guard case .object = root else { return settings }
@@ -73,13 +104,22 @@ public enum HookInstaller {
                 .object([
                     (key: "type", value: .string("command")),
                     (key: "command", value: .string(command)),
-                    (key: "timeout", value: .number("5")),
+                    (key: "timeout", value: .number(timeout(for: agent))),
                 ]),
             ])))
             groups.append(.object(group))
             hooks = hooks.setting(event, to: .array(groups))
         }
-        return cleaned.setting("hooks", to: hooks)
+        var result = cleaned
+        if agent == .gemini {
+            hooks = hooks.setting("enabled", to: .bool(true))
+            var tools = result["tools"] ?? .object([])
+            if tools.objectValue == nil { tools = .object([]) }
+            if tools["enableHooks"] != .bool(true) {
+                result = result.setting("tools", to: tools.setting("enableHooks", to: .bool(true)))
+            }
+        }
+        return result.setting("hooks", to: hooks)
     }
 
     /// Removes every SkyDock hook (and any matcher group left empty) from the document.
@@ -100,6 +140,10 @@ public enum HookInstaller {
                 }
             }
             newHooks = kept.isEmpty ? newHooks.removing(event) : newHooks.setting(event, to: .array(kept))
+        }
+        // Gemini's on switch was only there for SkyDock's hooks once no other hooks remain.
+        if case let .object(pairs) = newHooks, pairs.count == 1, pairs[0].key == "enabled" {
+            newHooks = .object([])
         }
         if case let .object(pairs) = newHooks, pairs.isEmpty {
             return settings.removing("hooks")
@@ -139,89 +183,213 @@ public enum HookInstaller {
 
     /// The executable in SkyDock's Codex `notify` line, or nil when there is none.
     public static func installedCodexExecutable(config: String) -> String? {
-        for line in config.components(separatedBy: "\n") {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            guard isNotifyKey(t), t.contains(marker), t.lowercased().contains("skydock"),
-                  let open = t.firstIndex(of: "\"") else { continue }
-            // First TOML basic string: read up to the next unescaped quote.
-            var value = ""
-            var escaped = false
-            for character in t[t.index(after: open)...] {
-                if escaped { value.append(character); escaped = false; continue }
-                if character == "\\" { escaped = true; continue }
-                if character == "\"" { return value.isEmpty ? nil : value }
-                value.append(character)
+        guard let notify = codexNotify(in: config.components(separatedBy: "\n")),
+              let items = notify.items, isSkyDockNotify(items) else { return nil }
+        return items[0].isEmpty ? nil : items[0]
+    }
+
+    // MARK: Codex (~/.codex/config.toml `notify = [...]`)
+    //
+    // Codex runs one `notify` program and appends the event JSON as its last argument. When
+    // another program already has that slot, SkyDock goes in front of it and passes every event
+    // on: `notify = [skydock, "agent-hook", "codex", "--then", <their program and arguments>]`.
+    // Removing SkyDock puts their line back as it was.
+
+    public enum CodexResult: Equatable {
+        case updated(String)
+        /// `notify` is set to something SkyDock can't read (not an array of strings); left alone.
+        case conflict(existing: String)
+    }
+
+    /// Separates SkyDock's own arguments from the program it passes Codex's events on to.
+    public static let chainFlag = "--then"
+
+    public static func codexNotifyLine(cliPath: String, chained: [String] = []) -> String {
+        var items = [cliPath, marker, "codex"]
+        if !chained.isEmpty { items += [chainFlag] + chained }
+        return notifyLine(items)
+    }
+
+    static func notifyLine(_ items: [String]) -> String {
+        "notify = [" + items.map(tomlString).joined(separator: ", ") + "]"
+    }
+
+    static func tomlString(_ s: String) -> String {
+        var out = "\""
+        for scalar in s.unicodeScalars {
+            switch scalar {
+            case "\\": out += "\\\\"
+            case "\"": out += "\\\""
+            case "\n": out += "\\n"
+            case "\t": out += "\\t"
+            case "\r": out += "\\r"
+            case _ where scalar.value < 0x20 || scalar.value == 0x7F:
+                out += String(format: "\\u%04X", scalar.value)
+            default: out.unicodeScalars.append(scalar)
             }
+        }
+        return out + "\""
+    }
+
+    /// The program SkyDock passes events on to, from SkyDock's own `notify` items.
+    public static func chainedProgram(_ items: [String]) -> [String] {
+        guard isSkyDockNotify(items), let flag = items.firstIndex(of: chainFlag) else { return [] }
+        return Array(items[(flag + 1)...])
+    }
+
+    static func isSkyDockNotify(_ items: [String]) -> Bool {
+        items.count >= 3 && items[1] == marker && items[0].lowercased().contains("skydock")
+    }
+
+    /// The top-level `notify` key: the lines it spans and its strings, or nil items when its
+    /// value isn't a plain array of strings. Keys after the first `[table]` belong to that table.
+    static func codexNotify(in lines: [String]) -> (lines: Range<Int>, items: [String]?)? {
+        for (index, raw) in lines.enumerated() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("[") { return nil }
+            guard isNotifyKey(line) else { continue }
+            if let parsed = parseStringArray(lines: lines, from: index) {
+                return (index..<(parsed.lastLine + 1), parsed.items)
+            }
+            return (index..<(index + 1), nil)
         }
         return nil
     }
 
-    // MARK: Codex (~/.codex/config.toml `notify = [...]`)
-
-    public enum CodexResult: Equatable {
-        case updated(String)
-        /// A different `notify` program is configured; we do not overwrite user choices.
-        case conflict(existing: String)
-    }
-
-    public static func codexNotifyLine(cliPath: String) -> String {
-        "notify = [\(tomlString(cliPath)), \"\(marker)\", \"codex\"]"
-    }
-
-    static func tomlString(_ s: String) -> String {
-        "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    /// Reads `notify = [ "…", '…', … ]` starting on line `start`; the array may span lines and
+    /// hold comments. Returns nil for anything else (multi-line strings, numbers, a bad escape).
+    static func parseStringArray(lines: [String], from start: Int) -> (items: [String], lastLine: Int)? {
+        var chars = Array(lines[start...].joined(separator: "\n"))
+        chars.append("\n")
+        var i = 0
+        func skipSpace(newlines: Bool) {
+            while i < chars.count {
+                let c = chars[i]
+                if c == " " || c == "\t" || c == "\r" || (newlines && c == "\n") { i += 1 }
+                else if newlines, c == "#" { while i < chars.count, chars[i] != "\n" { i += 1 } }
+                else { break }
+            }
+        }
+        // `notify` `=` `[`
+        while i < chars.count, chars[i] != "=" { i += 1 }
+        i += 1
+        skipSpace(newlines: false)
+        guard i < chars.count, chars[i] == "[" else { return nil }
+        i += 1
+        var items: [String] = []
+        while true {
+            skipSpace(newlines: true)
+            guard i < chars.count else { return nil }
+            if chars[i] == "]" { i += 1; break }
+            if chars[i] == "\"" {
+                if i + 2 < chars.count, chars[i + 1] == "\"", chars[i + 2] == "\"" { return nil }
+                i += 1
+                var value = ""
+                while true {
+                    guard i < chars.count, chars[i] != "\n" else { return nil }
+                    let c = chars[i]; i += 1
+                    if c == "\"" { break }
+                    if c != "\\" { value.append(c); continue }
+                    guard i < chars.count else { return nil }
+                    let e = chars[i]; i += 1
+                    switch e {
+                    case "\\": value.append("\\")
+                    case "\"": value.append("\"")
+                    case "n": value.append("\n")
+                    case "t": value.append("\t")
+                    case "r": value.append("\r")
+                    case "b": value.append("\u{08}")
+                    case "f": value.append("\u{0C}")
+                    case "u", "U":
+                        let width = e == "u" ? 4 : 8
+                        guard i + width <= chars.count,
+                              let code = UInt32(String(chars[i..<(i + width)]), radix: 16),
+                              let scalar = Unicode.Scalar(code) else { return nil }
+                        value.unicodeScalars.append(scalar)
+                        i += width
+                    default: return nil
+                    }
+                }
+                items.append(value)
+            } else if chars[i] == "'" {
+                if i + 2 < chars.count, chars[i + 1] == "'", chars[i + 2] == "'" { return nil }
+                i += 1
+                var value = ""
+                while true {
+                    guard i < chars.count, chars[i] != "\n" else { return nil }
+                    let c = chars[i]; i += 1
+                    if c == "'" { break }
+                    value.append(c)
+                }
+                items.append(value)
+            } else {
+                return nil
+            }
+            skipSpace(newlines: true)
+            guard i < chars.count else { return nil }
+            if chars[i] == "," { i += 1 } else if chars[i] != "]" { return nil }
+        }
+        // Only a comment may follow on the closing line.
+        skipSpace(newlines: false)
+        guard i < chars.count, chars[i] == "\n" || chars[i] == "#" else { return nil }
+        let lastLine = start + chars[..<i].filter { $0 == "\n" }.count
+        return (items, lastLine)
     }
 
     /// Inserts/updates the top-level `notify` key. TOML requires top-level keys to come
-    /// before the first `[table]`, so the line goes above the first table header.
+    /// before the first `[table]`, so a new line goes above the first table header.
     public static func installCodex(config: String, cliPath: String) -> CodexResult {
         var lines = config.components(separatedBy: "\n")
-        let newLine = codexNotifyLine(cliPath: cliPath)
-        var firstTable: Int?
-        for (i, raw) in lines.enumerated() {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") { firstTable = firstTable ?? i; break }
-            if isNotifyKey(line) {
-                if line.lowercased().contains("skydock") || line.contains(marker) {
-                    lines[i] = newLine
-                    return .updated(lines.joined(separator: "\n"))
-                }
-                return .conflict(existing: line)
+        if let notify = codexNotify(in: lines) {
+            guard let items = notify.items else {
+                return .conflict(existing: lines[notify.lines.lowerBound].trimmingCharacters(in: .whitespaces))
             }
+            let chained = isSkyDockNotify(items) ? chainedProgram(items) : items
+            let newLine = codexNotifyLine(cliPath: cliPath, chained: chained)
+            if notify.lines.count == 1, lines[notify.lines.lowerBound] == newLine { return .updated(config) }
+            lines.replaceSubrange(notify.lines, with: [newLine])
+            return .updated(lines.joined(separator: "\n"))
         }
-        if let firstTable {
+        let newLine = codexNotifyLine(cliPath: cliPath)
+        if let firstTable = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("[") }) {
             lines.insert(contentsOf: [newLine, ""], at: firstTable)
+        } else if let last = lines.last, last.isEmpty, lines.count > 1 {
+            lines.insert(newLine, at: lines.count - 1)
+        } else if lines == [""] {
+            lines = [newLine, ""]
         } else {
-            if let last = lines.last, last.isEmpty, lines.count > 1 {
-                lines.insert(newLine, at: lines.count - 1)
-            } else if lines == [""] {
-                lines = [newLine, ""]
-            } else {
-                lines.append(newLine)
-            }
+            lines.append(newLine)
         }
         return .updated(lines.joined(separator: "\n"))
     }
 
+    /// Removes SkyDock's `notify`, putting back the program it was passing events on to.
     public static func uninstallCodex(config: String) -> String {
-        config.components(separatedBy: "\n")
-            .filter { line in
-                let t = line.trimmingCharacters(in: .whitespaces)
-                return !(isNotifyKey(t) && t.contains(marker) && t.lowercased().contains("skydock"))
-            }
-            .joined(separator: "\n")
+        var lines = config.components(separatedBy: "\n")
+        guard let notify = codexNotify(in: lines), let items = notify.items, isSkyDockNotify(items) else {
+            return config
+        }
+        let chained = chainedProgram(items)
+        lines.replaceSubrange(notify.lines, with: chained.isEmpty ? [] : [notifyLine(chained)])
+        return lines.joined(separator: "\n")
     }
 
     public static func isCodexInstalled(config: String) -> Bool {
-        config.components(separatedBy: "\n").contains { line in
-            let t = line.trimmingCharacters(in: .whitespaces)
-            return isNotifyKey(t) && t.contains(marker) && t.lowercased().contains("skydock")
-        }
+        guard let items = codexNotify(in: config.components(separatedBy: "\n"))?.items else { return false }
+        return isSkyDockNotify(items)
     }
 
     static func isNotifyKey(_ trimmedLine: String) -> Bool {
         guard trimmedLine.hasPrefix("notify") else { return false }
         let rest = trimmedLine.dropFirst("notify".count).trimmingCharacters(in: .whitespaces)
         return rest.hasPrefix("=")
+    }
+}
+
+extension HookInstaller {
+    /// True when SkyDock's Codex hook passes events on to another notify program.
+    public static func codexKeepsOtherProgram(config: String) -> Bool {
+        guard let items = codexNotify(in: config.components(separatedBy: "\n"))?.items else { return false }
+        return !chainedProgram(items).isEmpty
     }
 }

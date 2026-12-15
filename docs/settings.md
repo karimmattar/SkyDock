@@ -2,7 +2,7 @@
 
 To open Settings, do any of these:
 - Choose **Settings…** from the menu bar icon.
-- Click the **gear** in the open island.
+- Search the Command Bar for **SkyDock Settings**.
 - Press <kbd>⌘,</kbd> after opening the island with <kbd>⌃⌥Space</kbd>.
 - Open SkyDock again from Applications or Spotlight.
 
@@ -31,9 +31,13 @@ Changes apply immediately; there's nothing to save.
 - **Expanded size**: Compact, Regular or Large.
 - **Animation**: Bouncy, Smooth or Snappy.
 - **Drop shadow**.
-- **Accent color**: System, Sky, Indigo, Purple, Pink, Orange, Green, Mint or Graphite.
-- **Tint media controls from album artwork**.
 - **Haptic feedback** and **Sound effects**.
+
+Every part of SkyDock has its own built-in color: its tab, buttons and alerts in the island,
+and its icon in Settings and the tour, so you can tell at a glance what an alert is about.
+Red, yellow and green are kept for errors, warnings and success. Switches and buttons in
+Settings and the tour follow the accent color you chose in macOS (**System Settings →
+Appearance**).
 
 SkyDock Settings follows Light and Dark Mode. The island itself is always dark, like the notch.
 
@@ -56,24 +60,28 @@ the background. **Restore Default Order** brings everything back.
 
 ## Live Activities
 
-- Choose which live activities show around the notch.
-- Banner duration.
-- Keep showing media while paused.
-- Meeting heads-up time.
-- Low battery warning level.
-- Download progress.
-- Volume and brightness HUD.
+- Choose which live activities show around the notch. Switching one off also stops its
+  alerts.
+- **Banner duration**.
+- **Keep showing media while paused**.
+- **Announce meetings**: how many minutes before they start.
+- **Low battery warning**: the level that sets it off.
+- **Show downloads**: progress for files arriving in Downloads.
+- **System alerts**: low memory, a hot Mac or a nearly full disk.
+- **Show volume changes**, **Show brightness changes** and **Replace the system HUD**.
 
 [More about live activities →](live-activities.md#choose-what-appears)
 
 ## Clipboard
 
-History on or off, how many items to keep, skipping passwords, paste-on-select, and apps to
-never record from. [More about Clipboard →](clipboard.md#settings)
+History on or off, how many items to keep, skipping passwords, paste-on-select, apps to never
+record from, and privacy: removing tracking from copied links, clearing the clipboard after a
+while or when the screen locks. [More about Clipboard →](clipboard.md#settings)
 
 ## Developer
 
 - The shell line for "command finished" alerts, with a **Copy** button.
+- **Only notify when the terminal isn't focused**.
 - Dev server announcements.
 - System services in the port list.
 - Keep the display on during Keep Awake.
@@ -85,8 +93,8 @@ never record from. [More about Clipboard →](clipboard.md#settings)
 
 ## AI Agents
 
-Hook switches for Claude Code, Codex and Gemini CLI, and when to notify you.
-[More about AI agents →](ai-agents.md)
+Hook switches for Claude Code, Codex and Gemini CLI, when to notify you, and the usage panel
+with its limit warning. [More about AI agents →](ai-agents.md)
 
 ## Timers
 
@@ -104,24 +112,28 @@ Add, edit, reorder and remove actions. [More about Quick Actions →](quick-acti
 |---|---|
 | Open / close the island | <kbd>⌃⌥Space</kbd> |
 | Open clipboard history | <kbd>⌃⌥V</kbd> |
+| Open the [Command Bar](command-bar.md) | <kbd>⌃⌥K</kbd> |
+| Paste as plain text | <kbd>⌃⌥⇧V</kbd>, off until you switch it on |
 
 To change one:
 1. Click it.
 2. Press the new keys. They must include <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd>;
    <kbd>⇧</kbd> is optional. Press <kbd>Esc</kbd> to cancel.
 
-Each shortcut has its own on/off switch. Shortcuts need no special permission.
+Each shortcut has its own on/off switch. Only **Paste as plain text** needs a permission
+(Accessibility), because it presses <kbd>⌘V</kbd> for you.
 
 ## Permissions
 
-The state of each optional permission, with **Grant…** buttons. [More about permissions →](permissions.md)
+The state of each optional permission, with an **Allow…** button for each one that's off, and
+which of your features use it. [More about permissions →](permissions.md)
 
 ## Storage
 
 - Everything SkyDock keeps, and everything it added to your Mac, with sizes.
 - **Export…** and **Import…** your settings as a file.
 - **Reset to Defaults**.
-- **Erase All Data…** and **Uninstall SkyDock…**.
+- **Erase All Data** and **Uninstall SkyDock**, each with its own button.
 
 [More about privacy and uninstalling →](privacy.md)
 

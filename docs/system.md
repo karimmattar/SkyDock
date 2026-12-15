@@ -15,13 +15,13 @@ download seems stuck.
 | Tile | Shows |
 |---|---|
 | **CPU** | How busy the processor is, with a graph of the last minute and a half |
-| **Memory** | How much is in use. The colour follows macOS memory pressure: green is fine, orange is tight, red is under strain |
+| **Memory** | How much is in use. The color follows macOS memory pressure: green is fine, yellow is tight, red is under strain |
 | **GPU** | How busy the graphics processor is. It also warns when your Mac is running hot |
 | **Network** | Download and upload speed, with a graph |
 | **Disk** | Free space on your startup disk |
 | **Battery** | Charge level, battery health and charge cycles (or AC power on a desktop Mac) |
 
-**Top Processes** lists the six apps working hardest right now. 100% means one full processor
+**Top Processes** lists the eight apps working hardest right now. 100% means one full processor
 core.
 
 ## Quit an app that's misbehaving
@@ -42,4 +42,4 @@ None.
 
 ---
 
-← [Quick Actions](quick-actions.md) · [User Guide](README.md) · [Developer tools](developer-tools.md) →
+← [Command Bar](command-bar.md) · [User Guide](README.md) · [Developer tools](developer-tools.md) →

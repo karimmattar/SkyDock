@@ -1,4 +1,5 @@
 import AppKit
+import Security
 import SwiftUI
 import os.log
 import SkyDockKit
@@ -16,11 +17,12 @@ enum Log {
 // MARK: - Agents
 
 extension AgentKind {
+    /// The agent's brand color, for its progress, limits and symbol.
     var tint: Color {
         switch self {
         case .claude: return .claude
-        case .codex: return Color(.sRGB, red: 0.55, green: 0.80, blue: 1.0, opacity: 1)
-        case .gemini: return Color(.sRGB, red: 0.45, green: 0.60, blue: 1.0, opacity: 1)
+        case .codex: return Color(hex: 0x6E8BF5)  // the blue-violet of the Codex app's icon
+        case .gemini: return Color(hex: 0x4796E3) // Gemini blue
         case .cursor: return Color(.sRGB, red: 0.85, green: 0.85, blue: 0.9, opacity: 1)
         case .aider: return Color(.sRGB, red: 0.40, green: 0.85, blue: 0.55, opacity: 1)
         case .opencode: return Color(.sRGB, red: 0.95, green: 0.70, blue: 0.30, opacity: 1)
@@ -39,6 +41,76 @@ extension AgentKind {
         case .opencode: return "curlybraces"
         case .copilot: return "airplane"
         case .generic: return "cpu"
+        }
+    }
+
+    /// How the symbol is painted: Gemini's runs blue to purple to rose, like its sparkle;
+    /// the others are their brand color.
+    var symbolStyle: AnyShapeStyle {
+        guard self == .gemini else { return AnyShapeStyle(tint) }
+        return AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x4796E3), Color(hex: 0x9177C7), Color(hex: 0xCA6673)],
+                                            startPoint: .bottomLeading, endPoint: .topTrailing))
+    }
+
+    /// Mac apps from the agent's maker. When one is installed, SkyDock shows its icon, read from
+    /// macOS the way Finder and the Dock do, so the agent appears with its real logo without
+    /// SkyDock shipping anyone's artwork.
+    var appBundleIdentifiers: [String] {
+        switch self {
+        case .claude: return ["com.anthropic.claudefordesktop"]
+        case .codex: return ["com.openai.codex", "com.openai.chat"]
+        case .gemini: return ["com.google.GeminiMacOS"]
+        case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        case .aider, .opencode, .copilot, .generic: return []
+        }
+    }
+
+    /// The icon of the agent's installed app, if there is one.
+    var appIcon: NSImage? { AgentAppIcons.icon(for: self) }
+}
+
+/// Looks up each agent's app icon once per launch: asking Launch Services on every redraw
+/// would be wasted work, and a newly installed app shows up the next time SkyDock starts.
+/// Used from views, on the main thread.
+enum AgentAppIcons {
+    /// Off for docs renders, so screenshots are the same on every Mac and never show other
+    /// companies' logos.
+    static var isEnabled = true
+    private static var cache: [AgentKind: NSImage?] = [:]
+
+    static func icon(for kind: AgentKind) -> NSImage? {
+        guard isEnabled else { return nil }
+        if let cached = cache[kind] { return cached }
+        let icon = kind.appBundleIdentifiers.lazy
+            .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+            .first
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
+        cache[kind] = .some(icon)
+        return icon
+    }
+}
+
+/// An agent's icon: its app's real icon when that app is installed, otherwise its symbol in
+/// its brand color. `size` is the square it fills; app icons are drawn a little larger,
+/// because macOS icons leave a margin around the artwork.
+struct AgentIcon: View {
+    let kind: AgentKind
+    var size: CGFloat = 20
+
+    var body: some View {
+        if let icon = kind.appIcon {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size * 1.2, height: size * 1.2)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: kind.symbol)
+                .font(.system(size: size * 0.72, weight: .bold))
+                .foregroundStyle(kind.symbolStyle)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
         }
     }
 }
@@ -205,6 +277,27 @@ enum Shell {
     static func runInLoginShell(_ command: String, timeout: TimeInterval = 120, currentDirectory: String? = nil) -> Result {
         let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
         return run(shell, ["-l", "-c", command], timeout: timeout, currentDirectory: currentDirectory ?? NSHomeDirectory())
+    }
+}
+
+// MARK: - Code signature
+
+/// The running app's code signature, as macOS saves privacy permissions against it.
+enum CodeSignature {
+    /// The designated requirement, as text. For an app signed with a certificate it names the
+    /// app and the certificate, and stays the same across updates. For an ad hoc signature it's
+    /// the code's own hash (`cdhash H"…"`), which changes with every build. Nil when unsigned.
+    static func designatedRequirement() -> String? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+        var requirement: SecRequirement?
+        guard SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess,
+              let requirement else { return nil }
+        var text: CFString?
+        guard SecRequirementCopyString(requirement, [], &text) == errSecSuccess, let text else { return nil }
+        return text as String
     }
 }
 

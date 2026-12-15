@@ -40,6 +40,8 @@ skydock timer 25m "Deep work"           # also: skydock pomodoro, skydock timer 
 skydock awake 2h                        # on | off | toggle | a duration
 skydock shelf ./dist/*.dmg              # put files on the Shelf
 skydock open clipboard                  # open the island on a tab
+skydock bar "10 km to mi"               # open the Command Bar, optionally with a search
+skydock usage                           # Claude Code and Codex tokens, value and limits
 skydock status                          # what's going on right now
 skydock help                            # everything else
 ```
@@ -85,6 +87,7 @@ skydock://pomodoro
 skydock://awake/2h
 skydock://awake/off
 skydock://open/clipboard
+skydock://commandbar
 ```
 
 Use them from:
@@ -92,9 +95,10 @@ Use them from:
 - a launcher such as Raycast or Alfred;
 - `open "skydock://…"` in Terminal.
 
-**Links are safe by design.** Any web page could open one, so links can only show a banner,
-start a timer, open a tab or report agent status. They can't play sounds, add buttons, or
-touch your files.
+**Links are safe by design.** Any web page could open one, so links can only show a banner or
+a live activity, start a timer or Keep Awake, open or close the island, a tab or the Command
+Bar, or report agent status. They can't play sounds, add buttons, type into the Command Bar,
+or touch your files.
 
 ## Coding agents from the terminal
 
@@ -105,12 +109,16 @@ skydock install-hooks codex --uninstall
 ```
 
 Other agents (Cursor, Aider, opencode, Copilot…) can call `skydock agent-hook <name>` from
-their hook settings, with the event JSON on standard input. [More about AI agents →](ai-agents.md)
+their hook settings, with the event JSON on standard input.
 
-## Record a demo of your own
+```sh
+skydock usage                          # today, the last 7 days, models, projects and limits
+skydock usage --days 30                # a month
+skydock usage --json                   # for scripts and dashboards
+```
 
-`scripts/record-demo.sh`, in the SkyDock source, plays a 30-second tour of the real app so you
-can capture it with <kbd>⌘⇧5</kbd>.
+`skydock usage` reads Claude Code's and Codex's logs on this Mac directly, so it works even when
+SkyDock isn't running. [More about AI agents →](ai-agents.md#usage-and-limits)
 
 ---
 

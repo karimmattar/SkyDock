@@ -168,8 +168,7 @@ public enum Uninstaller {
         case .claude, .gemini:
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let document = try? JSONParser.parse(text) else { return nil }
-            let events = agent == .claude ? HookInstaller.claudeEvents : HookInstaller.geminiEvents
-            let updated = HookInstaller.uninstall(from: document, events: events)
+            let updated = HookInstaller.uninstall(from: document, events: HookInstaller.events(for: agent))
             return updated == document ? nil : JSONFormatter.string(from: updated) + "\n"
         default:
             return nil

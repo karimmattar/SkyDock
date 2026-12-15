@@ -7,7 +7,7 @@ Yes. It's free and open source, with no ads, no subscriptions and no account.
 
 **Which Macs does it work on?**
 Any Mac with macOS 13 Ventura or later, with Apple silicon or Intel. Macs and external
-displays without a notch get a virtual one at the top centre of the screen.
+displays without a notch get a virtual one at the top center of the screen.
 
 **Will it slow my Mac down or drain the battery?**
 Very little. SkyDock mostly waits for macOS to tell it that something changed, and heavier
@@ -30,12 +30,12 @@ xattr -dr com.apple.quarantine /Applications/SkyDock.app
 ```
 
 **How do I make SkyDock start when I log in?**
-**Settings → General → Launch SkyDock at login**, or tick the box at the end of the welcome
-tour. [All the ways →](getting-started.md#4-launch-skydock-at-login)
+**Settings → General → Launch SkyDock at login**, or turn on **Launch SkyDock at login** on the
+last step of the welcome tour. [All the ways →](getting-started.md#4-launch-skydock-at-login)
 
 **I hid the menu bar icon. How do I get to Settings?**
-Open SkyDock again from Applications or Spotlight and Settings appears. You can also click the
-gear in the open island. Turn the icon back on in **Settings → General**.
+Open SkyDock again from Applications or Spotlight and Settings appears. You can also search
+the Command Bar for **SkyDock Settings**. Turn the icon back on in **Settings → General**.
 
 **How do I quit SkyDock?**
 Menu bar icon → **Quit SkyDock**. If you hid the icon, turn it back on first (see above).
@@ -45,7 +45,7 @@ Menu bar icon → **Quit SkyDock**. If you hid the icon, turn it back on first (
 **I don't see the island.**
 - Is an app full screen? The island hides then. Press <kbd>⌃⌥Space</kbd> to open it anyway.
 - On an external display, or a Mac without a notch, the island is invisible until you move the
-  pointer to the top centre of the screen. Want it always there? Choose **Always visible** in
+  pointer to the top center of the screen. Want it always there? Choose **Always visible** in
   **Settings → General → Displays**.
 - On another screen? Check **Show the island on** in **Settings → General → Displays**.
 
@@ -79,8 +79,8 @@ has a phone number, there's nothing to join.
 
 **The volume keys still show the macOS HUD.**
 **Replace the system HUD** needs [Accessibility](permissions.md#accessibility-step-by-step).
-Just updated SkyDock? Switch it off and on again in **System Settings → Privacy & Security →
-Accessibility**.
+Just updated SkyDock? Click **Allow…** next to Accessibility in **Settings → Permissions** and
+switch SkyDock on again ([why](permissions.md#switched-on-but-skydock-still-asks)).
 
 **Clicking a clipboard item doesn't paste it.**
 That's on purpose by default: the item is copied, ready for <kbd>⌘V</kbd>. To paste
@@ -90,6 +90,29 @@ automatically, turn on **Paste when selecting an item** and allow Accessibility.
 - Make sure its switch is on in the **Agents** tab.
 - Restart the agent, because hooks load when it starts.
 - Moved SkyDock to a different folder? Open it once and it repairs its hooks.
+- Gemini CLI with **folder trust** turned on runs hooks only in folders you trust.
+
+**The usage panel is empty.**
+It fills in once you've used Claude Code or Codex on this Mac: SkyDock reads the logs they keep
+in `~/.claude/projects` and `~/.codex/sessions`. Keep Claude Code's files somewhere else? Run
+`skydock usage` in Terminal: it follows your `CLAUDE_CONFIG_DIR` and `CODEX_HOME` settings.
+
+**Is the dollar figure what I'm paying?**
+No. It's what the same tokens would cost at public API prices. On a Pro, Max or ChatGPT plan
+you pay your plan's price; the figure shows the value you're getting from it.
+
+**Copy Text from Screen or Scan QR Code does nothing.**
+Allow **Screen Recording** in **Settings → Permissions**, then quit and reopen SkyDock, as macOS
+asks. Text in very small or blurry pictures may not be readable.
+
+**System Settings shows SkyDock switched on, but SkyDock asks again.**
+This happens after an update: macOS sees the new copy of SkyDock as a different app. Click
+**Allow…** and switch SkyDock on again. For Automation, use the action again and click
+**Allow** when macOS asks. [More in Permissions](permissions.md#switched-on-but-skydock-still-asks).
+
+**<kbd>⌃⌥K</kbd> doesn't open the Command Bar.**
+Another app may use the same shortcut. Pick a different one in **Settings → Shortcuts**, or
+open the bar from SkyDock's menu bar menu.
 
 **I don't get "command finished" banners.**
 - Check the line is in your shell's settings file ([how](automation.md#get-told-when-long-commands-finish)),
@@ -97,13 +120,13 @@ automatically, turn on **Paste when selecting an item** and allow Accessibility.
 - Banners only come for commands longer than 10 seconds, and only while you're in another app.
 
 **`skydock: SkyDock is not running`.**
-Open SkyDock first. Scripts can recognise this case by its exit code, 69.
+Open SkyDock first. Scripts can recognize this case by its exit code, 69.
 
 ## Removing SkyDock
 
 **How do I uninstall SkyDock completely?**
-**Settings → Storage → Uninstall SkyDock…** removes everything it stored and added, then moves
-it to the Trash. [Step by step →](privacy.md#uninstall-skydock)
+In **Settings → Storage**, click **Uninstall…** next to **Uninstall SkyDock**. It removes
+everything SkyDock stored and added, then moves it to the Trash. [Step by step →](privacy.md#uninstall-skydock)
 
 ## Still stuck?
 

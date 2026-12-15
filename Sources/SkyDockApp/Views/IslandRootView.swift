@@ -22,9 +22,14 @@ struct IslandRootView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .top)
             .background(Color.islandBackground)
+            // Flatten before clipping: clipped straight to the island's curved outline, some
+            // SF Symbols lose their color and draw white (Dev, Agents, Timer, System and Notes
+            // tab icons, for example). As one layer they keep it; the island is small, so the
+            // extra pass costs next to nothing.
+            .compositingGroup()
             .clipShape(NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius))
             .overlay(dropHighlight)
-            .shadow(color: shadowColor, radius: model.mode == .expanded ? 18 : 10, x: 0, y: model.mode == .expanded ? 8 : 2)
+            .shadow(color: shadow.color, radius: shadow.radius, x: 0, y: 2)
             .opacity(model.mode == .hidden ? 0 : 1)
             .onDrop(of: [UTType.fileURL], isTargeted: $model.isDropTargeted, perform: handleDrop)
             Spacer(minLength: 0)
@@ -62,15 +67,17 @@ struct IslandRootView: View {
         }
     }
 
-    private var shadowColor: Color {
+    /// The open island and banners get a tight shadow along their edge: enough to lift them
+    /// off a light wallpaper, without the wide dark halo a floating window's shadow leaves on
+    /// a dark one. A live activity can instead glow softly in its own color.
+    private var shadow: (color: Color, radius: CGFloat) {
         switch model.mode {
         case .expanded, .banner:
-            return settings.prefs.showShadow ? Color.black.opacity(0.55) : .clear
+            return (settings.prefs.showShadow ? Color.black.opacity(0.35) : .clear, 5)
         case .compact:
-            if let glow = activities.current?.glow { return glow.opacity(0.55) }
-            return .clear
+            return (activities.current?.glow?.opacity(0.55) ?? .clear, 10)
         default:
-            return .clear
+            return (.clear, 0)
         }
     }
 
@@ -78,7 +85,7 @@ struct IslandRootView: View {
     private var dropHighlight: some View {
         if model.isDropTargeted {
             NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
-                .stroke(settings.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .stroke(DockTab.shelf.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                 .allowsHitTesting(false)
         }
     }
@@ -115,7 +122,6 @@ struct IslandRootView: View {
 /// Hover feedback while collapsed: a slightly larger island with a hint of what's inside.
 struct PeekView: View {
     @ObservedObject var model: NotchViewModel
-    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
         HStack {
@@ -184,11 +190,10 @@ struct BannerView: View {
     @ObservedObject var model: NotchViewModel
     let banner: Banner
     @EnvironmentObject var activities: ActivityCenter
-    @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var dock: DockController
 
     var body: some View {
-        let tint = Color.style(banner.style, accent: settings.accent)
+        let tint = Color.style(banner.style)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 ActivityLeadingView(leading: banner.leading, size: min(20, model.notchHeight - 10))
@@ -241,18 +246,19 @@ struct BannerView: View {
 
 struct ExpandedIslandView: View {
     @ObservedObject var model: NotchViewModel
-    @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var dock: DockController
     @EnvironmentObject var services: AppServices
 
     var body: some View {
         VStack(spacing: 0) {
             DockHeader(model: model, agents: services.agents, timers: services.timers, shelf: services.shelf)
-                .frame(height: model.notchHeight)
+                .frame(height: DockBarMetrics.rowHeight(notchHeight: model.notchHeight))
+            // The same space on the sides and the bottom, measured from the island's body
+            // (inside the ears), so card corners sit concentric with the island's.
             tabContent
-                .padding(.horizontal, 16)
+                .padding(.horizontal, model.topRadius + NotchViewModel.contentInset)
                 .padding(.top, 8)
-                .padding(.bottom, 14)
+                .padding(.bottom, NotchViewModel.contentInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
@@ -265,7 +271,7 @@ struct ExpandedIslandView: View {
             case .shelf: ShelfTab(shelf: services.shelf, model: model)
             case .clipboard: ClipboardTab(clipboard: services.clipboard)
             case .dev: DevTab(ports: services.ports, ssh: services.ssh, awake: services.awake)
-            case .agents: AgentsTab(agents: services.agents)
+            case .agents: AgentsTab(agents: services.agents, usage: services.usage)
             case .timer: TimerTab(timers: services.timers)
             case .system: SystemTab(system: services.system, battery: services.battery)
             case .actions: ActionsTab(quickActions: services.quickActions)
@@ -283,7 +289,6 @@ struct DockHeader: View {
     @ObservedObject var model: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var dock: DockController
-    @EnvironmentObject var services: AppServices
     @ObservedObject var agents: AgentService
     @ObservedObject var timers: TimerService
     @ObservedObject var shelf: ShelfStore
@@ -293,20 +298,32 @@ struct DockHeader: View {
         let tabs = settings.prefs.visibleTabs
         let width = model.islandSize.width
         let gap = model.cameraGap
-        let side = max(0, (width - gap) / 2 - 18)
-        let leftCount = gap > 0 ? Int((Double(tabs.count) / 2).rounded(.up)) : tabs.count
+        // Lines the first and last button up with the cards' edges below.
+        let edge = model.topRadius + NotchViewModel.contentInset
+        let side = max(0, (width - gap) / 2 - edge)
+        // With a camera in the middle, split the row evenly. The right side ends with the
+        // divider and Pin, each one button wide, so with the usual ten tabs both sides hold six
+        // slots and sit the same distance from the camera. Each button is then as large as
+        // the fuller side allows.
+        let leftCount = gap > 0 ? DockBarMetrics.leftTabCount(of: tabs.count) : tabs.count
         let leftTabs = Array(tabs.prefix(leftCount))
         let rightTabs = Array(tabs.dropFirst(leftCount))
-        let controls = 2
-        let maxPerSide = max(leftTabs.count, rightTabs.count + controls)
-        let iconWidth = gap > 0 ? min(28, side / CGFloat(max(maxPerSide, 1))) : 28
+        let rightSlots = DockBarMetrics.rightSlots(tabs: rightTabs.count)
+        let rowHeight = DockBarMetrics.rowHeight(notchHeight: model.notchHeight)
+        var diameter = min(DockBarMetrics.maxDiameter, rowHeight - 2)
+        if gap > 0 {
+            diameter = min(diameter,
+                           DockBarMetrics.diameter(fitting: leftTabs.count, in: side),
+                           DockBarMetrics.diameter(fitting: rightSlots, in: side))
+        }
+        let metrics = DockBarMetrics(diameter: diameter)
 
-        HStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(leftTabs, id: \.self) { tab in tabButton(tab, width: iconWidth) }
+        return HStack(spacing: 0) {
+            HStack(spacing: DockBarMetrics.gap) {
+                ForEach(leftTabs, id: \.self) { tab in tabButton(tab, metrics: metrics) }
             }
             .frame(width: gap > 0 ? side : nil, alignment: .leading)
-            .padding(.leading, 18)
+            .padding(.leading, edge)
 
             if gap > 0 {
                 Spacer(minLength: gap)
@@ -314,44 +331,41 @@ struct DockHeader: View {
                 Spacer(minLength: 8)
             }
 
-            HStack(spacing: 0) {
-                ForEach(rightTabs, id: \.self) { tab in tabButton(tab, width: iconWidth) }
+            HStack(spacing: DockBarMetrics.gap) {
+                ForEach(rightTabs, id: \.self) { tab in tabButton(tab, metrics: metrics) }
                 if !rightTabs.isEmpty {
-                    Rectangle().fill(Color.islandSeparator).frame(width: 1, height: 14).padding(.horizontal, 3)
+                    // A hairline in a button-wide slot sets Pin apart from the tabs.
+                    Capsule().fill(Color.islandSeparator)
+                        .frame(width: 1, height: metrics.diameter * 0.5)
+                        .frame(width: metrics.diameter)
                 }
-                controlButton(symbol: dock.isPinned ? "pin.fill" : "pin", width: iconWidth,
-                              tint: dock.isPinned ? settings.accent : .islandSecondary,
-                              help: dock.isPinned ? "Unpin (island closes when the pointer leaves)" : "Pin open") {
-                    dock.isPinned.toggle()
-                }
-                controlButton(symbol: "gearshape.fill", width: iconWidth, tint: .islandSecondary, help: "Settings (⌘,)") {
-                    services.openSettings()
-                }
+                pinButton(metrics: metrics)
             }
             .frame(width: gap > 0 ? side : nil, alignment: .trailing)
-            .padding(.trailing, 18)
+            .padding(.trailing, edge)
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func tabButton(_ tab: DockTab, width: CGFloat) -> some View {
-        DockTabButton(tab: tab, width: width, selected: dock.selectedTab == tab, badge: badgeColor(for: tab),
-                      accent: settings.accent, selection: selection) {
+    private func tabButton(_ tab: DockTab, metrics: DockBarMetrics) -> some View {
+        DockTabButton(tab: tab, metrics: metrics, selected: dock.selectedTab == tab, badge: badgeColor(for: tab),
+                      selection: selection) {
             dock.select(tab)
         }
     }
 
-    private func controlButton(symbol: String, width: CGFloat, tint: Color, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: width - 4, height: 22)
+    /// Keeps the island open when the pointer leaves. Gray, unlike the colored tabs, because
+    /// it's a control rather than a place. (Settings opens from the menu bar icon, the Command
+    /// Bar, or ⌘, while the island is open.)
+    private func pinButton(metrics: DockBarMetrics) -> some View {
+        IconButton(symbol: dock.isPinned ? "pin.fill" : "pin", size: metrics.symbolSize,
+                   tint: dock.isPinned ? .brandSky : .islandSecondary,
+                   help: dock.isPinned ? "Unpin (island closes when the pointer leaves)" : "Pin open",
+                   cornerRadius: 100) {
+            dock.isPinned.toggle()
         }
-        .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: DS.Radius.control - 1))
-        .frame(width: width, height: 24)
-        .help(help)
-        .accessibilityLabel(help)
+        .frame(width: metrics.diameter, height: metrics.diameter)
+        .islandCard(cornerRadius: metrics.diameter / 2)
     }
 
     /// Small attention dots on tab icons (agents waiting, timer running, shelf not empty).
@@ -359,10 +373,10 @@ struct DockHeader: View {
         switch tab {
         case .agents:
             if agents.sessions.contains(where: { $0.state == .waiting || $0.state == .error }) { return .warning }
-            if agents.sessions.contains(where: { $0.state == .working }) { return settings.accent }
+            if agents.sessions.contains(where: { $0.state == .working }) { return DockTab.agents.tint }
             return nil
         case .timer:
-            return timers.countdown != nil || timers.stopwatchRunning ? settings.accent : nil
+            return timers.countdown != nil || timers.stopwatchRunning ? DockTab.timer.tint : nil
         case .shelf:
             return shelf.items.isEmpty ? nil : .islandTertiary
         default:
@@ -371,40 +385,91 @@ struct DockHeader: View {
     }
 }
 
-/// One tab in the dock header. The selected tab's highlight slides between tabs
-/// (`matchedGeometryEffect`); others brighten on hover.
+/// Sizes for the dock's tab bar, worked out from the room beside the camera.
+///
+/// Each tab is a round button like the tool buttons in Actions: a 27 pt circle with a 12 pt
+/// icon, so all of the island's round buttons share one look. Where the island is too narrow
+/// for that (the Compact size on a Mac with a notch), circles and icons shrink together so
+/// every tab still fits.
+struct DockBarMetrics {
+    let diameter: CGFloat
+
+    static let maxDiameter: CGFloat = 27
+    /// Space between buttons, as between the tool buttons in Actions.
+    static let gap: CGFloat = 6
+
+    var symbolSize: CGFloat { min(12, diameter * 0.44) }
+    var symbolFont: Font { .system(size: symbolSize, weight: .semibold) }
+
+    /// The tab bar's row: the notch's height, so the tabs sit beside the camera, but never
+    /// shorter than 34 pt. Without a notch the menu bar is only about 24 pt tall, and the
+    /// buttons would shrink with it.
+    static func rowHeight(notchHeight: CGFloat) -> CGFloat { max(notchHeight, 34) }
+
+    /// Slots on the right of the camera: its tabs and Pin, plus the divider when there are tabs.
+    static func rightSlots(tabs: Int) -> Int { tabs + (tabs > 0 ? 2 : 1) }
+
+    /// How many of `count` tabs go left of the camera so both sides hold as close to the same
+    /// number of slots as possible (on a tie, the left gets the extra one). Three tabs split
+    /// two and one, not three and none, so Pin doesn't sit alone.
+    static func leftTabCount(of count: Int) -> Int {
+        var best = count
+        for left in stride(from: count, through: 0, by: -1)
+            where abs(left - rightSlots(tabs: count - left)) < abs(best - rightSlots(tabs: count - best)) {
+            best = left
+        }
+        return best
+    }
+
+    /// The largest circle that fits `count` buttons and the gaps between them in `room`.
+    static func diameter(fitting count: Int, in room: CGFloat) -> CGFloat {
+        guard count > 0 else { return maxDiameter }
+        return (room - gap * CGFloat(count - 1)) / CGFloat(count)
+    }
+}
+
+/// One tab in the dock header: a round button with an outline icon in its part's color
+/// (`DockTab.tint`), so each part is recognizable at a glance.
+///
+/// The selected tab's icon fills in and its circle fills softly with the same color; that
+/// circle slides between tabs (`matchedGeometryEffect`). Icons brighten a little on hover.
+/// A badge dot sits on the circle's rim with a black ring, so it stays separate from the
+/// button.
 private struct DockTabButton: View {
     let tab: DockTab
-    let width: CGFloat
+    let metrics: DockBarMetrics
     let selected: Bool
     let badge: Color?
-    let accent: Color
     let selection: Namespace.ID
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            ZStack(alignment: .topTrailing) {
+            ZStack {
+                Circle().fill(hovering ? Color.islandCardHover : Color.islandCard)
+                if selected {
+                    Circle()
+                        .fill(tab.tint.opacity(0.3))
+                        .matchedGeometryEffect(id: "selected-tab", in: selection)
+                }
+                Circle().strokeBorder(selected ? tab.tint.opacity(0.55) : Color.islandCardEdge, lineWidth: 1)
                 Image(systemName: tab.symbolName)
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(selected ? Color.islandPrimary : (hovering ? Color.islandSecondary : Color.islandTertiary))
-                    .frame(width: width - 4, height: 22)
-                    .background {
-                        if selected {
-                            RoundedRectangle.continuous(DS.Radius.control - 1)
-                                .fill(accent.opacity(0.3))
-                                .matchedGeometryEffect(id: "selected-tab", in: selection)
-                        } else if hovering {
-                            RoundedRectangle.continuous(DS.Radius.control - 1).fill(Color.islandFill)
-                        }
-                    }
+                    .symbolVariant(selected ? .fill : .none)
+                    .font(metrics.symbolFont)
+                    .foregroundStyle(tab.tint.opacity(selected || hovering ? 1 : 0.85))
+            }
+            .frame(width: metrics.diameter, height: metrics.diameter)
+            .overlay(alignment: .topTrailing) {
                 if let badge {
-                    Circle().fill(badge).frame(width: 6, height: 6).offset(x: -1, y: 2)
+                    Circle()
+                        .fill(badge)
+                        .frame(width: 7, height: 7)
+                        .background(Circle().fill(Color.islandBackground).padding(-1.5))
+                        .offset(x: 1, y: -1)
                 }
             }
-            .frame(width: width, height: 24)
-            .contentShape(Rectangle())
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

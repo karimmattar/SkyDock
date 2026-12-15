@@ -243,6 +243,10 @@ public struct Preferences: Codable, Equatable {
     public var agentUsageEnabled = true
     /// Warn when a Codex plan limit is nearly used up.
     public var agentLimitWarnings = true
+    /// Run Claude, GPT and Gemini from SkyDock through its agent service (`skydockd`).
+    public var agentHubEnabled = false
+    /// ⌘↵ / ⇧⌘↵ / ⌘⌫ answer the approval card while it shows.
+    public var permissionHotkeysEnabled = true
 
     // Timers
     public var pomodoro = PomodoroConfig()

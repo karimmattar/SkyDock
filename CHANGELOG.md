@@ -2,6 +2,80 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, approvals in the
+notch, and agents that work for you on a schedule.
+
+### Added
+- **Agent Hub.** Start chats with **Claude**, **GPT** (Codex) and **Gemini** in any project
+  folder, from the Agents tab, the new Agents window (⌘N) or the Command Bar. See everything an
+  agent does: its answers, plan, each tool it uses and every request it makes. Fork, resume,
+  stop, archive, rename and delete chats, and find them by project, date or search. Deleting a
+  chat also deletes the agent's own copy where the agent supports it. Switch it on in
+  **Settings → Agent Hub**.
+- **Choose the model.** Pick a model per chat from the chat's header, set a default model for
+  each agent in **Settings → Agent Hub**, or give an automation its own. The choices come
+  from the agent itself.
+- **Approvals in the notch.** When an agent wants to run a command or edit a file, the notch
+  shows who's asking, in which project, and what for. Answer from any app with **⌘↵** (Allow
+  Once), **⇧⌘↵** (Allow Session) or **⌘⌫** (Deny). The buttons wait a moment after the card
+  appears, so a stray keystroke can't approve anything.
+- **Agents at a glance.** While agents work, the notch shows one badge per agent and how many
+  are running or waiting. A banner with **View Output** says when one finishes or fails.
+- **Drop to ask.** Drop files, screenshots or a folder on the notch with the Agents tab open
+  to start a chat with them, on a chat to add them to it, or on **Ask an Agent** from the
+  Shelf.
+- **Automations.** Prompts that run on a schedule, a keyboard shortcut, when files in a folder
+  change, from a webhook, or by hand, with `{{date}}`, `{{input}}`, `{{changed_files}}` and
+  more. Each run works in its own git worktree, under rules you choose (read only, allowed
+  commands, ask me, or refuse everything) and a time limit. See the last run at a glance, run
+  or pause from the notch, and follow a run as it happens. Schedules read as plain English
+  ("Weekdays at 6:00 PM").
+- **MCP tools.** Add MCP servers once, group them into profiles, and choose a profile per chat
+  or automation, with tokens kept in your Keychain. Agents also get SkyDock's own tools to list
+  chats, hand a task to another agent, run an automation or show a card in the notch, and
+  other apps can use them through `skydock mcp`.
+- **Remote agents (A2A).** Chat with agents on other machines, and let them start the
+  automations you choose.
+- **Chats keep running when SkyDock restarts.** Agents run in SkyDock's agent service, which
+  starts at login once you allow it in Login Items. It keeps your Mac awake only while agents
+  work.
+- **SkyDock installs your agents.** Turn on the Agent Hub and SkyDock installs Claude Code,
+  Codex and Gemini CLI at the versions this release was tested with, and updates them when
+  you update SkyDock. Every package is checked against its fingerprint and none runs an install
+  script. SkyDock uses your Node.js 22 or later, or downloads its own. See each agent's version
+  and progress in **Settings → Agent Hub**, with **Install**, **Update** and **Try Again**, or
+  switch off **Install and update agents for me** to install only when you ask.
+- **Antigravity.** Chat with Google's Antigravity CLI using your Google account, with its
+  models and its plan, default, accept-edits and auto modes.
+- **Clearer Gemini sign-in.** When Google turns down a personal Google sign-in for Gemini CLI,
+  SkyDock says so and offers a Gemini API key or Antigravity. Gemini and Antigravity share the
+  key.
+- `skydock chat`, `skydock approvals`, `skydock approve`/`deny`, `skydock automation`,
+  `skydock providers`, `skydock mcp` and `skydock daemon` in Terminal, including
+  `skydock chat model` and `skydock providers model` to choose models, and
+  `skydock providers install [agent|all] [--force]` and `skydock providers auto-install on|off`.
+
+### Changed
+- Uninstalling SkyDock, and **Erase All Data**, also stop the agent service and remove its
+  chats, `~/.skydock`, the agents SkyDock installed and SkyDock's Keychain items.
+- The Agents tab shows your Agent Hub chats beside AI usage and limits. **Settings → AI Agents**
+  keeps notifications and the usage panel.
+- `skydock status` reports `agentChats` (Agent Hub chats) in place of `agentSessions`.
+
+### Removed
+- **Terminal agent status.** The Agent Hub replaces the hooks SkyDock added to Claude Code,
+  Codex and Gemini CLI. When SkyDock starts, it removes those hooks and keeps the rest of each
+  file. `skydock install-hooks` and the `skydock://agent` link are gone; `skydock agent-hook`
+  remains as a command that does nothing, so a hook left in a file SkyDock couldn't edit never
+  fails.
+
+### Fixed
+- SkyDock no longer stops responding at launch while macOS asks whether it may use your
+  Downloads folder. The island, the `skydock` command and everything else start straight away,
+  and download tracking begins once you answer.
+
 ## [2.1.1] - 2026-12-17
 
 Fixes and safeguards for 2.1: timers that keep time through sleep, Undo for clearing, clearer

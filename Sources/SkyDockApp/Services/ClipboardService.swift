@@ -425,7 +425,7 @@ final class ClipboardService: ObservableObject {
         pasteboard.setString(text, forType: .string)
         // Let the poller record it as a new item.
         activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", DockTab.clipboard.tint),
-                               title: announce, body: AgentHookParser.summarize(text, limit: 60), style: .info, duration: 1.6))
+                               title: announce, body: Format.summarize(text, limit: 60), style: .info, duration: 1.6))
     }
 
     func togglePin(_ item: ClipboardItem) {

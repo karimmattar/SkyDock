@@ -9,6 +9,8 @@ enum IslandMode: Equatable {
     case peek
     case compact
     case banner
+    /// An agent is waiting for permission: the interrupt card.
+    case approval
     case expanded
 }
 
@@ -108,6 +110,7 @@ final class NotchViewModel: ObservableObject {
             dock.$expandedScreen.map { _ in () }.eraseToAnyPublisher(),
             activities.$current.map { _ in () }.eraseToAnyPublisher(),
             activities.$banner.map { _ in () }.eraseToAnyPublisher(),
+            activities.$approval.map { $0?.request.id }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             settings.$prefs.map { _ in () }.eraseToAnyPublisher()
         )
         .receive(on: RunLoop.main)
@@ -128,6 +131,10 @@ final class NotchViewModel: ObservableObject {
         let next: IslandMode
         if isHiddenForFullscreen && !isExpanded {
             next = .hidden
+        } else if activities.approval != nil {
+            // An agent is blocked until someone answers: this wins over everything, the open
+            // island included, which comes back once the request is answered.
+            next = .approval
         } else if isExpanded {
             next = .expanded
         } else if activities.banner != nil {
@@ -141,7 +148,14 @@ final class NotchViewModel: ObservableObject {
         } else {
             next = .idle
         }
-        if next != mode { mode = next }
+        if next != mode {
+            mode = next
+            activities.setApprovalVisible(next == .approval, on: displayID)
+        }
+    }
+
+    deinit {
+        activities.setApprovalVisible(false, on: displayID)
     }
 
     // MARK: Metrics
@@ -155,7 +169,7 @@ final class NotchViewModel: ObservableObject {
     var topRadius: CGFloat {
         switch mode {
         case .expanded: return 12
-        case .banner: return 8
+        case .banner, .approval: return 8
         default: return 6
         }
     }
@@ -163,7 +177,7 @@ final class NotchViewModel: ObservableObject {
     var bottomRadius: CGFloat {
         switch mode {
         case .expanded: return 28
-        case .banner: return 22
+        case .banner, .approval: return 22
         case .compact, .peek: return 12
         case .idle, .hidden: return geometry.hasHardwareNotch ? 10 : 12
         }
@@ -175,6 +189,11 @@ final class NotchViewModel: ObservableObject {
     static let contentInset: CGFloat = 12
 
     static let earWidth: CGFloat = 74
+    /// Ears for activities with a little more to say ("2 running · 1 waiting").
+    static let wideEarWidth: CGFloat = 128
+
+    /// The current compact activity's ear width.
+    var compactEarWidth: CGFloat { activities.current?.earWidth ?? Self.earWidth }
     static let detailRowHeight: CGFloat = 30
 
     var expandedSize: CGSize {
@@ -194,9 +213,11 @@ final class NotchViewModel: ObservableObject {
         case .compact:
             let core = geometry.hasHardwareNotch ? notchWidth : 120
             let detail = isHovering && activities.current?.title != nil ? Self.detailRowHeight : 0
-            return CGSize(width: core + Self.earWidth * 2 + topRadius * 2, height: notchHeight + detail)
+            return CGSize(width: core + compactEarWidth * 2 + topRadius * 2, height: notchHeight + detail)
         case .banner:
             return CGSize(width: max(cameraGap + 200, 380), height: notchHeight + 58)
+        case .approval:
+            return CGSize(width: max(cameraGap + 260, 470), height: notchHeight + 112)
         case .expanded:
             return expandedSize
         }

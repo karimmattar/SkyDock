@@ -145,7 +145,7 @@ final class NotchWindowController {
     func mouseDown(at point: NSPoint) {
         guard notchContains(model.interactiveRect, point) else { return }
         // Banners handle their own taps (action button, tap-to-open).
-        if model.mode == .banner { return }
+        if model.mode == .banner || model.mode == .approval { return }
         if !model.isExpanded {
             hoverWork?.cancel()
             let tab = services.activities.banner == nil ? services.activities.current?.tab : nil

@@ -54,7 +54,7 @@ displays without a notch, SkyDock draws a virtual one.
 ### For developers & engineers
 | | |
 |---|---|
-| 🤖 **AI coding agents** | Live status for **Claude Code, Codex CLI and Gemini CLI**: working, *needs your input*, done or error, with the project name. One-click hook install; Cursor, Aider and others work through `skydock agent-hook`. |
+| 💬 **Agent Hub** | Run **Claude, GPT (Codex), Gemini and Antigravity** from SkyDock: chats in any project folder, permission requests answered from the notch (<kbd>⌘↵</kbd> Allow Once, <kbd>⇧⌘↵</kbd> Allow Session, <kbd>⌘⌫</kbd> Deny), and automations on a schedule, a shortcut, folder changes or a webhook, each in its own git worktree. Chats survive app restarts. SkyDock installs and updates Claude Code, Codex and Gemini CLI at the versions it was tested with. Speaks ACP, MCP and A2A. [Guide →](docs/agent-hub.md) |
 | 📊 **AI usage & limits** | Today's tokens and their API value, a 7-day chart, Claude's 5-hour window and Codex's 5-hour and weekly limits, with a warning at 90%. Read from the agents' own local logs: no sign-in, no API key. Also `skydock usage`. |
 | 🖥 **Long-running commands** | Add one line to your shell config: when a command that took more than 10 s finishes while you're elsewhere, the notch tells you whether it succeeded and how long it took. |
 | 🌐 **Ports & dev servers** | Every listening port with its project folder. Open, copy the URL or stop the process. Warns when a server is exposed to the network, and announces new dev servers. |
@@ -86,7 +86,7 @@ covers those basics for free and adds a layer for people who live in terminals a
 | Clipboard history with dev transforms | Rare | ✓ (+ link cleaning, auto-clear) |
 | Keyboard launcher with Mac commands, sums and units | Rare | ✓ Command Bar |
 | Text and QR codes from the screen, on device | Rare | ✓ |
-| AI coding-agent status (Claude Code, Codex, Gemini) | Rare | ✓ one-click hooks |
+| Run Claude, GPT, Gemini and Antigravity, with approvals in the notch and scheduled agents | Rare | ✓ Agent Hub |
 | AI plan usage and limits, without an API key | Rare | ✓ Claude Code and Codex |
 | Shell "command finished" notifications | Rare | ✓ zsh, bash, fish |
 | Ports / dev servers / SSH | Rare | ✓ |
@@ -153,6 +153,20 @@ skydock usage --days 7                  # Claude Code and Codex tokens, API valu
 skydock status
 ```
 
+With the [Agent Hub](docs/agent-hub.md) on:
+
+```sh
+skydock chat new claude "Why is the checkout test flaky?" --folder ~/Projects/shop --wait
+skydock chat list                       # chat send | show | wait | fork | resume | cancel | delete
+skydock chat model <id> sonnet          # switch a chat's model (without one: list them)
+skydock approvals                       # skydock approve <id> [--session] · skydock deny <id>
+skydock automation run "Nightly review" --input "Focus on payments"
+skydock providers --check               # which agents are installed and signed in
+skydock providers install all           # install or update the agents SkyDock manages
+skydock mcp                             # SkyDock's MCP tools over stdio, for other apps
+skydock daemon status                   # the agent service: start | stop | restart
+```
+
 The same commands work as URLs, for Shortcuts, Raycast/Alfred or a browser:
 
 ```
@@ -177,48 +191,54 @@ skydock shell-init fish | source
 Change the threshold with `SKYDOCK_MIN_SECONDS` (default 10). By default nothing is shown
 while the terminal that ran the command is in front.
 
-### AI coding agents
+### Agents in the Agent Hub
 
-Turn hooks on in the **Agents** tab, in **Settings → AI Agents**, or from the terminal:
-
-```sh
-skydock install-hooks all          # claude, codex, gemini — idempotent, backs up the config
-skydock install-hooks claude --dry-run
-skydock install-hooks codex --uninstall
-```
-
-| Agent | What SkyDock edits |
+| Agent | How SkyDock gets it |
 |---|---|
-| Claude Code | `~/.claude/settings.json` → `hooks` (SessionStart, UserPromptSubmit, PreToolUse, Notification, Stop, SessionEnd) |
-| Gemini CLI | `~/.gemini/settings.json` → `hooks` (SessionStart, BeforeAgent, BeforeTool, Notification, AfterAgent, SessionEnd) |
-| Codex CLI | `~/.codex/config.toml` → `notify = [...]` (asks before replacing an existing notify program) |
-| Others | Point their hook/notification command at `skydock agent-hook <name>` with the event JSON on stdin |
+| Claude (Claude Code) | Installed by SkyDock from npm (`@agentclientprotocol/claude-agent-acp`) |
+| GPT (Codex) | Installed by SkyDock from npm (`@agentclientprotocol/codex-acp`) |
+| Gemini (Gemini CLI) | Installed by SkyDock from npm (`@google/gemini-cli`); needs a Gemini API key |
+| Antigravity | Google's installer: `curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then `agy` to sign in |
 
-Symlinked config files (dotfile managers) are edited in place, and the original is saved once
-as `<file>.skydock-backup`. Hooks always exit 0 within 2 seconds and print nothing, so they can never block or confuse your
-agent, even when SkyDock isn't running.
+SkyDock installs the versions in `Resources/Adapters/*/package-lock.json` with
+`npm ci --ignore-scripts`, so every package is checked against its lockfile hash and none runs
+an install script. It uses your Node.js 22 or later, or downloads a pinned Node.js release from
+nodejs.org and checks its SHA-256. Agents in `~/.skydock/bin` take precedence. Switch off
+**Install and update agents for me** in Settings → Agent Hub, or run
+`skydock providers auto-install off`, to install only on request.
+
+SkyDock 2.0 and earlier added hooks to Claude Code, Codex and Gemini CLI for a terminal status
+display. The Agent Hub replaced it: SkyDock removes those hooks when it starts and keeps the
+rest of each file. `skydock agent-hook` remains as a silent command that does nothing, so a hook
+left in a file SkyDock couldn't edit never fails.
 
 ## Privacy & security
 
 - **No accounts, no analytics, no network** except an optional once-a-day update check against
-  GitHub releases, and album art for what's playing in Spotify, which comes from Spotify.
-- Clipboard history, shelf and notes live in `~/Library/Application Support/SkyDock` (mode 0700,
-  files 0600), so other accounts on the Mac can't read them. Apps you run can, as with any file
-  in your Library. Concealed and transient pasteboard types (password managers) are never stored;
-  secrets copied from apps that don't mark them are, so pause recording for those.
+  GitHub releases, and album art for what's playing in Spotify, which comes from Spotify. With
+  the Agent Hub on, SkyDock also downloads the agents it manages from npm, and Node.js from
+  nodejs.org if needed, and the agents talk to their own providers.
+- Clipboard history, shelf, notes and Agent Hub chats live in `~/Library/Application Support/SkyDock`
+  (mode 0700, files 0600), so other accounts on the Mac can't read them. Apps you run can, as with
+  any file in your Library. Concealed and transient pasteboard types (password managers) are never
+  stored; secrets copied from apps that don't mark them are, so pause recording for those.
 - The control socket is only accessible to your user (0600, in a 0700 folder), every
   connection's peer UID is verified, at most a few requests are served at once,
   and at most 200 a second.
 - `skydock://` links can be opened by any web page, so they can only show a banner or a live
   activity, start a timer or Keep Awake (for up to a day), open or close the island, a tab
-  (except Mirror, which turns the camera on) or the Command Bar (never with text typed in), or
-  report agent status. They can't use icons from files or other apps, "Open" buttons, sounds or
-  haptics. Agent status from a link carries no project folder and can't change a session the
-  hooks reported. Nothing that adds files or removes data has a link.
+  (except Mirror, which turns the camera on) or the Command Bar (never with text typed in). They
+  can't use icons from files or other apps, "Open" buttons, sounds or haptics, and nothing that
+  adds files or removes data has a link.
 - Importing settings that add Quick Actions (which can run shell commands) asks first and
   lists every new action.
 - The update check only ever links to this repository's releases, and ignores drafts and
   prereleases.
+- The Agent Hub runs in `skydockd`, a LaunchAgent with your account's rights. It listens on a
+  Unix socket in `~/.skydock` (0600, in a 0700 folder, peer UID checked); its MCP endpoint
+  answers only on 127.0.0.1 and only with a bearer token. API keys live in the Keychain and are
+  given to an agent as environment variables only when it starts. Unattended automations get
+  read-only, allowlist or ask-me policies, a time limit, and their own git worktree.
 - Found a vulnerability? Please report it privately: see [SECURITY.md](SECURITY.md).
 - **Settings → Storage** shows everything SkyDock keeps and everything it added to your Mac,
   and removes all of it in one step (see [Uninstalling](#uninstalling)).
@@ -245,13 +265,15 @@ agent, even when SkyDock isn't running.
 your Mac and moves the app to the Trash. You see exactly what will go before anything is
 touched, then each step as it runs:
 
-- Clipboard history, shelf, notes and settings (`~/Library/Application Support/SkyDock` and
-  `~/Library/Preferences/app.skydock.SkyDock.plist`), caches, saved window positions and
+- Clipboard history, shelf, notes, Agent Hub chats and settings (`~/Library/Application Support/SkyDock`
+  and `~/Library/Preferences/app.skydock.SkyDock.plist`), caches, saved window positions and
   SkyDock's crash reports.
 - Open at Login.
+- The Agent Hub's background service, its worktrees, logs and installed agents in `~/.skydock`,
+  and the API keys and tokens it kept in your Keychain.
 - The `skydock` command link in `/usr/local/bin`, `/opt/homebrew/bin` or `~/.local/bin`.
-- SkyDock's hooks in Claude Code, Codex and Gemini CLI settings, and the `.skydock-backup`
-  copies made when they were installed. Your own hooks and settings stay.
+- Any hooks SkyDock 2.0 or earlier left in Claude Code, Codex and Gemini CLI settings, and
+  their `.skydock-backup` copies. Your own hooks and settings stay.
 - The `skydock shell-init` line in `~/.zshrc`, `~/.bashrc`, `~/.config/fish/config.fish` and
   similar files. A line that does more than load SkyDock is left alone and pointed out.
 - Privacy permissions (Accessibility, Calendars, Camera and the rest).
@@ -284,6 +306,7 @@ Requires Xcode 16 or later (the tests use Swift Testing).
 ```sh
 git clone https://github.com/karimmattar/SkyDock.git && cd SkyDock
 swift test                       # core library tests (also run on Linux in CI)
+swift build && scripts/smoke-agent-service.sh .build/debug/skydockd .build/debug/skydock
 scripts/build-app.sh             # dist/SkyDock.app + DMG + ZIP, universal arm64/x86_64
 open "dist/SkyDock.app"
 ```
@@ -377,14 +400,21 @@ scripts/setup-github.sh            # or: scripts/setup-github.sh owner/repo
 
 ```
 Sources/
-  SkyDockKit/          Platform-independent core: IPC protocol, Unix socket, agent hook parsing,
-                       hook installers, content classifier and text transforms, lsof/ssh parsers,
+  SkyDockKit/          Platform-independent core: IPC protocol, Unix socket, old-hook cleanup,
+                       content classifier and text transforms, lsof/ssh parsers,
                        timers, notch geometry, activity scheduler, preferences, uninstaller
                        (unit-tested)
   SkyDockApp/          The app: notch windows, live activities, SwiftUI island and tabs, services
   SkyDockCLI/          The skydock command-line tool
+  SkyDockKit/ControlPlane/  Agent Hub protocols, cross-platform: JSON-RPC, ACP, MCP, A2A, cron,
+                       the daemon protocol, transcripts (unit-tested on Linux too)
+  SkyDockDaemonCore/   The agent service's engine: SQLite store, ACP agent pool, MCP registry and
+                       server, A2A client and server, automation scheduler and worktrees
+  SkyDockDaemon/       skydockd, the LaunchAgent the app registers (Resources/app.skydock.daemon.plist)
   SkyDockMediaBridge/  Objective-C helper library for Now Playing (macOS 15.4+)
 scripts/build-app.sh   Universal bundle, signing, DMG (with Finder layout)/ZIP, checksums
+scripts/smoke-agent-service.sh  Drives skydockd end to end with its built-in test agent (CI)
+scripts/update-adapters.sh  Pins new versions of the agents SkyDock installs (Resources/Adapters)
 scripts/bump-version.sh  Starts a new version (version, build number, CHANGELOG section)
 scripts/check-release.sh Checks a version is ready to tag and prints its release notes
 scripts/make-cask.sh   Writes the Homebrew cask for a release
@@ -419,7 +449,10 @@ checks that nothing is left behind.
 | Nothing shows for media | Play something, then check Settings → Live Activities → Now Playing. On macOS 15.4+ media comes from the bridge: `/usr/bin/perl "/Applications/SkyDock.app/Contents/Resources/media-bridge.pl" "/Applications/SkyDock.app/Contents/Frameworks/libSkyDockMediaBridge.dylib" test` should print what's playing. |
 | Island hidden | It hides while an app is full screen (Settings → General). The shortcut always opens it. |
 | `skydock: SkyDock is not running` | Start the app. The CLI exits with code 69 so scripts can detect it. |
-| Agent status not updating | `skydock install-hooks all`, then restart the agent. Check with `skydock status`. |
+| Agent Hub: "the agent service isn't running" | Settings → Agent Hub → Restart, or `skydock daemon restart`. Its log is `~/.skydock/logs/skydockd.log`. |
+| Agent Hub: an agent isn't found | `skydock providers install all`, or `skydock providers --check` for one you installed. SkyDock reads `PATH` from your login shell; `~/.skydock/bin` comes first. |
+| Agent Hub: an install failed | `skydock providers install <agent> --force`. Details are in `~/.skydock/logs/adapters.log`. |
+| Gemini: "This client is no longer supported" | Save a Gemini API key (`skydock providers key gemini`), or use Antigravity with your Google account. |
 | Volume keys don't show SkyDock's HUD | "Replace the system HUD" needs Accessibility. Re-enable it after updating the app. |
 | Uninstall says a step needs you | The note under the step says what's left, for example removing SkyDock from System Settings → Privacy & Security → Accessibility. Everything else is still removed. |
 

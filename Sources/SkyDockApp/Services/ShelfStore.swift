@@ -222,9 +222,32 @@ final class DownloadsWatcher {
     }
 
     func start() {
-        guard source == nil, settings.prefs.watchDownloads, let directory else { return }
-        fd = open(directory.path, O_EVTONLY)
-        guard fd >= 0 else { return }
+        guard source == nil, !opening, settings.prefs.watchDownloads, let directory else { return }
+        opening = true
+        let generation = self.generation
+        // open() waits while macOS asks whether SkyDock may use the Downloads folder (first launch,
+        // or after an update changes the app's identity). Off the main thread, the island and the
+        // rest of launch carry on while the prompt is up.
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fd = open(directory.path, O_EVTONLY)
+            DispatchQueue.main.async {
+                guard let self, self.generation == generation, fd >= 0 else {
+                    if fd >= 0 { close(fd) }
+                    self?.opening = false
+                    return
+                }
+                self.opening = false
+                self.watch(fd)
+            }
+        }
+    }
+
+    private var opening = false
+    /// Bumped by stop(), so a folder that finishes opening after it is closed again.
+    private var generation = 0
+
+    private func watch(_ descriptor: Int32) {
+        fd = descriptor
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
                                                                queue: .main)
         source.setEventHandler { [weak self] in self?.scheduleRescan() }
@@ -238,6 +261,8 @@ final class DownloadsWatcher {
     }
 
     func stop() {
+        generation += 1
+        opening = false
         source?.cancel()
         source = nil
         fd = -1

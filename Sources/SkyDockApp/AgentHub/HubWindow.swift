@@ -1,0 +1,451 @@
+import AppKit
+import SwiftUI
+import SkyDockKit
+
+/// What the agents window shows.
+final class HubWindowModel: ObservableObject {
+    enum Section: String, CaseIterable, Identifiable {
+        case chats = "Chats", automations = "Automations"
+        var id: String { rawValue }
+    }
+
+    @Published var section: Section = .chats
+    @Published var selectedChatID: String?
+    @Published var selectedAutomationID: String?
+    /// A new automation being written (not saved yet).
+    @Published var automationDraft: Automation?
+    /// The New Chat sheet, when open.
+    @Published var newChat: NewChatDraft?
+    /// Files waiting to be added to a chat's message box, by chat id.
+    @Published var pendingAttachments: [String: [URL]] = [:]
+    @Published var showArchived = false
+}
+
+struct NewChatDraft: Identifiable {
+    let id = UUID()
+    var folder: String?
+    var attachments: [URL]
+}
+
+/// The pop-out window: every chat and automation, with room to read and write.
+final class HubWindowController: NSWindowController, NSWindowDelegate {
+    let model = HubWindowModel()
+    private let services: AppServices
+
+    init(services: AppServices) {
+        self.services = services
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 700),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "SkyDock Agents"
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 780, height: 520)
+        window.collectionBehavior = [.fullScreenPrimary]
+        super.init(window: window)
+        let root = HubWindowView(model: model, hub: services.hub)
+            .environmentObject(services.settings)
+            .environmentObject(services)
+        window.contentViewController = NSHostingController(rootView: root)
+        window.delegate = self
+        window.setFrameAutosaveName("SkyDockAgents")
+        let restored = window.setFrameUsingName("SkyDockAgents")
+            && NSScreen.screens.contains { $0.visibleFrame.intersects(window.frame) }
+        if !restored { window.place(contentSize: NSSize(width: 1040, height: 700)) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func show() {
+        services.dock.collapse()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func showChat(_ id: String?) {
+        model.section = .chats
+        if let id { model.selectedChatID = id }
+        show()
+    }
+
+    /// New chat with these files: a dropped folder becomes the folder to work in.
+    func compose(_ urls: [URL]) {
+        var folder: String?
+        var files: [URL] = []
+        for url in urls {
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            if isDirectory.boolValue, folder == nil { folder = url.path } else { files.append(url) }
+        }
+        model.section = .chats
+        model.newChat = NewChatDraft(folder: folder, attachments: files)
+        show()
+    }
+
+    func attach(_ urls: [URL], to chatID: String) {
+        model.section = .chats
+        model.selectedChatID = chatID
+        model.pendingAttachments[chatID, default: []].append(contentsOf: urls)
+        show()
+    }
+
+    func showAutomation(_ id: String?) {
+        model.section = .automations
+        if let id {
+            model.automationDraft = nil
+            model.selectedAutomationID = id
+        } else {
+            model.selectedAutomationID = nil
+            model.automationDraft = AutomationDraftFactory.make(hub: services.hub)
+        }
+        show()
+    }
+}
+
+// MARK: - Root
+
+struct HubWindowView: View {
+    @ObservedObject var model: HubWindowModel
+    @ObservedObject var hub: AgentHub
+    @EnvironmentObject var settings: SettingsStore
+
+    var body: some View {
+        NavigationSplitView {
+            HubSidebar(model: model, hub: hub)
+                .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 400)
+        } detail: {
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { connectionBanner }
+        .sheet(item: $model.newChat) { draft in
+            NewChatSheet(draft: draft, hub: hub) { created in
+                model.newChat = nil
+                if let created { model.selectedChatID = created.id }
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    model.section = .chats
+                    model.newChat = NewChatDraft(folder: nil, attachments: [])
+                } label: { Label("New Chat", systemImage: "square.and.pencil") }
+                .keyboardShortcut("n", modifiers: .command)
+                .help("New chat (⌘N)")
+                .disabled(!hub.isConnected)
+                Button {
+                    model.section = .automations
+                    model.selectedAutomationID = nil
+                    model.automationDraft = AutomationDraftFactory.make(hub: hub)
+                } label: { Label("New Automation", systemImage: "clock.badge.plus") }
+                .help("New automation")
+                .disabled(!hub.isConnected)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch model.section {
+        case .chats:
+            if let id = model.selectedChatID, let chat = hub.chats.first(where: { $0.id == id }) {
+                ChatDetailView(chat: chat, hub: hub, model: model)
+                    .id(id)
+            } else {
+                HubPlaceholder(symbol: "bubble.left.and.text.bubble.right", title: "Choose a chat",
+                               message: "Or start a new one with Claude, GPT or Gemini (⌘N).")
+            }
+        case .automations:
+            if let draft = model.automationDraft {
+                AutomationDetailView(item: HubAutomation(automation: draft), isNew: true, hub: hub, model: model)
+                    .id("draft-\(draft.id)")
+            } else if let id = model.selectedAutomationID, let item = hub.automations.first(where: { $0.id == id }) {
+                AutomationDetailView(item: item, isNew: false, hub: hub, model: model)
+                    .id(id)
+            } else {
+                HubPlaceholder(symbol: "clock.arrow.2.circlepath", title: "Choose an automation",
+                               message: "Automations run an agent on a schedule, a keyboard shortcut, a folder change or a webhook, each in its own git worktree.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var connectionBanner: some View {
+        switch hub.connection {
+        case .connected:
+            EmptyView()
+        case .connecting:
+            banner(symbol: "hourglass", text: "Connecting to SkyDock's agent service…", tint: .secondary, action: nil)
+        case .off:
+            banner(symbol: "power", text: "The Agent Hub is off. Turn it on in Settings → Agent Hub.", tint: .secondary, action: nil)
+        case let .failed(message):
+            banner(symbol: "exclamationmark.triangle.fill", text: message, tint: .orange) { hub.restartService() }
+        }
+    }
+
+    private func banner(symbol: String, text: String, tint: Color, action: (() -> Void)?) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(tint)
+            Text(text).font(.callout).lineLimit(2)
+            Spacer()
+            if let action { Button("Try Again", action: action) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+}
+
+struct HubPlaceholder: View {
+    let symbol: String
+    let title: String
+    var message: String?
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.tertiary)
+            Text(title).font(.title3.weight(.semibold))
+            if let message {
+                Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+            }
+        }
+        .padding()
+    }
+}
+
+// MARK: - Sidebar
+
+struct HubSidebar: View {
+    @ObservedObject var model: HubWindowModel
+    @ObservedObject var hub: AgentHub
+    @State private var query = ""
+    @State private var grouping = Grouping.project
+    @State private var renaming: ChatSession?
+    @State private var renameText = ""
+    @State private var deleting: ChatSession?
+
+    enum Grouping: String, CaseIterable, Identifiable {
+        case project = "Project", recent = "Recent"
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $model.section) {
+                ForEach(HubWindowModel.Section.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+
+            switch model.section {
+            case .chats: chatList
+            case .automations: automationList
+            }
+        }
+        .alert("Rename Chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Title", text: $renameText)
+            Button("Rename") {
+                if let chat = renaming { hub.rename(chat, to: renameText) }
+                renaming = nil
+            }
+            Button("Cancel", role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog(deleting.map { "Delete “\($0.title)”?" } ?? "", isPresented: Binding(get: { deleting != nil },
+                                                                                               set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let chat = deleting {
+                    if model.selectedChatID == chat.id { model.selectedChatID = nil }
+                    hub.delete(chat)
+                }
+                deleting = nil
+            }
+        } message: {
+            Text("The transcript is removed from this Mac, and the agent's own copy is deleted where it supports that.")
+        }
+    }
+
+    // MARK: Chats
+
+    private var filteredChats: [ChatSession] {
+        hub.chats.filter { (model.showArchived || !$0.archived) && ChatGrouping.matches($0, query: query) }
+    }
+
+    private var chatList: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                SidebarSearchField(text: $query, placeholder: "Search chats")
+                Menu {
+                    Picker("Group by", selection: $grouping) {
+                        ForEach(Grouping.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    Toggle("Show Archived", isOn: $model.showArchived)
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Group and filter")
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
+
+            let groups = grouping == .project ? ChatGrouping.byProject(filteredChats) : ChatGrouping.byRecency(filteredChats)
+            List(selection: $model.selectedChatID) {
+                ForEach(groups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.chats) { chat in
+                            SidebarChatRow(chat: chat, waiting: chat.status == .awaitingApproval || hub.hasPending(chat.id))
+                                .tag(chat.id)
+                                .contextMenu { contextMenu(for: chat) }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .overlay {
+                if filteredChats.isEmpty {
+                    Text(query.isEmpty ? "No chats yet" : "No chats match").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func contextMenu(for chat: ChatSession) -> some View {
+        Button("Rename…") {
+            renameText = chat.title
+            renaming = chat
+        }
+        Button("Fork") { hub.fork(chat) { model.selectedChatID = $0.id } }
+        if !chat.status.isActive {
+            Button("Resume") { hub.resume(chat) }
+        } else {
+            Button("Stop") { hub.cancel(chat) }
+        }
+        Divider()
+        Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)]) }
+        Button("Copy Chat ID") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(chat.id, forType: .string)
+        }
+        Divider()
+        Button(chat.archived ? "Unarchive" : "Archive") { hub.archive(chat, !chat.archived) }
+        Button("Delete…", role: .destructive) { deleting = chat }
+    }
+
+    // MARK: Automations
+
+    private var automationList: some View {
+        List(selection: Binding(get: { model.automationDraft == nil ? model.selectedAutomationID : nil },
+                                set: { id in
+                                    model.automationDraft = nil
+                                    model.selectedAutomationID = id
+                                })) {
+            ForEach(hub.automations) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: HubFormat.symbol(for: item.automation.trigger))
+                            .foregroundStyle(item.automation.enabled ? Color.accentColor : .secondary)
+                            .frame(width: 16)
+                        Text(item.automation.name).fontWeight(.medium).lineLimit(1)
+                        Spacer(minLength: 4)
+                        SidebarRunBadge(run: item.lastRun, running: item.isRunning)
+                    }
+                    Text(HubFormat.triggerSummary(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .padding(.leading, 22)
+                }
+                .padding(.vertical, 2)
+                .tag(item.id)
+                .contextMenu {
+                    Button("Run Now") { hub.runAutomation(item) }
+                    Button(item.automation.enabled ? "Pause" : "Resume") { hub.setAutomation(item, enabled: !item.automation.enabled) }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .overlay {
+            if hub.automations.isEmpty { Text("No automations yet").foregroundStyle(.secondary) }
+        }
+    }
+}
+
+struct SidebarChatRow: View {
+    let chat: ChatSession
+    let waiting: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack {
+                if chat.status == .running && !waiting {
+                    ProgressView().controlSize(.small).scaleEffect(0.8)
+                } else {
+                    AgentIcon(kind: chat.provider.agentKind, size: 16)
+                }
+            }
+            .frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(chat.title).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 2)
+            if waiting {
+                Image(systemName: "hand.raised.fill").foregroundStyle(.orange).help("Waiting for your approval")
+            } else if chat.status == .error {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(chat.lastError ?? "Error")
+            } else if chat.archived {
+                Image(systemName: "archivebox").foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 1)
+    }
+
+    private var subtitle: String {
+        [chat.provider.displayName, chat.origin == .automation ? "automation" : (chat.origin == .mcp ? "started by an agent" : nil),
+         HubFormat.relative(chat.updatedAt)].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+struct SidebarRunBadge: View {
+    let run: AutomationRun?
+    let running: Bool
+
+    var body: some View {
+        if running {
+            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+        } else if let run {
+            Image(systemName: HubFormat.symbol(for: run.status))
+                .foregroundStyle(HubFormat.color(for: run.status))
+                .help("Last run: \(HubFormat.title(for: run.status)), \(HubFormat.relative(run.finishedAt ?? run.startedAt))")
+        }
+    }
+}
+
+struct SidebarSearchField: NSViewRepresentable {
+    @Binding var text: String
+    var placeholder: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.placeholderString = placeholder
+        field.delegate = context.coordinator
+        field.controlSize = .regular
+        field.sendsSearchStringImmediately = true
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        if field.stringValue != text { field.stringValue = text }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        let text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSSearchField { text.wrappedValue = field.stringValue }
+        }
+    }
+}

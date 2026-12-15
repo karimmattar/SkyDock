@@ -56,6 +56,7 @@ enum SnapshotRenderer {
         settings.prefs.onboardingCompleted = true
         // Rendering must never play a sound or tap the trackpad.
         settings.prefs.soundEffects = false
+        settings.prefs.agentSound = false
         settings.prefs.hapticFeedback = false
         let services = AppServices(settings: settings)
 
@@ -97,13 +98,11 @@ enum SnapshotRenderer {
                                             body: "Finished in 2m 14s · web-dashboard", style: .success, duration: 60,
                                             actionTitle: "Show", action: .custom("noop")))
         }))
-        scenarios.append(Scenario("05-compact-agent", notched, {
-            services.activities.dismissBanner()
-            services.agents.loadDemo()
-        }))
         for (index, tab) in DockTab.defaultOrder.enumerated() where tab != .mirror {
             scenarios.append(Scenario(String(format: "%02d-expanded-%@", 10 + index, tab.rawValue), notched, {
+                if index == 0 { services.activities.dismissBanner() }
                 if tab == .timer { services.timers.start(seconds: 18 * 60 + 42, label: "Focus") }
+                if tab == .agents { services.hub.loadDemo(approval: false) }
                 if tab == .notes { services.notes.text = "# Today\n- [ ] review PR #42\n- [x] deploy staging\n\nssh prod-api 'tail -f /var/log/app.log'" }
                 services.dock.expand(tab: tab, screen: displayID)
             }))
@@ -117,6 +116,25 @@ enum SnapshotRenderer {
         scenarios.append(Scenario("32-expanded-large-clipboard", notched, {
             services.settings.prefs.islandSize = .large
             services.dock.expand(tab: .clipboard, screen: displayID)
+        }))
+        // The agent hub: the compact pill, an approval, the Agents tab and a finished task.
+        scenarios.append(Scenario("33-compact-agent-hub", notched, hovering: true, {
+            services.settings.prefs.islandSize = .regular
+            services.dock.collapse()
+            services.activities.clearAll()
+            services.settings.prefs.agentHubEnabled = true
+            services.hub.loadDemo(approval: false)
+        }))
+        scenarios.append(Scenario("34-approval", notched, {
+            services.hub.loadDemo(approval: true)
+        }))
+        scenarios.append(Scenario("35-expanded-agents-hub", notched, {
+            services.hub.loadDemo(approval: false)
+            services.dock.expand(tab: .agents, screen: displayID)
+        }))
+        scenarios.append(Scenario("36-banner-agent-finished", notched, {
+            services.dock.collapse()
+            services.hub.loadDemo(approval: false, finished: true)
         }))
 
         if showcase {
@@ -168,6 +186,33 @@ enum SnapshotRenderer {
                     .frame(width: settingsSize.width, height: settingsSize.height)
                     .background(Color(nsColor: .windowBackgroundColor)),
                 size: settingsSize, to: directory.appendingPathComponent("55-settings-general-dark.png"), appearance: .darkAqua)
+        // The Agents window: a chat waiting on an approval, an automation, and the New Chat sheet.
+        services.settings.prefs.agentHubEnabled = true
+        services.hub.loadDemo(approval: true)
+        let hubSize = CGSize(width: 1040, height: 700)
+        var hubWindows: [(name: String, model: HubWindowModel, dark: Bool)] = []
+        let chatModel = HubWindowModel()
+        chatModel.selectedChatID = services.hub.chats.first?.id
+        hubWindows.append(("91-hub-chat-dark", chatModel, true))
+        let automationModel = HubWindowModel()
+        automationModel.section = .automations
+        automationModel.selectedAutomationID = services.hub.automations.first?.id
+        hubWindows.append(("92-hub-automation", automationModel, false))
+        for window in hubWindows {
+            let view = HubWindowView(model: window.model, hub: services.hub)
+                .environmentObject(services.settings)
+                .environmentObject(services)
+                .frame(width: hubSize.width, height: hubSize.height)
+                .background(Color(nsColor: .windowBackgroundColor))
+            capture(view, size: hubSize, to: directory.appendingPathComponent("\(window.name).png"),
+                    appearance: window.dark ? .darkAqua : .aqua)
+        }
+        let newChat = NewChatSheet(draft: NewChatDraft(folder: "/Users/dev/web-dashboard", attachments: []), hub: services.hub) { _ in }
+            .environmentObject(services.settings)
+            .environmentObject(services)
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(newChat, size: fittingSize(of: newChat, width: 520), to: directory.appendingPathComponent("93-hub-new-chat.png"))
+        services.hub.loadDemo(approval: false)
         // Uninstall: the confirmation, a run that needs attention, and Erase in Dark Mode.
         let sheets: [(name: String, phase: UninstallService.Phase, mode: UninstallService.Mode, dark: Bool)] = [
             ("56-uninstall-confirm", .idle, .uninstall, false),
@@ -251,7 +296,7 @@ enum SnapshotRenderer {
         // too long to type-check, and the build fails.
         var rendered: Int = scenarios.count + sheets.count + tourCount
         rendered += SettingsSection.allCases.count + 1
-        rendered += bars.count + desktopBars
+        rendered += bars.count + desktopBars + hubWindows.count + 1
         print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 
@@ -321,12 +366,6 @@ enum SnapshotRenderer {
                 reset()
                 send(IPCCommand.activityUpdate, ["id": "deploy", "title": "Deploying api", "subtitle": "Step 3 of 5",
                                                  "progress": "0.6"])
-            },
-            Scenario("81-banner-agent", notched) {
-                reset()
-                send(IPCCommand.agent, ["agent": "claude", "state": "waiting", "session": "demo",
-                                        "cwd": "/Users/demo/src/web-dashboard",
-                                        "message": "Claude needs your permission to use Bash"])
             },
             Scenario("82-banner-dev-server", notched) {
                 reset()

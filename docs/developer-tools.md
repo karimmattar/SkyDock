@@ -77,4 +77,4 @@ None.
 
 ---
 
-← [System monitor](system.md) · [User Guide](README.md) · [AI coding agents](ai-agents.md) →
+← [System monitor](system.md) · [User Guide](README.md) · [AI usage & limits](ai-agents.md) →

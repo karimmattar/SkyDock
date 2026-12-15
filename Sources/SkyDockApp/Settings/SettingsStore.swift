@@ -93,7 +93,7 @@ final class SettingsStore: ObservableObject {
         alert.alertStyle = .warning
         alert.messageText = "Import Quick Actions from “\(fileName)”?"
         let shown = actions.prefix(6).map { action in
-            "• \(action.title) — \(action.kind.title): \(AgentHookParser.summarize(action.value, limit: 70))"
+            "• \(action.title) — \(action.kind.title): \(Format.summarize(action.value, limit: 70))"
         }
         let more = actions.count > shown.count ? ["…and \(actions.count - shown.count) more"] : []
         alert.informativeText = "These settings add actions that run when you click them. "

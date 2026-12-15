@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import SkyDockKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, timers, actions, shortcuts, permissions, storage, about
+    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, agentHub, timers, actions, shortcuts, permissions, storage, about
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard"
         case .developer: return "Developer"
         case .agents: return "AI Agents"
+        case .agentHub: return "Agent Hub"
         case .timers: return "Timers"
         case .actions: return "Quick Actions"
         case .shortcuts: return "Shortcuts"
@@ -38,6 +39,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .clipboard: return "doc.on.clipboard"
         case .developer: return "terminal"
         case .agents: return "sparkles"
+        case .agentHub: return "bubble.left.and.text.bubble.right"
         case .timers: return "timer"
         case .actions: return "bolt"
         case .shortcuts: return "keyboard"
@@ -58,6 +60,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .clipboard: return "doc.on.clipboard.fill"
         case .developer: return "terminal.fill"
         case .agents: return "sparkles"
+        case .agentHub: return "bubble.left.and.text.bubble.right.fill"
         case .timers: return "timer"
         case .actions: return "bolt.fill"
         case .shortcuts: return "keyboard.fill"
@@ -78,7 +81,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         // A part's page wears the part's color.
         case .clipboard: return FeatureArea.clipboard.tint
         case .developer: return FeatureArea.dev.tint
-        case .agents: return FeatureArea.agents.tint
+        case .agents, .agentHub: return FeatureArea.agents.tint
         case .timers: return FeatureArea.timers.tint
         case .actions: return FeatureArea.actions.tint
         case .shortcuts: return Color(nsColor: .systemGray)
@@ -182,7 +185,8 @@ struct SettingsView: View {
         case .activities: ActivitiesSettings()
         case .clipboard: ClipboardSettings()
         case .developer: DeveloperSettings()
-        case .agents: AgentSettings(agents: services.agents)
+        case .agents: AgentSettings()
+        case .agentHub: AgentHubSettings(hub: services.hub)
         case .timers: TimerSettings()
         case .actions: QuickActionsSettings()
         case .shortcuts: ShortcutSettings()
@@ -354,7 +358,7 @@ struct GeneralSettings: View {
                           isOn: $settings.prefs.hideInFullscreen)
             }
             SettingsGroup(title: "Command-line tool",
-                          footer: "The skydock command lets scripts, shells and AI agents talk to the island: skydock notify, skydock run, skydock timer, skydock agent-hook…") {
+                          footer: "The skydock command lets scripts, shells and AI agents talk to the island: skydock notify, skydock run, skydock timer, skydock chat…") {
                 SettingRow(title: cliPath == nil ? "Not installed" : "Installed at \(cliPath!)",
                            subtitle: cliMessage) {
                     if cliPath == nil {
@@ -698,7 +702,7 @@ struct DeveloperSettings: View {
     }
 
     private var setupLine: String {
-        let quoted = HookInstaller.shellQuote(cliPath)
+        let quoted = Format.shellQuoted(cliPath)
         switch shell {
         case .zsh: return "eval \"$(\(quoted) shell-init zsh)\"   # ~/.zshrc"
         case .bash: return "eval \"$(\(quoted) shell-init bash)\"   # ~/.bashrc"
@@ -721,37 +725,12 @@ struct DeveloperSettings: View {
 // MARK: - Agents
 
 struct AgentSettings: View {
-    @ObservedObject var agents: AgentService
     @EnvironmentObject var settings: SettingsStore
-    @State private var message: String?
-    @State private var busy: AgentKind?
 
     var body: some View {
         SettingsPage {
-            SettingsGroup(title: "Hooks", footer: message ?? "Hooks finish within 2 seconds and never block your agent, even when SkyDock isn't running. Your other settings are kept, and the file is backed up first.") {
-                ForEach([AgentKind.claude, .codex, .gemini], id: \.self) { agent in
-                    SettingRow(title: agent.displayName, subtitle: location(agent)) {
-                        if busy == agent {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Toggle(agent.displayName, isOn: Binding(get: { agents.installed[agent] ?? false }, set: { install in
-                                busy = agent
-                                agents.setHooks(agent, installed: install) { _, text in
-                                    busy = nil
-                                    message = text
-                                }
-                            }))
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                        }
-                    }
-                }
-                SettingRow(title: "Other agents (Cursor, Aider, opencode, Copilot…)",
-                           subtitle: "In the agent's hook or notification settings, run skydock agent-hook <name> with the event JSON on stdin.") {
-                    EmptyView()
-                }
-            }
-            SettingsGroup(title: "Notifications") {
+            SettingsGroup(title: "Notifications",
+                          footer: "For chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → Agent Hub.") {
                 ToggleRow(title: "When an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
                 ToggleRow(title: "When an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
                 ToggleRow(title: "Play a sound", isOn: $settings.prefs.agentSound)
@@ -766,16 +745,6 @@ struct AgentSettings: View {
                           isOn: $settings.prefs.agentLimitWarnings)
                     .disabled(!settings.prefs.agentUsageEnabled)
             }
-        }
-        .onAppear { agents.refreshInstallState() }
-    }
-
-    private func location(_ agent: AgentKind) -> String {
-        switch agent {
-        case .claude: return "~/.claude/settings.json"
-        case .codex: return "~/.codex/config.toml (notify)"
-        case .gemini: return "~/.gemini/settings.json"
-        default: return ""
         }
     }
 }

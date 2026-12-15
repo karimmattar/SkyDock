@@ -94,8 +94,24 @@ while or when the screen locks. [More about Clipboard →](clipboard.md#settings
 
 ## AI Agents
 
-Hook switches for Claude Code, Codex and Gemini CLI, when to notify you, and the usage panel
-with its limit warning. [More about AI agents →](ai-agents.md)
+When to notify you about Agent Hub chats, and the usage panel with its limit warning.
+[More about AI usage →](ai-agents.md)
+
+## Agent Hub
+
+<p align="center"><img src="images/settings-agent-hub.png" width="680" alt="SkyDock Settings, Agent Hub page"></p>
+
+- **Run agents from SkyDock**, and the agent service's status, with **Restart** and **Show Log**.
+- **Agents**: whether Claude, GPT, Gemini and Antigravity are ready, **Check**, their API keys,
+  and the **Default model** new chats and automations start with. Beside the agents SkyDock
+  installs: the version, its progress, and **Install**, **Update** or **Try Again**.
+- **Install and update agents for me**: on by default. Off, SkyDock installs an agent only when
+  you click **Install**.
+- **Approvals**: keyboard shortcuts, a sound when an agent asks, and a banner when one finishes.
+- **MCP tools**: SkyDock's own tools for other apps, your MCP servers, profiles and secrets.
+- **Remote agents**, and sharing your automations with other agents over A2A.
+
+[More about the Agent Hub →](agent-hub.md)
 
 ## Timers
 

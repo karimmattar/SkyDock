@@ -61,6 +61,12 @@ struct IslandRootView: View {
                     .transition(DS.Motion.appear(scale: 0.94, reduceMotion: reduceMotion))
                     .id(banner.id)
             }
+        case .approval:
+            if let prompt = activities.approval {
+                ApprovalCardView(model: model, prompt: prompt, hub: services.hub)
+                    .transition(DS.Motion.appear(scale: 0.94, reduceMotion: reduceMotion))
+                    .id(prompt.request.id)
+            }
         case .expanded:
             ExpandedIslandView(model: model)
                 .transition(DS.Motion.appear(scale: 0.96, reduceMotion: reduceMotion))
@@ -74,6 +80,8 @@ struct IslandRootView: View {
         switch model.mode {
         case .expanded, .banner:
             return (settings.prefs.showShadow ? Color.black.opacity(0.35) : .clear, 5)
+        case .approval:
+            return (Color.warning.opacity(0.45), 10)
         case .compact:
             return (activities.current?.glow?.opacity(0.55) ?? .clear, 10)
         default:
@@ -109,6 +117,12 @@ struct IslandRootView: View {
         }
         group.notify(queue: .main) {
             guard !urls.isEmpty else { return }
+            // On the Agents tab, dropped files start a chat with them attached.
+            if settings.prefs.agentHubEnabled, dock.isExpanded, dock.selectedTab == .agents {
+                dock.isFileDragActive = false
+                services.hub.compose(with: urls)
+                return
+            }
             services.shelf.add(urls)
             dock.isFileDragActive = false
             if !dock.isExpanded { dock.expand(tab: .shelf, screen: model.displayID) } else { dock.select(.shelf) }
@@ -144,12 +158,13 @@ struct CompactActivityView: View {
 
     var body: some View {
         let height = model.notchHeight
+        let ear = activity.earWidth ?? NotchViewModel.earWidth
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 // Padding goes inside the ear width: the island reserves exactly `earWidth` per side.
                 ActivityLeadingView(leading: activity.leading, size: min(22, height - 10))
                     .padding(.leading, 12)
-                    .frame(width: NotchViewModel.earWidth, alignment: .leading)
+                    .frame(width: ear, alignment: .leading)
                 Spacer(minLength: model.geometry.hasHardwareNotch ? model.notchWidth : 0)
                 HStack(spacing: 4) {
                     if extraCount > 0 {
@@ -158,7 +173,7 @@ struct CompactActivityView: View {
                     ActivityTrailingView(trailing: activity.trailing, size: min(22, height - 10))
                 }
                 .padding(.trailing, 12)
-                .frame(width: NotchViewModel.earWidth, alignment: .trailing)
+                .frame(width: ear, alignment: .trailing)
             }
             .frame(height: height)
 
@@ -251,7 +266,7 @@ struct ExpandedIslandView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DockHeader(model: model, agents: services.agents, timers: services.timers, shelf: services.shelf)
+            DockHeader(model: model, hub: services.hub, timers: services.timers, shelf: services.shelf)
                 .frame(height: DockBarMetrics.rowHeight(notchHeight: model.notchHeight))
             // The same space on the sides and the bottom, measured from the island's body
             // (inside the ears), so card corners sit concentric with the island's.
@@ -271,7 +286,7 @@ struct ExpandedIslandView: View {
             case .shelf: ShelfTab(shelf: services.shelf, model: model)
             case .clipboard: ClipboardTab(clipboard: services.clipboard)
             case .dev: DevTab(ports: services.ports, ssh: services.ssh, awake: services.awake)
-            case .agents: AgentsTab(agents: services.agents, usage: services.usage)
+            case .agents: AgentsTab(usage: services.usage, hub: services.hub)
             case .timer: TimerTab(timers: services.timers)
             case .system: SystemTab(system: services.system, battery: services.battery)
             case .actions: ActionsTab(quickActions: services.quickActions)
@@ -289,7 +304,7 @@ struct DockHeader: View {
     @ObservedObject var model: NotchViewModel
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var dock: DockController
-    @ObservedObject var agents: AgentService
+    @ObservedObject var hub: AgentHub
     @ObservedObject var timers: TimerService
     @ObservedObject var shelf: ShelfStore
     @Namespace private var selection
@@ -372,8 +387,8 @@ struct DockHeader: View {
     private func badgeColor(for tab: DockTab) -> Color? {
         switch tab {
         case .agents:
-            if agents.sessions.contains(where: { $0.state == .waiting || $0.state == .error }) { return .warning }
-            if agents.sessions.contains(where: { $0.state == .working }) { return DockTab.agents.tint }
+            if hub.waitingCount > 0 { return .warning }
+            if hub.runningCount > 0 { return DockTab.agents.tint }
             return nil
         case .timer:
             return timers.countdown != nil || timers.stopwatchRunning ? DockTab.timer.tint : nil

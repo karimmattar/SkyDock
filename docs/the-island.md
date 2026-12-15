@@ -47,7 +47,7 @@ telling you it's about to open.
   Notes** and **Mirror**. Click one to switch.
 - **When you opened the island with <kbd>⌃⌥Space</kbd>**, press <kbd>⌘1</kbd>…<kbd>⌘9</kbd> to
   switch tabs, <kbd>⌘,</kbd> for Settings and <kbd>Esc</kbd> or <kbd>⌘W</kbd> to close.
-- **A dot on a tab** means something is waiting: yellow on Agents when an agent needs you, a
+- **A dot on a tab** means something is waiting: yellow on Agents when an Agent Hub chat needs you, a
   colored dot on Timer while a timer runs, and a gray dot on Shelf while files are parked
   there.
 

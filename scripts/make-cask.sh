@@ -55,8 +55,8 @@ cask "skydock" do
 
   uninstall quit: "app.skydock.SkyDock"
 
-  # SkyDock's own uninstaller (SkyDock.app --uninstall) also removes its agent hooks and shell
-  # setup; zap removes what it keeps on this Mac.
+  # SkyDock's own uninstaller (SkyDock.app --uninstall) also removes its shell setup and any
+  # coding-agent hooks an earlier version added; zap removes what it keeps on this Mac.
   zap trash: [
     "~/Library/Application Support/SkyDock",
     "~/Library/Caches/app.skydock.SkyDock",

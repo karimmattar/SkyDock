@@ -20,7 +20,8 @@ final class AppServices: ObservableObject {
     let ports: PortsService
     let ssh = SSHService()
     let awake: KeepAwakeService
-    let agents: AgentService
+    /// Chats, approvals and automations from SkyDock's agent service.
+    let hub: AgentHub
     let usage: UsageService
     let hud: HUDService
     let camera = CameraService()
@@ -35,6 +36,7 @@ final class AppServices: ObservableObject {
 
     lazy var router = CommandRouter(services: self)
     lazy var commandBar = CommandBarController(services: self)
+    lazy var hubWindow = HubWindowController(services: self)
     private(set) var coordinator: ScreenCoordinator?
     private var ipcServer: UnixSocketServer?
     private var cancellables = Set<AnyCancellable>()
@@ -59,7 +61,7 @@ final class AppServices: ObservableObject {
         battery = BatteryMonitor(activities: activities, settings: settings)
         ports = PortsService(activities: activities, settings: settings)
         awake = KeepAwakeService(activities: activities, settings: settings)
-        agents = AgentService(activities: activities, settings: settings)
+        hub = AgentHub(activities: activities, settings: settings)
         usage = UsageService(settings: settings, activities: activities)
         systemActions = SystemActions(activities: activities, settings: settings, permissions: permissions)
         systemAlerts = SystemAlerts(activities: activities, settings: settings)
@@ -67,7 +69,17 @@ final class AppServices: ObservableObject {
         quickActions = QuickActionsService(activities: activities, settings: settings)
         applyActivitySettings(settings.prefs)
         activities.actionHandler = { [weak self] action in self?.perform(action) }
-        agents.onTurnFinished = { [weak usage] in usage?.agentFinishedTurn() }
+        hub.onTurnFinished = { [weak usage] in usage?.agentFinishedTurn() }
+        hub.openChatHandler = { [weak self] id in self?.hubWindow.showChat(id) }
+        hub.composeHandler = { [weak self] urls in self?.hubWindow.compose(urls) }
+        hub.attachHandler = { [weak self] id, urls in self?.hubWindow.attach(urls, to: id) }
+        hub.openAutomationsHandler = { [weak self] id in self?.hubWindow.showAutomation(id) }
+        hub.onAutomationsChanged = { [weak self] items in self?.registerAutomationHotkeys(items) }
+        // Uninstalling stops the agent service; the hub must not reconnect and start it again.
+        uninstaller.willStart = { [weak self] in
+            self?.hub.stop(stopService: false)
+            self?.hotkeys.registerAutomations([])
+        }
     }
 
     /// Starts all background services and the notch windows.
@@ -78,7 +90,8 @@ final class AppServices: ObservableObject {
         calendar.start()
         battery.start()
         ports.start()
-        agents.start()
+        removeLegacyAgentHooks()
+        if settings.prefs.agentHubEnabled { hub.start() }
         hud.start()
         systemAlerts.start()
         ssh.reload()
@@ -108,9 +121,21 @@ final class AppServices: ObservableObject {
             case .clipboard: self.dock.toggle(tab: .clipboard, keyboard: true)
             case .commandBar: self.showCommandBar()
             case .plainPaste: self.clipboard.pasteAsPlainText()
+            case .allowOnce: self.hub.respondToFront(.allowOnce)
+            case .allowSession: self.hub.respondToFront(.allowSession)
+            case .deny: self.hub.respondToFront(.deny)
             }
         }
+        hotkeys.automationHandler = { [weak self] id in
+            guard let self, let item = self.hub.automations.first(where: { $0.id == id }) else { return }
+            self.hub.runAutomation(item, trigger: "hotkey")
+        }
         registerHotkeys(settings.prefs)
+        // The approval card's shortcuts exist only while the card is on screen.
+        activities.$approvalVisible
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.updateApprovalHotkeys() }
+            .store(in: &cancellables)
 
         updates.checkIfDue(enabled: settings.prefs.checkForUpdates)
         let timer = Timer(timeInterval: 6 * 3600, repeats: true) { [weak self] _ in
@@ -139,7 +164,22 @@ final class AppServices: ObservableObject {
 
     // MARK: Wiring
 
-    /// Serves the `skydock` CLI, shell integration and agent hooks. Requests are decoded on
+    /// SkyDock 2.0 and earlier added hooks to coding agents' settings to show terminal sessions
+    /// in the notch; the Agent Hub replaced them. Takes them out, off the main thread.
+    private func removeLegacyAgentHooks() {
+        DispatchQueue.global(qos: .utility).async {
+            let result = Uninstaller.removeLegacyAgentHooks(home: NSHomeDirectory(),
+                                                            environment: ProcessInfo.processInfo.environment)
+            for config in result.removed {
+                Log.app.info("Removed SkyDock's old hooks from \(config.path, privacy: .public)")
+            }
+            for failure in result.failures {
+                Log.app.error("Couldn't remove SkyDock's old hooks from \(failure.path, privacy: .public): \(String(describing: failure.error), privacy: .public)")
+            }
+        }
+    }
+
+    /// Serves the `skydock` CLI and shell integration. Requests are decoded on
     /// the server's queue and handled on the main thread, where all app state lives.
     private func startIPC() {
         let server = UnixSocketServer(path: IPC.socketPath()) { [weak self] request in
@@ -203,6 +243,18 @@ final class AppServices: ObservableObject {
         if old.agentUsageEnabled != new.agentUsageEnabled {
             usage.settingsChanged()
         }
+        if old.agentHubEnabled != new.agentHubEnabled {
+            if new.agentHubEnabled {
+                hub.start()
+            } else {
+                hub.stop(stopService: true)
+                hotkeys.registerAutomations([])
+            }
+        }
+        if old.permissionHotkeysEnabled != new.permissionHotkeysEnabled || old.agentHubEnabled != new.agentHubEnabled {
+            updateApprovalHotkeys()
+        }
+        hub.settingsChanged()
         if old.meetingLeadMinutes != new.meetingLeadMinutes {
             calendar.reload()
         }
@@ -223,6 +275,31 @@ final class AppServices: ObservableObject {
         hotkeys.register(.clipboard, combo: prefs.clipboardHotkeyEnabled ? prefs.clipboardHotkey : nil)
         hotkeys.register(.commandBar, combo: prefs.commandBarHotkeyEnabled ? prefs.commandBarHotkey : nil)
         hotkeys.register(.plainPaste, combo: prefs.plainPasteHotkeyEnabled ? prefs.plainPasteHotkey : nil)
+    }
+
+    private func updateApprovalHotkeys() {
+        let prefs = settings.prefs
+        let live = prefs.agentHubEnabled && prefs.permissionHotkeysEnabled && activities.approvalVisible
+        let returnKey: UInt32 = 36, deleteKey: UInt32 = 51
+        hotkeys.register(.allowOnce, combo: live ? KeyCombo(keyCode: returnKey, modifiers: KeyCombo.command) : nil)
+        hotkeys.register(.allowSession, combo: live ? KeyCombo(keyCode: returnKey, modifiers: KeyCombo.command | KeyCombo.shift) : nil)
+        hotkeys.register(.deny, combo: live ? KeyCombo(keyCode: deleteKey, modifiers: KeyCombo.command) : nil)
+    }
+
+    /// Automations with a keyboard-shortcut trigger.
+    private func registerAutomationHotkeys(_ items: [HubAutomation]) {
+        guard settings.prefs.agentHubEnabled else {
+            hotkeys.registerAutomations([])
+            return
+        }
+        let shortcuts = items.compactMap { item -> (automationID: String, combo: KeyCombo)? in
+            let automation = item.automation
+            guard automation.enabled, automation.trigger == .hotkey,
+                  let code = automation.triggerConfig["keyCode"]?.intValue,
+                  let modifiers = automation.triggerConfig["modifiers"]?.intValue else { return nil }
+            return (automation.id, KeyCombo(keyCode: UInt32(code), modifiers: UInt32(modifiers)))
+        }
+        hotkeys.registerAutomations(shortcuts)
     }
 
     /// Opens the Command Bar (closing the island first, so the two never compete for keys).
@@ -269,6 +346,8 @@ final class AppServices: ObservableObject {
             case ShelfStore.undoClearAction: shelf.undoClear()
             case "awake.stop": awake.stop()
             case "media.open": nowPlaying.openPlayerApp()
+            case _ where name.hasPrefix("hub.view:"):
+                hubWindow.showChat(String(name.dropFirst("hub.view:".count)))
             case _ where name.hasPrefix("activate:"):
                 let bundleID = String(name.dropFirst("activate:".count))
                 if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {

@@ -14,7 +14,7 @@ struct StorageSettings: View {
     var body: some View {
         SettingsPage {
             SettingsGroup(title: "Stored on this Mac",
-                          footer: "Other accounts on this Mac can't read it. Nothing leaves this Mac except the optional update check and Spotify album art.") {
+                          footer: "Other accounts on this Mac can't read it. Nothing leaves this Mac except the optional update check, Spotify album art and, with the Agent Hub on, what your agents send to their providers and the agents SkyDock downloads.") {
                 if dataRows.isEmpty {
                     Text("Nothing stored yet.").foregroundStyle(.secondary)
                 }
@@ -35,8 +35,10 @@ struct StorageSettings: View {
                 statusRow("Open at Login", uninstaller.loginItemEnabled ? "On" : "Off")
                 statusRow("The skydock command", uninstaller.inventory.commandLineLinks.isEmpty
                           ? "Not installed" : uninstaller.inventory.commandLineLinks.joined(separator: ", "))
-                statusRow("Coding-agent hooks", uninstaller.inventory.agentHooks.isEmpty
-                          ? "None" : uninstaller.inventory.agentHooks.map(\.agent.displayName).joined(separator: ", "))
+                if !uninstaller.inventory.agentHooks.isEmpty {
+                    // Left by SkyDock 2.0 or earlier; removed at launch unless the file couldn't be edited.
+                    statusRow("Old coding-agent hooks", uninstaller.inventory.agentHooks.map(\.agent.displayName).joined(separator: ", "))
+                }
                 statusRow("Shell setup", shellSummary)
             }
             SettingsGroup(title: "Settings") {
@@ -92,6 +94,7 @@ struct StorageSettings: View {
             ("preferences", Uninstaller.DataLocation.Kind.preferences.title, [.preferences]),
             ("caches", "Caches and window positions", [.caches, .networkStorage, .webData, .windowState]),
             ("crashReports", Uninstaller.DataLocation.Kind.crashReports.title, [.crashReports]),
+            ("agentHub", Uninstaller.DataLocation.Kind.agentHub.title, [.agentHub]),
             ("agentBackups", Uninstaller.DataLocation.Kind.agentBackups.title, [.agentBackups]),
         ]
         for group in groups {
@@ -223,7 +226,9 @@ struct UninstallSheet: View {
             .overlay(RoundedRectangle.continuous(DS.Radius.group).stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
 
             if !service.inventory.agentHooks.isEmpty || !service.inventory.shellSetup.isEmpty {
-                Text("Only SkyDock's own entries are taken out of your agent settings and shell files.")
+                Text(service.inventory.agentHooks.isEmpty
+                     ? "Only SkyDock's own lines are taken out of your shell files."
+                     : "Only SkyDock's own entries are taken out of your agent settings and shell files.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if mode == .uninstall, let blocker = service.trashBlocker {
@@ -250,8 +255,12 @@ struct UninstallSheet: View {
         func short(_ path: String) -> String { Uninstaller.abbreviatingHome(path, home: home) }
         var items: [Item] = []
         if !inventory.data.isEmpty {
-            items.append(Item(symbol: "externaldrive", title: "Clipboard history, shelf, notes and settings",
-                              detail: "\(Format.bytes(Double(inventory.dataBytes))) in \(inventory.data.count == 1 ? "1 place" : "\(inventory.data.count) places"), including caches and crash reports"))
+            let hub = inventory.data.contains { $0.kind == .agentHub }
+            let places = inventory.data.count == 1 ? "1 place" : "\(inventory.data.count) places"
+            items.append(Item(symbol: "externaldrive",
+                              title: hub ? "Clipboard history, shelf, notes, agent chats and settings" : "Clipboard history, shelf, notes and settings",
+                              detail: "\(Format.bytes(Double(inventory.dataBytes))) in \(places), including caches"
+                                + (hub ? ", crash reports and the Agent Hub's agents" : " and crash reports")))
         }
         if !inventory.agentHooks.isEmpty {
             let names = inventory.agentHooks.map(\.agent.displayName).joined(separator: " and ")

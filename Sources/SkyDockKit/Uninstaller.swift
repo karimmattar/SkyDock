@@ -16,11 +16,11 @@ public enum Uninstaller {
     /// A file or folder that only SkyDock uses.
     public struct DataLocation: Equatable {
         public enum Kind: String, CaseIterable {
-            case appData, preferences, caches, networkStorage, windowState, webData, crashReports, agentBackups
+            case appData, preferences, caches, networkStorage, windowState, webData, crashReports, agentBackups, agentHub
 
             public var title: String {
                 switch self {
-                case .appData: return "Clipboard history, shelf and notes"
+                case .appData: return "Clipboard history, shelf, notes and agent chats"
                 case .preferences: return "Settings"
                 case .caches: return "Caches"
                 case .networkStorage: return "Network cache"
@@ -28,6 +28,7 @@ public enum Uninstaller {
                 case .webData: return "Web data"
                 case .crashReports: return "Crash reports"
                 case .agentBackups: return "Agent settings backups"
+                case .agentHub: return "Agent Hub agents, worktrees and logs"
                 }
             }
         }
@@ -54,6 +55,7 @@ public enum Uninstaller {
             (.networkStorage, library + "/HTTPStorages/" + bundleIdentifier + ".binarycookies"),
             (.windowState, library + "/Saved Application State/" + bundleIdentifier + ".savedState"),
             (.webData, library + "/WebKit/" + bundleIdentifier),
+            (.agentHub, home + "/" + SkyDockHome.directoryName),
         ]
     }
 
@@ -150,7 +152,7 @@ public enum Uninstaller {
 
     // MARK: Coding-agent hooks
 
-    /// A coding agent's config file that SkyDock may have added hooks to.
+    /// A coding agent's config file that an earlier SkyDock may have added hooks to.
     public struct AgentConfig: Equatable {
         public let agent: AgentKind
         public let path: String
@@ -160,7 +162,7 @@ public enum Uninstaller {
             self.path = path
         }
 
-        /// The copy `skydock install-hooks` keeps of the file as it was before SkyDock first changed it.
+        /// The copy earlier versions kept of the file as it was before SkyDock first changed it.
         public var backupPath: String { path + ".skydock-backup" }
     }
 
@@ -193,12 +195,12 @@ public enum Uninstaller {
     public static func removingHooks(from text: String, agent: AgentKind) -> String? {
         switch agent {
         case .codex:
-            let updated = HookInstaller.uninstallCodex(config: text)
+            let updated = LegacyAgentHooks.uninstallCodex(config: text)
             return updated == text ? nil : updated
         case .claude, .gemini:
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let document = try? JSONParser.parse(text) else { return nil }
-            let updated = HookInstaller.uninstall(from: document, events: HookInstaller.events(for: agent))
+            let updated = LegacyAgentHooks.uninstall(from: document, events: LegacyAgentHooks.events(for: agent))
             return updated == document ? nil : JSONFormatter.string(from: updated) + "\n"
         default:
             return nil
@@ -378,6 +380,19 @@ public enum Uninstaller {
             }
         }
         return failures
+    }
+
+    /// Takes out the hooks SkyDock 2.0 and earlier put in coding agents' settings; the app does
+    /// this when it starts. Reads three small files and writes only those with a SkyDock hook.
+    @discardableResult
+    public static func removeLegacyAgentHooks(home: String, environment: [String: String])
+        -> (removed: [AgentConfig], failures: [(path: String, error: Error)]) {
+        let found = agentConfigs(home: home, environment: environment).filter { config in
+            guard let text = try? String(contentsOfFile: config.path, encoding: .utf8) else { return false }
+            return removingHooks(from: text, agent: config.agent) != nil
+        }
+        let failures = removeAgentHooks(found)
+        return (found.filter { config in !failures.contains { $0.path == config.path } }, failures)
     }
 
     /// Removes SkyDock's setup lines from each shell file. Returns the files that could not be changed.

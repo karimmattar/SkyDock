@@ -1,11 +1,12 @@
 import AppKit
+import Security
 import ServiceManagement
 import SkyDockKit
 
 /// Removes SkyDock from this Mac, or erases everything it stored and starts it fresh.
 ///
-/// While the app runs it undoes what it added (Open at Login, the `skydock` link, coding-agent
-/// hooks, shell setup lines, privacy permissions) and, when uninstalling, moves itself to the
+/// While the app runs it undoes what it added (Open at Login, the `skydock` link, hooks earlier
+/// versions put in coding agents' settings, shell setup lines, privacy permissions) and, when uninstalling, moves itself to the
 /// Trash. Then a detached cleanup waits for the app to quit and deletes its data, so nothing it
 /// saves on the way out survives. See `Uninstaller` for the parts that run anywhere.
 final class UninstallService: ObservableObject {
@@ -15,14 +16,15 @@ final class UninstallService: ObservableObject {
     }
 
     enum Step: String, CaseIterable, Identifiable {
-        case loginItem, commandLine, agentHooks, shellSetup, permissions, trash, data
+        case loginItem, agentService, commandLine, agentHooks, shellSetup, permissions, trash, data
         var id: String { rawValue }
 
         func title(for mode: Mode) -> String {
             switch self {
             case .loginItem: return "Turn off Open at Login"
+            case .agentService: return "Stop the agent service and remove its keys"
             case .commandLine: return "Remove the skydock command"
-            case .agentHooks: return "Remove coding-agent hooks"
+            case .agentHooks: return "Remove old coding-agent hooks"
             case .shellSetup: return "Remove shell setup lines"
             case .permissions: return "Reset privacy permissions"
             case .trash: return "Move SkyDock to the Trash"
@@ -95,8 +97,13 @@ final class UninstallService: ObservableObject {
 
     // MARK: Running
 
+    /// Runs on the main thread before any step, so nothing in the app (such as the agent hub
+    /// reconnecting) starts again what the steps are removing.
+    var willStart: (() -> Void)?
+
     func start(_ mode: Mode) {
         guard phase == .idle else { return }
+        willStart?()
         self.mode = mode
         isRemoving = true
         phase = .running
@@ -157,17 +164,15 @@ final class UninstallService: ObservableObject {
                 .init(kind: .preferences, path: library + "/Preferences/\(SkyDockInfo.bundleIdentifier).plist", bytes: 6_200),
                 .init(kind: .caches, path: library + "/Caches/\(SkyDockInfo.bundleIdentifier)", bytes: 1_240_000),
                 .init(kind: .windowState, path: library + "/Saved Application State/\(SkyDockInfo.bundleIdentifier).savedState", bytes: 9_800),
-                .init(kind: .agentBackups, path: home + "/.claude/settings.json.skydock-backup", bytes: 2_100),
+                .init(kind: .agentHub, path: home + "/.skydock", bytes: 868_000_000),
             ],
-            agentHooks: [.init(agent: .claude, path: home + "/.claude/settings.json"),
-                         .init(agent: .codex, path: home + "/.codex/config.toml")],
             shellSetup: [.init(path: home + "/.zshrc", lines: [#"eval "$(skydock shell-init zsh)""#], otherMentions: [])],
             commandLineLinks: ["/usr/local/bin/skydock"])
         loginItemEnabled = true
         mode = demoMode
         phase = demoPhase
         if demoPhase != .idle {
-            states = [.loginItem: .done, .commandLine: .done, .agentHooks: .done, .shellSetup: .done,
+            states = [.loginItem: .done, .commandLine: .done, .shellSetup: .done,
                       .permissions: .attention("Remove SkyDock in System Settings → Privacy & Security → Accessibility."),
                       .trash: .done, .data: .waiting]
             if demoMode == .erase { states[.trash] = nil }
@@ -208,11 +213,23 @@ struct UninstallRunner {
             }
         }
 
+        step(.agentService) {
+            let registered = DaemonLauncher.registration == .enabled || DaemonLauncher.registration == .requiresApproval
+            DaemonLauncher.unregister()
+            let wasRunning = (try? DaemonConnection.oneShot(DaemonMethod.shutdown, [:], timeout: 3)) != nil
+            // API keys and tokens the agent service saved in the Keychain.
+            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                        kSecAttrService as String: SkyDockHome.keychainService]
+            var removedKeys = false
+            while SecItemDelete(query as CFDictionary) == errSecSuccess { removedKeys = true }
+            return registered || wasRunning || removedKeys ? .done : .skipped
+        }
+
         step(.commandLine) {
             guard !inventory.commandLineLinks.isEmpty else { return .skipped }
             let left = inventory.commandLineLinks.filter { (try? FileManager.default.removeItem(atPath: $0)) == nil }
             guard !left.isEmpty else { return .done }
-            privileged.append((step: .commandLine, command: "rm -f -- " + left.map(HookInstaller.shellQuote).joined(separator: " ")))
+            privileged.append((step: .commandLine, command: "rm -f -- " + left.map(Format.shellQuoted).joined(separator: " ")))
             return .running
         }
 
@@ -254,7 +271,7 @@ struct UninstallRunner {
                     return .done
                 } catch {
                     let destination = Self.trashDestination(for: appURL, home: home)
-                    let q = HookInstaller.shellQuote
+                    let q = Format.shellQuoted
                     privileged.append((step: .trash, command: "mv -- \(q(appURL.path)) \(q(destination)) && chown -R \(q(NSUserName())) \(q(destination))"))
                     trashed = URL(fileURLWithPath: destination)
                     return .running
@@ -265,7 +282,7 @@ struct UninstallRunner {
         // One password prompt covers the rest: macOS keeps the authorization for a few minutes.
         for (step, command) in privileged {
             guard let administrator else {
-                report(step, .attention("Needs an administrator. Run: sudo sh -c \(HookInstaller.shellQuote(command))"))
+                report(step, .attention("Needs an administrator. Run: sudo sh -c \(Format.shellQuoted(command))"))
                 if step == .trash { trashed = nil }
                 continue
             }
@@ -366,6 +383,9 @@ extension UninstallRunner {
         }
         for link in inventory.commandLineLinks { print("  skydock command: \(link)") }
         if isLoginItemEnabled { print("  Open at Login") }
+        if DaemonLauncher.isAnswering(timeout: 1) || DaemonLauncher.registration == .enabled {
+            print("  The agent service (skydockd) and its Keychain items")
+        }
         print("  Privacy permissions")
         if appURL.pathExtension == "app" { print("  The app: \(short(appURL.path)) (moves to the Trash)") }
 

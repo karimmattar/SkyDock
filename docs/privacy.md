@@ -6,7 +6,11 @@ SkyDock is built to keep your information on your Mac.
 - **Nothing leaves your Mac** except an optional once-a-day check for a new version. It asks
   GitHub for the latest release, with no personal information. Turn it off in **Settings →
   General**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
-  Spotify's own app does.
+  Spotify's own app does. With the [Agent Hub](agent-hub.md) on, the agents you start talk to
+  their own providers, as they do in Terminal, and a remote agent you add sees the chats you start
+  with it. To install Claude Code, Codex and Gemini CLI, SkyDock downloads them from npm, and
+  Node.js from nodejs.org if your Mac needs it. Those downloads send no personal information.
+  [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli)
 - **Other accounts can't read your data.** Clipboard history, the Shelf and Notes are stored in
   your Library folder with permissions that keep other user accounts on the Mac out. Like any
   file in your Library, apps you run yourself can read them.
@@ -29,15 +33,18 @@ SkyDock is built to keep your information on your Mac.
 
 | What | Where |
 |---|---|
-| Clipboard history, Shelf and Notes | `~/Library/Application Support/SkyDock` |
+| Clipboard history, Shelf, Notes, and Agent Hub chats and automations | `~/Library/Application Support/SkyDock` |
 | Settings | `~/Library/Preferences/app.skydock.SkyDock.plist` |
 | Caches and window positions | Your Library's Caches and Saved Application State folders |
 | Crash reports, if any | `~/Library/Logs/DiagnosticReports` |
+| Agent Hub worktrees, the agent service's logs, the agents SkyDock installed, and adapters you put in `bin` | `~/.skydock` |
+| Agent Hub API keys and tokens | Your Keychain |
 
 It also lists anything SkyDock added to your Mac:
 - Open at Login.
 - The `skydock` command.
-- Coding-agent hooks, and the backups made before adding them.
+- Coding-agent hooks left by SkyDock 2.0 or earlier, and their backups. SkyDock removes the
+  hooks when it starts, so this is usually empty.
 - Shell lines for long-command alerts.
 
 <p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>
@@ -69,8 +76,9 @@ The thorough way, which leaves nothing behind:
 
 SkyDock then shows each step as it goes:
 - Turns off Open at Login.
-- Removes the `skydock` command, its hooks from your coding agents and its line from your
-  shell files. Your own settings in those files stay.
+- Stops the Agent Hub's agent service and removes its keys from your Keychain.
+- Removes the `skydock` command, any hooks an earlier SkyDock left in your coding agents and
+  its line from your shell files. Your own settings in those files stay.
 - Resets its privacy permissions.
 - Moves itself to the Trash.
 - Deletes its data the moment it quits.

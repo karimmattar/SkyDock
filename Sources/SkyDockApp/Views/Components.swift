@@ -35,6 +35,8 @@ struct ActivityLeadingView: View {
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+        case .providers(let badges):
+            ProviderBadgeRow(badges: badges, size: size)
         }
     }
 }
@@ -97,6 +99,8 @@ struct ActivityTrailingView: View {
         case .attention(let color):
             PulsingDot(color: color)
                 .frame(width: 9, height: 9)
+        case .counts(let running, let waiting):
+            HubCountsView(running: running, waiting: waiting)
         }
     }
 }

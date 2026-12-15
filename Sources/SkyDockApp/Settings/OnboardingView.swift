@@ -413,7 +413,7 @@ struct OnboardingView: View {
                 SettingsTile(symbol: "sparkles", color: FeatureArea.agents.tint, size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI coding agents")
-                    Text("Switch on Claude Code, Codex or Gemini CLI in the Agents tab, then restart the agent.")
+                    Text("Turn on Settings → Agent Hub to chat with Claude, GPT, Gemini and Antigravity, approve their actions from the notch, and run automations.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

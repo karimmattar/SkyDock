@@ -8,6 +8,8 @@ struct ShelfTab: View {
     @ObservedObject var shelf: ShelfStore
     @ObservedObject var model: NotchViewModel
     @EnvironmentObject var dock: DockController
+    @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var services: AppServices
     @State private var selection: Set<UUID> = []
 
     private var isDragging: Bool { dock.isFileDragActive || model.isDropTargeted }
@@ -20,7 +22,16 @@ struct ShelfTab: View {
                 files
             }
             if isDragging {
-                airDropZone.frame(width: 150)
+                VStack(spacing: 8) {
+                    airDropZone
+                    if settings.prefs.agentHubEnabled {
+                        FileDropZone(title: "Ask an Agent", symbol: "sparkles", tint: DockTab.agents.tint, compact: true) { urls in
+                            dock.isFileDragActive = false
+                            services.hub.compose(with: urls)
+                        }
+                    }
+                }
+                .frame(width: 150)
             } else if !shelf.items.isEmpty {
                 sidebar.frame(width: 118)
             }
@@ -105,6 +116,9 @@ struct ShelfTab: View {
         Button("Copy Path") { shelf.copyPath(item) }
         Button("AirDrop…") { shelf.airDrop(targets) }
         Button(targets.count > 1 ? "Compress \(targets.count) Items" : "Compress") { shelf.compress(targets) }
+        if settings.prefs.agentHubEnabled {
+            Button("Ask an Agent…") { services.hub.compose(with: targets.map(\.url)) }
+        }
         Divider()
         Button(targets.count > 1 ? "Remove \(targets.count) Items from Shelf" : "Remove from Shelf") {
             targets.forEach(shelf.remove)
@@ -199,17 +213,30 @@ struct ShelfTile: View {
 struct AirDropDropZone: View {
     let tint: Color
     let onDrop: ([URL]) -> Void
+
+    var body: some View {
+        FileDropZone(title: "AirDrop", symbol: "airplayaudio", tint: tint, onDrop: onDrop)
+    }
+}
+
+/// A target in the open island that takes dropped files (AirDrop, Ask an Agent).
+struct FileDropZone: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    var compact = false
+    let onDrop: ([URL]) -> Void
     @State private var targeted = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(targeted ? tint.opacity(0.28) : Color.islandCard)
             .overlay(
-                VStack(spacing: 6) {
-                    Image(systemName: "airplayaudio")
-                        .font(.largeTitle.weight(.medium))
+                VStack(spacing: compact ? 3 : 6) {
+                    Image(systemName: symbol)
+                        .font((compact ? Font.title2 : Font.largeTitle).weight(.medium))
                         .foregroundStyle(targeted ? tint : Color.islandSecondary)
-                    Text("AirDrop").font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
+                    Text(title).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
                 }
             )
             .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in

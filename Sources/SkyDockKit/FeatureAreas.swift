@@ -35,7 +35,7 @@ public enum FeatureArea: String, CaseIterable, Identifiable, Codable {
         case .actions: return "One-click Mac tools"
         case .notes: return "A quick scratchpad"
         case .dev: return "Servers, ports, SSH, keep-awake"
-        case .agents: return "Claude Code, Codex, Gemini CLI"
+        case .agents: return "Claude, GPT and Gemini agents"
         case .system: return "CPU, memory, disk and alerts"
         case .mirror: return "Check your camera before a call"
         case .levels: return "See the level as you change it"
@@ -108,7 +108,7 @@ public enum FeatureArea: String, CaseIterable, Identifiable, Codable {
         case .shelf:
             return tabShown || activityOn || prefs.watchDownloads
         case .agents:
-            return tabShown || activityOn || prefs.agentUsageEnabled
+            return tabShown || activityOn || prefs.agentUsageEnabled || prefs.agentHubEnabled
         case .system:
             return tabShown || prefs.systemAlerts
         case .home, .timers, .dev:
@@ -138,6 +138,8 @@ public enum FeatureArea: String, CaseIterable, Identifiable, Codable {
             prefs.clipboardHotkeyEnabled = on
         case .agents:
             prefs.agentUsageEnabled = on
+            // Off by default: turning the area back on leaves the hub as the person set it.
+            if !on { prefs.agentHubEnabled = false }
         case .system:
             prefs.systemAlerts = on
         case .levels:

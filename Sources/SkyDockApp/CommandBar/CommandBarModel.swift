@@ -89,7 +89,7 @@ final class CommandBarModel: ObservableObject {
     private var cachedCandidates: [CommandItem] = []
 
     private func rebuildCandidates() {
-        cachedCandidates = skyDockCommands() + systemCommands() + quickActions() + catalog.apps.map(appItem)
+        cachedCandidates = skyDockCommands() + agentHubCommands() + systemCommands() + quickActions() + catalog.apps.map(appItem)
     }
 
     // MARK: Keyboard
@@ -228,6 +228,35 @@ final class CommandBarModel: ObservableObject {
             CommandItem(id: "cmd.settings", title: "SkyDock Settings", kind: "SkyDock", icon: .symbol("gearshape.fill", .gray),
                         keywords: ["preferences", "options"]) { [weak self] in self?.services.openSettings() },
         ]
+        return items
+    }
+
+    /// The Agent Hub, when it's on: a new chat, the Agents window, and each automation.
+    private func agentHubCommands() -> [CommandItem] {
+        guard services.settings.prefs.agentHubEnabled else { return [] }
+        let hub = services.hub
+        let tint = DockTab.agents.tint
+        var items = [
+            CommandItem(id: "hub.new", title: "New Agent Chat", subtitle: "Claude, GPT or Gemini, in a folder you choose",
+                        kind: "Agents", icon: .symbol("square.and.pencil", tint),
+                        keywords: ["claude", "gpt", "codex", "gemini", "antigravity", "ask", "chat", "agent"]) { hub.compose(with: []) },
+            CommandItem(id: "hub.window", title: "Open Agents Window", kind: "Agents", icon: .symbol("macwindow", tint),
+                        keywords: ["chats", "automations", "agents"]) { hub.openChat(nil) },
+        ]
+        for automation in hub.automations {
+            let name = automation.automation.name
+            items.append(CommandItem(id: "hub.automation.\(automation.id)",
+                                     title: automation.isRunning ? "Stop “\(name)”" : "Run “\(name)”",
+                                     subtitle: HubFormat.triggerSummary(automation), kind: "Automation",
+                                     icon: .symbol(automation.isRunning ? "stop.circle.fill" : "play.circle.fill", tint),
+                                     keywords: ["automation", "run", name]) {
+                if automation.isRunning, let runID = automation.activeRunID {
+                    hub.cancelRun(runID)
+                } else {
+                    hub.runAutomation(automation)
+                }
+            })
+        }
         return items
     }
 

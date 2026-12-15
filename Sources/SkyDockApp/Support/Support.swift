@@ -23,6 +23,7 @@ extension AgentKind {
         case .claude: return .claude
         case .codex: return Color(hex: 0x6E8BF5)  // the blue-violet of the Codex app's icon
         case .gemini: return Color(hex: 0x4796E3) // Gemini blue
+        case .antigravity: return Color(hex: 0x3C8CF0)
         case .cursor: return Color(.sRGB, red: 0.85, green: 0.85, blue: 0.9, opacity: 1)
         case .aider: return Color(.sRGB, red: 0.40, green: 0.85, blue: 0.55, opacity: 1)
         case .opencode: return Color(.sRGB, red: 0.95, green: 0.70, blue: 0.30, opacity: 1)
@@ -36,6 +37,7 @@ extension AgentKind {
         case .claude: return "sparkle"
         case .codex: return "chevron.left.forwardslash.chevron.right"
         case .gemini: return "sparkles"
+        case .antigravity: return "arrow.up.circle"
         case .cursor: return "cursorarrow.rays"
         case .aider: return "hammer"
         case .opencode: return "curlybraces"
@@ -60,6 +62,7 @@ extension AgentKind {
         case .claude: return ["com.anthropic.claudefordesktop"]
         case .codex: return ["com.openai.codex", "com.openai.chat"]
         case .gemini: return ["com.google.GeminiMacOS"]
+        case .antigravity: return ["com.google.antigravity", "com.google.antigravity-ide"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         case .aider, .opencode, .copilot, .generic: return []
         }

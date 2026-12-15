@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-/// Executes IPC requests from the `skydock` CLI, shell integration, agent hooks and
-/// `skydock://` URLs. Always called on the main thread.
+/// Executes IPC requests from the `skydock` CLI, shell integration and `skydock://` URLs. Always called on the main thread.
 ///
 /// Requests from URLs (`request.origin == .url`) may come from any web page, so they can't
 /// show images from files or other apps' icons (which could impersonate another app), use
@@ -92,11 +91,6 @@ final class CommandRouter {
                                             title: title, body: message, style: style,
                                             duration: style == .error ? 8 : 5))
             Feedback.sound(style == .error ? "Basso" : "Glass", enabled: trusted && services.settings.prefs.soundEffects)
-            return .success()
-
-        case IPCCommand.agent:
-            guard let event = AgentEvent(ipcParams: p) else { return .failure("Invalid agent event") }
-            services.agents.handle(event, quietly: !trusted)
             return .success()
 
         case IPCCommand.commandFinished:
@@ -250,7 +244,7 @@ final class CommandRouter {
             "keepAwake": services.awake.isActive ? "on" : "off",
             "clipboardItems": String(services.clipboard.items.count),
             "shelfItems": String(services.shelf.items.count),
-            "agentSessions": String(services.agents.sessions.count),
+            "agentChats": String(services.hub.chats.count),
         ]
         if let current = services.activities.current {
             data["current"] = [current.kind.rawValue, current.title].compactMap { $0 }.joined(separator: ": ")

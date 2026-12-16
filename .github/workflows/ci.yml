@@ -297,21 +297,55 @@ jobs:
           refute grep -q shell-init ~/.zshrc
           grep -q KEEP_ME ~/.zshrc
           echo "Uninstall left nothing behind and kept everything else."
+      - name: Backtrace of an app crash
+        # Only after a failure: replays the island steps with the app under lldb, which prints
+        # every thread's stack if it crashes (runners don't always keep crash reports).
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          pkill -x SkyDock || true
+          sleep 1
+          "$APP/Contents/MacOS/SkyDock" > lldb-app.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 30); do "$CLI" ping >/dev/null 2>&1 && break; sleep 1; done
+          lldb -p $APP_PID --batch -o continue -k "thread backtrace all" -k "process kill" -k quit > lldb-backtrace.txt 2>&1 &
+          LLDB_PID=$!
+          sleep 8
+          "$CLI" timer 2m "CI timer" || true
+          "$CLI" run --name "CI task" -- sleep 2 || true
+          "$CLI" open agents || true
+          sleep 1
+          "$CLI" open clipboard || true
+          sleep 3
+          "$CLI" collapse || true
+          sleep 2
+          kill $APP_PID 2>/dev/null || true
+          for i in $(seq 1 20); do kill -0 $LLDB_PID 2>/dev/null || break; sleep 1; done
+          kill $LLDB_PID 2>/dev/null || true
+          cat lldb-app.log || true
       - name: App log
         if: always()
         run: |
           cat app.log uninstall-app.log "$RUNNER_TEMP/skydock-agents/daemon.log" 2>/dev/null || true
           # Crash reports from this job (ReportCrash can take a moment to write them), kept with
           # the snapshots and printed here, so a crash on a runner shows where it happened.
-          sleep 3
           mkdir -p "snapshots/${{ matrix.arch }}"
-          for report in ~/Library/Logs/DiagnosticReports/SkyDock*.ips ~/Library/Logs/DiagnosticReports/skydock*.ips; do
-            [ -e "$report" ] || continue
+          REPORTS=""
+          # Only a failed job waits for reports; a green one doesn't spend the time.
+          [ "${{ job.status }}" = success ] || for i in $(seq 1 15); do
+            REPORTS=$(find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 \
+              -iname 'skydock*' -mmin -60 2>/dev/null || true)
+            [ -n "$REPORTS" ] && break
+            sleep 1
+          done
+          for report in $REPORTS; do
             echo "::group::$(basename "$report")"
             cat "$report"
             echo "::endgroup::"
             cp "$report" "snapshots/${{ matrix.arch }}/"
           done
+          cat lldb-backtrace.txt 2>/dev/null || true
       - name: Upload snapshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

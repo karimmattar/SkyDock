@@ -9,6 +9,7 @@ import SkyDockKit
 /// | `write` | asks permission to edit, then writes `mock-output.txt` through the client |
 /// | `run` | asks permission to run a command (nothing is run) |
 /// | `narrate` | with `write` or `run`, says what it's about to do before the tool call |
+/// | `spend X` | reports that the chat has cost $X so far, before any `sleep` |
 /// | `sleep N` | works for N seconds (stops early when cancelled) |
 /// | `plan` | sends a plan |
 /// | `mcp` | lists the MCP servers it was given |
@@ -278,6 +279,15 @@ public final class MockAgent: @unchecked Sendable {
                 answer += "I wasn't allowed to do that. "
             }
         }
+        // "spend 2.5": reports what the chat has cost (usage_update), as Claude's adapter does.
+        // Before any sleep, so "spend 2.5 then sleep 30" is over a budget at once and is
+        // stopped mid-sleep, as a real agent that keeps working past its budget would be.
+        if let range = lower.range(of: #"spend (\d+(\.\d+)?)"#, options: .regularExpression),
+           let amount = Double(lower[range].dropFirst(6)) {
+            update(id, ["sessionUpdate": "usage_update", "used": 1200, "size": 200_000,
+                        "cost": ["amount": JSONValue(amount), "currency": "USD"]])
+            answer += "I spent $\(amount). "
+        }
         if let range = lower.range(of: #"sleep (\d+)"#, options: .regularExpression),
            let seconds = Int(lower[range].dropFirst(6)) {
             for _ in 0..<(seconds * 10) {
@@ -285,13 +295,6 @@ public final class MockAgent: @unchecked Sendable {
                 try? await Task.sleep(nanoseconds: 100_000_000)
             }
             answer += "I slept \(seconds) seconds. "
-        }
-        // "spend 2.5": reports what the chat has cost (usage_update), as Claude's adapter does.
-        if let range = lower.range(of: #"spend (\d+(\.\d+)?)"#, options: .regularExpression),
-           let amount = Double(lower[range].dropFirst(6)) {
-            update(id, ["sessionUpdate": "usage_update", "used": 1200, "size": 200_000,
-                        "cost": ["amount": JSONValue(amount), "currency": "USD"]])
-            answer += "I spent $\(amount). "
         }
         // "ask skydock": asks to use one of SkyDock's own read-only tools.
         if lower.contains("ask skydock") {

@@ -86,7 +86,25 @@ public enum Uninstaller {
         for config in agentConfigs where exists(config.backupPath, fileManager) {
             found.append(DataLocation(kind: .agentBackups, path: config.backupPath, bytes: size(of: config.backupPath, fileManager)))
         }
-        return found.filter { isSafeToDelete($0.path, home: home, bundleIdentifier: bundleIdentifier) }
+        return found.filter {
+            isSafeToDelete($0.path, home: home, bundleIdentifier: bundleIdentifier)
+                && !passesThroughSymlink($0.path, home: home)
+        }
+    }
+
+    /// True when a folder between the home folder and `path` is a symbolic link. Deleting
+    /// through one would reach outside the locations SkyDock checked (`~/Library/Caches` linked
+    /// to another disk, say), so such paths are left alone. The path itself may be a link: `rm`
+    /// removes the link, not what it points to.
+    public static func passesThroughSymlink(_ path: String, home: String) -> Bool {
+        guard path.hasPrefix(home + "/") else { return true }
+        var folder = (path as NSString).deletingLastPathComponent
+        while folder.count > home.count, folder.hasPrefix(home + "/") {
+            var info = stat()
+            if lstat(folder, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFLNK) { return true }
+            folder = (folder as NSString).deletingLastPathComponent
+        }
+        return false
     }
 
     /// `fileExists` follows symlinks; a dangling link still has to go, so check the link itself too.
@@ -389,36 +407,81 @@ public enum Uninstaller {
         }
     }
 
-    /// Arguments: <pid> <preferences domain> <app to reopen, or ""> <paths…>.
+    /// The system tools the cleanup runs, by absolute path, so nothing earlier in a `PATH` can
+    /// stand in for them. Tests point them at stand-ins.
+    public struct CleanupTools: Equatable {
+        public var defaults: String
+        public var open: String
+
+        public init(defaults: String, open: String) {
+            self.defaults = defaults
+            self.open = open
+        }
+
+        public static let system = CleanupTools(defaults: "/usr/bin/defaults", open: "/usr/bin/open")
+    }
+
+    /// The only environment the cleanup gets: a fixed system `PATH` and who it runs for. The
+    /// app's own environment (anything a shell or launchd passed in) is not inherited.
+    public static func cleanupEnvironment(home: String, user: String?) -> [String: String] {
+        var environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": home]
+        if let user, !user.isEmpty {
+            environment["USER"] = user
+            environment["LOGNAME"] = user
+        }
+        return environment
+    }
+
+    /// Arguments: <pid> <preferences domain> <app to reopen, or ""> <home> <defaults> <open> <paths…>.
     /// Waits up to 30 s for the app to quit (then stops it), deletes the preferences domain
     /// through `defaults` so the preferences daemon forgets its cached copy, deletes the paths,
     /// and does both once more a second later in case anything was flushed late.
+    ///
+    /// `PATH` is replaced, not extended, and every tool is named by its full path (`kill` is
+    /// built into the shell). Just before each deletion the script checks again that no folder
+    /// between the home folder and the path has become a symbolic link since the app checked.
     public static let cleanupScript = """
-    PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
-    pid=$1 domain=$2 reopen=$3
-    shift 3
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    export PATH
+    pid=$1 domain=$2 reopen=$3 home=$4 defaults_tool=$5 open_tool=$6
+    shift 6
+    inside_home() {
+      dir=${1%/*}
+      while [ "$dir" != "$home" ]; do
+        case "$dir" in "$home"/*) ;; *) return 1 ;; esac
+        if [ -L "$dir" ]; then return 1; fi
+        dir=${dir%/*}
+      done
+      return 0
+    }
     waited=0
     while kill -0 "$pid" 2>/dev/null; do
-      if [ "$waited" -ge 300 ]; then kill -9 "$pid" 2>/dev/null; sleep 1; break; fi
-      sleep 0.1
+      if [ "$waited" -ge 300 ]; then kill -9 "$pid" 2>/dev/null; /bin/sleep 1; break; fi
+      /bin/sleep 0.1
       waited=$((waited + 1))
     done
     for pass in 1 2; do
-      defaults delete "$domain" >/dev/null 2>&1
-      for path in "$@"; do rm -rf -- "$path"; done
-      if [ "$pass" = 1 ]; then sleep 1; fi
+      "$defaults_tool" delete "$domain" >/dev/null 2>&1
+      for path in "$@"; do
+        if inside_home "$path"; then /bin/rm -rf -- "$path"; fi
+      done
+      if [ "$pass" = 1 ]; then /bin/sleep 1; fi
     done
-    if [ -n "$reopen" ] && [ -d "$reopen" ]; then open "$reopen"; fi
+    if [ -n "$reopen" ] && [ -d "$reopen" ]; then "$open_tool" "$reopen"; fi
     exit 0
     """
 
-    /// The command that runs `cleanupScript`. Every path must pass `isSafeToDelete`.
+    /// The command that runs `cleanupScript`. Every path must pass `isSafeToDelete` and must not
+    /// pass through a symbolic link.
     public static func cleanupCommand(waitingFor pid: Int32, bundleIdentifier: String, home: String,
-                                      reopening appPath: String?, deleting paths: [String]) throws -> [String] {
-        for path in paths where !isSafeToDelete(path, home: home, bundleIdentifier: bundleIdentifier) {
+                                      reopening appPath: String?, deleting paths: [String],
+                                      tools: CleanupTools = .system) throws -> [String] {
+        for path in paths where !isSafeToDelete(path, home: home, bundleIdentifier: bundleIdentifier)
+            || passesThroughSymlink(path, home: home) {
             throw CleanupError.unsafePath(path)
         }
-        return ["/bin/sh", "-c", cleanupScript, "skydock-cleanup", String(pid), bundleIdentifier, appPath ?? ""] + paths
+        return ["/bin/sh", "-c", cleanupScript, "skydock-cleanup", String(pid), bundleIdentifier, appPath ?? "", home,
+                tools.defaults, tools.open] + paths
     }
 
     // MARK: Presentation

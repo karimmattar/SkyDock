@@ -82,7 +82,7 @@ import Glibc
         let command = try Uninstaller.cleanupCommand(waitingFor: 42, bundleIdentifier: id, home: home,
                                                      reopening: nil, deleting: [safe])
         #expect(Array(command.prefix(2)) == ["/bin/sh", "-c"])
-        #expect(Array(command.suffix(4)) == ["42", id, "", safe])
+        #expect(Array(command.suffix(7)) == ["42", id, "", home, "/usr/bin/defaults", "/usr/bin/open", safe])
         #expect(throws: Uninstaller.CleanupError.unsafePath(home + "/Library")) {
             try Uninstaller.cleanupCommand(waitingFor: 42, bundleIdentifier: id, home: home,
                                            reopening: nil, deleting: [safe, home + "/Library"])
@@ -240,6 +240,7 @@ import Glibc
         #expect(read(".bashrc") == "[ -x ~/bin/skydock ] && eval \"$(skydock shell-init bash)\"\n")
 
         // Phase 2: the detached cleanup waits for "the app" (a short sleep), then deletes.
+        // The stand-in tools log their calls; the real ones are named by full path.
         let fakeBin = home + "/fakebin"
         try fm.createDirectory(atPath: fakeBin, withIntermediateDirectories: true)
         let log = home + "/calls.log"
@@ -250,10 +251,9 @@ import Glibc
         let reopen = home + "/Applications/SkyDock.app"
         try fm.createDirectory(atPath: reopen, withIntermediateDirectories: true)
         let command = try Uninstaller.cleanupCommand(waitingFor: app, bundleIdentifier: id, home: home,
-                                                     reopening: reopen, deleting: inventory.pathsToDelete)
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = fakeBin + ":" + (environment["PATH"] ?? "/usr/bin:/bin")
-        let cleanup = try DetachedProcess.spawn(command, environment: environment)
+                                                     reopening: reopen, deleting: inventory.pathsToDelete,
+                                                     tools: .init(defaults: fakeBin + "/defaults", open: fakeBin + "/open"))
+        let cleanup = try DetachedProcess.spawn(command, environment: Uninstaller.cleanupEnvironment(home: home, user: nil))
 
         // Nothing is deleted while the app is still running.
         usleep(150_000)
@@ -306,6 +306,112 @@ import Glibc
         #expect(inventory.data.map(\.path) == [home + "/.gemini/settings.json.skydock-backup"])
         #expect(throws: Never.self) { try Uninstaller.cleanupCommand(waitingFor: 1, bundleIdentifier: id, home: home,
                                                         reopening: nil, deleting: inventory.pathsToDelete) }
+    }
+
+    // MARK: Cleanup hardening
+
+    /// Runs the cleanup script to the end for an app that has already quit. A bundle identifier
+    /// no real app uses keeps `defaults delete` harmless on a developer's Mac.
+    private func runCleanup(deleting paths: [String], home cleanupHome: String? = nil,
+                            environment: [String: String]? = nil, check: (() throws -> Void)? = nil) throws {
+        let quitApp = try DetachedProcess.spawn(["/bin/sh", "-c", "exit 0"])
+        var status: Int32 = 0
+        waitpid(quitApp, &status, 0)
+        let home = cleanupHome ?? self.home
+        let command = try Uninstaller.cleanupCommand(waitingFor: quitApp, bundleIdentifier: testID, home: home,
+                                                     reopening: nil, deleting: paths)
+        try check?()
+        let cleanup = try DetachedProcess.spawn(command, environment: environment ?? Uninstaller.cleanupEnvironment(home: home, user: nil))
+        waitpid(cleanup, &status, 0)
+    }
+
+    private let testID = "app.skydock.tests.\(UUID().uuidString.prefix(8).lowercased())"
+
+    @Test func cleanupEnvironmentIsMinimal() {
+        let environment = Uninstaller.cleanupEnvironment(home: "/Users/me", user: "me")
+        #expect(environment == ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/Users/me", "USER": "me", "LOGNAME": "me"])
+        #expect(Uninstaller.cleanupEnvironment(home: "/Users/me", user: nil).keys.sorted() == ["HOME", "PATH"])
+    }
+
+    @Test func cleanupIgnoresLookalikeToolsEarlierInPath() throws {
+        // Even if the cleanup inherited a PATH that starts with a folder holding its own `rm`,
+        // `sleep` and `defaults`, the script uses the system's.
+        let fakeBin = home + "/fakebin"
+        let log = home + "/calls.log"
+        for tool in ["rm", "sleep", "defaults", "open", "kill"] {
+            try write("#!/bin/sh\necho \"\(tool) $*\" >> '\(log)'\n", "fakebin/\(tool)", permissions: 0o755)
+        }
+        try write("{}", "Library/Application Support/SkyDock/clipboard.json")
+        let hostile = ["PATH": fakeBin + ":/usr/bin:/bin", "HOME": home]
+        try runCleanup(deleting: [home + "/Library/Application Support/SkyDock"], environment: hostile)
+        #expect(!exists("Library/Application Support/SkyDock"))
+        #expect(read("calls.log") == nil, "no stand-in tool ran")
+        #expect(Uninstaller.cleanupScript.contains("PATH=/usr/bin:/bin:/usr/sbin:/sbin\n"))
+        #expect(!Uninstaller.cleanupScript.contains("$PATH"), "PATH is replaced, not extended")
+    }
+
+    @Test func pathsThroughASymlinkedFolderAreRefused() throws {
+        let outside = NSTemporaryDirectory() + "skydock-outside-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: outside + "/\(testID)", withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: outside) }
+        try fm.createDirectory(atPath: home + "/Library", withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: home + "/Library/Caches", withDestinationPath: outside)
+        let target = home + "/Library/Caches/\(testID)"
+
+        #expect(Uninstaller.isSafeToDelete(target, home: home, bundleIdentifier: testID), "the text alone looks fine")
+        #expect(Uninstaller.passesThroughSymlink(target, home: home))
+        #expect(!Uninstaller.dataLocations(home: home, bundleIdentifier: testID, agentConfigs: []).contains { $0.path == target })
+        #expect(throws: Uninstaller.CleanupError.unsafePath(target)) {
+            try Uninstaller.cleanupCommand(waitingFor: 1, bundleIdentifier: self.testID, home: self.home, reopening: nil, deleting: [target])
+        }
+        #expect(fm.fileExists(atPath: outside + "/\(testID)"))
+    }
+
+    @Test func aLinkItselfIsDeletedButNotWhatItPointsTo() throws {
+        let outside = NSTemporaryDirectory() + "skydock-outside-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: outside, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: outside) }
+        try Data("keep".utf8).write(to: URL(fileURLWithPath: outside + "/keep.txt"))
+        try fm.createDirectory(atPath: home + "/Library/Caches", withIntermediateDirectories: true)
+        let link = home + "/Library/Caches/\(testID)"
+        try fm.createSymbolicLink(atPath: link, withDestinationPath: outside)
+        #expect(!Uninstaller.passesThroughSymlink(link, home: home))
+        try runCleanup(deleting: [link])
+        #expect((try? fm.destinationOfSymbolicLink(atPath: link)) == nil, "the link is gone")
+        #expect(fm.fileExists(atPath: outside + "/keep.txt"), "its target is untouched")
+    }
+
+    @Test func cleanupChecksAgainJustBeforeDeleting() throws {
+        // The folder is real when the app checks, then replaced by a link before the cleanup runs.
+        let outside = NSTemporaryDirectory() + "skydock-outside-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: outside + "/\(testID)", withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: outside) }
+        try Data("keep".utf8).write(to: URL(fileURLWithPath: outside + "/\(testID)/keep.txt"))
+        try write("cache", "Library/Caches/\(testID)/Cache.db")
+        try runCleanup(deleting: [home + "/Library/Caches/\(testID)"]) {
+            try self.fm.removeItem(atPath: self.home + "/Library/Caches")
+            try self.fm.createSymbolicLink(atPath: self.home + "/Library/Caches", withDestinationPath: outside)
+        }
+        #expect(fm.fileExists(atPath: outside + "/\(testID)/keep.txt"), "nothing outside the home folder is deleted")
+    }
+
+    @Test func deletesPathsWithSpacesAndUnicode() throws {
+        let unicodeHome = home + "/Ünïcødé hôme 名前"
+        let data = unicodeHome + "/Library/Application Support/SkyDock"
+        try fm.createDirectory(atPath: data + "/ClipboardImages", withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: data + "/clipboard.json"))
+        try runCleanup(deleting: [data], home: unicodeHome)
+        #expect(!fm.fileExists(atPath: data))
+        #expect(fm.fileExists(atPath: unicodeHome + "/Library/Application Support"))
+    }
+
+    @Test func lookalikePathsAreRefused() {
+        let lib = home + "/Library"
+        for path in [lib + "/Caches/\(id).evil", lib + "/Caches/\(id)-old", lib + "/Application Support/SkyDockOld",
+                     lib + "/Application Support/SkyDock/../Other", lib + "/Application Support/SkyDock/clipboard.json",
+                     "Library/Caches/\(id)", home + "/../" + id] {
+            #expect(!Uninstaller.isSafeToDelete(path, home: home, bundleIdentifier: id), "\(path)")
+        }
     }
 
     @Test func uninstallIsNotReachableFromURLs() {

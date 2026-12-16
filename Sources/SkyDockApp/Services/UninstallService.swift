@@ -339,7 +339,7 @@ struct UninstallRunner {
     static func startCleanup(inventory: Uninstaller.Inventory, home: String, bundleIdentifier: String, reopening appPath: String?) throws {
         let command = try Uninstaller.cleanupCommand(waitingFor: getpid(), bundleIdentifier: bundleIdentifier, home: home,
                                                      reopening: appPath, deleting: inventory.pathsToDelete)
-        try DetachedProcess.spawn(command)
+        try DetachedProcess.spawn(command, environment: Uninstaller.cleanupEnvironment(home: home, user: NSUserName()))
     }
 }
 

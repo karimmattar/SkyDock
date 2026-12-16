@@ -2,6 +2,34 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [2.1.0] - Unreleased
+
+Safer, more predictable clipboard history and uninstall.
+
+### Added
+- **Clipboard storage limits** in **Settings → Clipboard → Storage**: a total size (500 MB by
+  default, pinned items included), a pinned-item limit (50), and **Delete items after 30 days**
+  (on for new installs, off after updating so nothing you have is deleted). Choose what happens
+  at a limit: delete the oldest items, or keep everything and show a message. Pinned items are
+  never deleted to make room.
+
+### Changed
+- **Pausing clipboard recording now lasts until you resume it**, even across restarts.
+- **Clearer privacy wording:** SkyDock skips passwords that password managers mark as secret and
+  apps you exclude. It can't recognise a password copied from an app that doesn't mark it, and
+  the docs and Settings now say so.
+- Copied images in formats other than PNG and TIFF (JPEG, HEIC…) are converted off the main
+  thread instead of through an extra conversion on it.
+
+### Fixed
+- **Clipboard changes made just before quitting could be lost:** history was saved in the
+  background and the app could exit before the save finished. Saves now run one at a time, in
+  order, and quitting waits for the last one.
+- Uninstalling no longer writes clipboard history back to disk on its way out.
+- **Uninstall cleanup hardening:** the cleanup that runs after SkyDock quits uses a fixed system
+  `PATH`, calls its tools by full path and gets only a minimal environment. It refuses paths
+  that go through a symbolic link folder, and checks again just before deleting each one.
+
 ## [2.0.0] - 2026-12-15
 
 A new look built for macOS 26, a faster way to get things done, a clear view of what your AI
@@ -172,5 +200,6 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
+[2.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.0
 [2.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.0.0
 [1.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v1.0.0

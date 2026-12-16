@@ -41,7 +41,7 @@ displays without a notch, SkyDock draws a virtual one.
 |---|---|
 | 🎵 **Now Playing** | Artwork, scrubber and controls for Music, Spotify, browsers, Podcasts and any app that reports Now Playing (works on macOS 15.4+ too). Live audio bars around the notch. |
 | 🗂 **File Shelf** | Drag files onto the notch to park them, then drag them out into any app. AirDrop drop zone, compress, copy, Quick Look thumbnails. Finished downloads offer *Add to Shelf*. |
-| 📋 **Clipboard history** | Searchable, pinnable history with images and files. Skips passwords (respects password-manager markers and an app blocklist). Optional link cleaning (strips `utm_`, `fbclid`…), auto-clear after a few minutes or on screen lock, and paste as plain text. |
+| 📋 **Clipboard history** | Searchable, pinnable history with images and files. Skips passwords that password managers mark as secret, and apps you exclude; pause it for anything else. Optional link cleaning (strips `utm_`, `fbclid`…), auto-clear after a few minutes or on screen lock, and paste as plain text. |
 | 📅 **Calendar & Reminders** | Next meetings with **one-click Join** (Zoom, Meet, Teams, Webex, FaceTime, Slack…), a heads-up before they start, and reminders due today. |
 | ⏱ **Timers** | Countdown presets, natural input (`90s`, `1h30m`), Pomodoro with breaks, stopwatch with laps. The countdown ticks next to the notch. |
 | 🔋 **Battery & HUD** | Charging and low-battery activities, health and cycle count. Volume and brightness HUD in the notch, with an optional replacement for the system HUD. |
@@ -203,7 +203,8 @@ agent, even when SkyDock isn't running.
 - **No accounts, no analytics, no network** except an optional once-a-day update check against
   GitHub releases.
 - Clipboard history, shelf and notes live in `~/Library/Application Support/SkyDock` (mode 0700,
-  files 0600). Concealed and transient pasteboard types (password managers) are never stored.
+  files 0600). Concealed and transient pasteboard types (password managers) are never stored;
+  secrets copied from apps that don't mark them are, so pause recording for those.
 - The control socket is only accessible to your user (0600, in a 0700 folder), every
   connection's peer UID is verified, and at most a few requests are served at once.
 - `skydock://` links can be opened by any web page, so they can only show a banner or a live

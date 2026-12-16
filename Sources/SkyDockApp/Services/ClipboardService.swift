@@ -1,74 +1,42 @@
 import AppKit
 import Combine
 import ImageIO
+import UniformTypeIdentifiers
 import SkyDockKit
-
-struct ClipboardItem: Identifiable, Equatable, Codable {
-    enum Content: Equatable, Codable {
-        case text(String)
-        case image(fileName: String, width: Int, height: Int)
-        case files([String])
-        case color(String)
-    }
-
-    var id: UUID
-    var content: Content
-    var date: Date
-    var sourceBundleID: String?
-    var pinned: Bool
-    var kind: ContentKind
-
-    var text: String? {
-        switch content {
-        case let .text(s): return s
-        case let .files(paths): return paths.joined(separator: "\n")
-        case let .color(hex): return hex
-        case .image: return nil
-        }
-    }
-
-    /// One-line preview.
-    var preview: String {
-        switch content {
-        case let .text(s):
-            let line = s.trimmingCharacters(in: .whitespacesAndNewlines)
-                .components(separatedBy: .newlines).first ?? ""
-            return String(line.prefix(200))
-        case let .image(_, w, h): return "Image \(w)×\(h)"
-        case let .files(paths):
-            let names = paths.map { ($0 as NSString).lastPathComponent }
-            return names.count == 1 ? names[0] : "\(names[0]) + \(names.count - 1) more"
-        case let .color(hex): return hex
-        }
-    }
-
-    var symbol: String {
-        switch content {
-        case .text: return kind.symbolName
-        case .image: return "photo"
-        case .files: return "doc"
-        case .color: return "paintpalette"
-        }
-    }
-}
 
 /// Clipboard history. Polls `NSPasteboard.changeCount` (the only public mechanism) at a
 /// low frequency; reading changeCount is a cheap integer read, content is only read when
 /// it changes. Respects password-manager conventions (concealed/transient types).
+///
+/// The rules for what history keeps (count, size, pins, age) live in `ClipboardHistory` in
+/// SkyDockKit, where they are tested; this class owns the pasteboard, the image files and when
+/// to save.
 final class ClipboardService: ObservableObject {
     @Published private(set) var items: [ClipboardItem] = []
-    @Published var isPaused = false
+
+    /// Recording paused from the Clipboard tab. Stored in settings, so it outlasts a restart.
+    var isPaused: Bool {
+        get { settings.prefs.clipboardPaused }
+        set {
+            objectWillChange.send()
+            settings.prefs.clipboardPaused = newValue
+        }
+    }
 
     private let settings: SettingsStore
     private let activities: ActivityCenter
     private var timer: Timer?
+    private var expiryTimer: Timer?
     private var lastChangeCount: Int
     private var ignoreNextChange = false
     private let storeURL = AppPaths.file("clipboard.json")
     private let imagesDirectory = AppPaths.supportDirectory.appendingPathComponent("ClipboardImages", isDirectory: true)
     private var saveWorkItem: DispatchWorkItem?
+    private let persistence: ClipboardPersistence
     /// Converts and writes copied images, so a large screenshot never stalls the main thread.
     private let imageQueue = DispatchQueue(label: "app.skydock.clipboard.images", qos: .utility)
+    /// When the last "history is full" banner was shown, so copying in a loop doesn't flood the island.
+    private var lastFullBanner: Date?
 
     private static let concealedTypes: [NSPasteboard.PasteboardType] = [
         NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
@@ -82,6 +50,9 @@ final class ClipboardService: ObservableObject {
         self.settings = settings
         self.activities = activities
         self.lastChangeCount = NSPasteboard.general.changeCount
+        // Not `storeURL`: self can't be read until every stored property is set.
+        let url = AppPaths.file("clipboard.json")
+        self.persistence = ClipboardPersistence { data in try AppPaths.writePrivately(data, to: url) }
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         load()
@@ -92,13 +63,30 @@ final class ClipboardService: ObservableObject {
     func start() {
         installLockObservers()
         updateRunning()
+        // Old items expire even while nothing is copied.
+        let expiry = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in self?.applyLimits() }
+        expiry.tolerance = 600
+        RunLoop.main.add(expiry, forMode: .common)
+        expiryTimer = expiry
     }
 
-    func stop() {
+    /// Stops watching the pasteboard. With `saving`, writes history and waits for the write to
+    /// finish: the app calls this while quitting, and the process exits right after, so a write
+    /// left running in the background would be lost. Without it (uninstalling or erasing, when
+    /// everything is about to be deleted) pending saves are dropped.
+    func stop(saving: Bool = true) {
         timer?.invalidate()
         timer = nil
+        expiryTimer?.invalidate()
+        expiryTimer = nil
         autoClearWork?.cancel()
-        saveNow()
+        if saving {
+            saveNow()
+        } else {
+            saveWorkItem?.cancel()
+            saveWorkItem = nil
+        }
+        persistence.flush()
     }
 
     /// Starts or stops polling to match the settings (history, or auto-clear alone).
@@ -224,7 +212,7 @@ final class ClipboardService: ObservableObject {
                 content = .text(cleaned)
             }
             insert(content, source: source)
-        } else if !types.contains(.string), let image = readImageData(pasteboard) {
+        } else if !types.contains(.string), let image = readImageData(pasteboard, types: types) {
             // Only when there is no text: apps like Word also put an image of copied text on the pasteboard.
             storeImage(image.data, isPNG: image.isPNG, source: source)
         }
@@ -254,11 +242,17 @@ final class ClipboardService: ObservableObject {
         return nil
     }
 
-    /// Image bytes on the pasteboard: PNG as is, otherwise TIFF (which AppKit offers for
-    /// nearly every image type). Reading them is a copy; decoding happens off the main thread.
-    private func readImageData(_ pasteboard: NSPasteboard) -> (data: Data, isPNG: Bool)? {
+    /// Image bytes on the pasteboard, as stored there: PNG, TIFF, or any other image format
+    /// ImageIO reads (JPEG, HEIC, GIF…). Reading them is a copy, and stays on the main thread
+    /// because AppKit doesn't document NSPasteboard as safe to use from other threads; decoding
+    /// and converting happen on `imageQueue`. Building an NSImage here, as before, decoded and
+    /// re-encoded the whole image on the main thread, so that is only a last resort.
+    private func readImageData(_ pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> (data: Data, isPNG: Bool)? {
         if let png = pasteboard.data(forType: .png) { return (png, true) }
         if let tiff = pasteboard.data(forType: .tiff) { return (tiff, false) }
+        for type in types where UTType(type.rawValue)?.conforms(to: .image) == true {
+            if let data = pasteboard.data(forType: type) { return (data, false) }
+        }
         if let tiff = NSImage(pasteboard: pasteboard)?.tiffRepresentation { return (tiff, false) }
         return nil
     }
@@ -266,14 +260,22 @@ final class ClipboardService: ObservableObject {
     private func storeImage(_ data: Data, isPNG: Bool, source: String?) {
         let directory = imagesDirectory
         imageQueue.async { [weak self] in
-            guard let content = Self.writePNG(data, isPNG: isPNG, into: directory) else { return }
-            DispatchQueue.main.async { self?.insert(content, source: source) }
+            guard let stored = Self.writePNG(data, isPNG: isPNG, into: directory) else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Recording may have been paused or switched off while the image was converted.
+                guard self.settings.prefs.clipboardEnabled, !self.isPaused else {
+                    try? FileManager.default.removeItem(at: directory.appendingPathComponent(stored.fileName))
+                    return
+                }
+                self.insert(stored.content, source: source, bytes: stored.bytes)
+            }
         }
     }
 
     /// Converts image data to PNG with ImageIO (if it isn't PNG already) and writes it readable
     /// only by this user. Images over 20 MB as PNG are skipped.
-    private static func writePNG(_ data: Data, isPNG: Bool, into directory: URL) -> ClipboardItem.Content? {
+    private static func writePNG(_ data: Data, isPNG: Bool, into directory: URL) -> (content: ClipboardItem.Content, fileName: String, bytes: Int64)? {
         guard data.count <= 100_000_000,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -296,17 +298,13 @@ final class ClipboardService: ObservableObject {
         } catch {
             return nil
         }
-        return .image(fileName: name, width: width, height: height)
+        return (.image(fileName: name, width: width, height: height), name, Int64(png.count))
     }
 
-    private func insert(_ content: ClipboardItem.Content, source: String?) {
-        // Move duplicates to the top instead of storing twice.
-        var pinned = false
-        if let existing = items.firstIndex(where: { $0.content == content }) {
-            pinned = items[existing].pinned
-            removeFiles(of: items[existing], except: content)
-            items.remove(at: existing)
-        }
+    /// The limits chosen in Settings.
+    private var retention: ClipboardRetention { ClipboardRetention(preferences: settings.prefs) }
+
+    private func insert(_ content: ClipboardItem.Content, source: String?, bytes: Int64? = nil) {
         let kind: ContentKind
         switch content {
         case let .text(s): kind = ContentClassifier.classify(s)
@@ -314,26 +312,43 @@ final class ClipboardService: ObservableObject {
         case .files: kind = .filePath
         case .image: kind = .text
         }
-        let item = ClipboardItem(id: UUID(), content: content, date: Date(), sourceBundleID: source, pinned: pinned, kind: kind)
-        items.insert(item, at: 0)
-        trim()
+        let item = ClipboardItem(content: content, date: Date(), sourceBundleID: source, kind: kind,
+                                 bytes: bytes ?? ClipboardItem.inlineBytes(of: content))
+        var history = ClipboardHistory(items: items)
+        switch history.insert(item, policy: retention) {
+        case let .added(removed):
+            items = history.items
+            removed.forEach(removeFiles)
+            scheduleSave()
+        case .refusedStorageFull:
+            removeFiles(of: item)
+            announceHistoryFull()
+        }
+    }
+
+    /// Applies the limits to what is stored: after loading, when the limits change in Settings,
+    /// and every hour so old items expire.
+    func applyLimits() {
+        var history = ClipboardHistory(items: items)
+        let removed = history.applyLimits(policy: retention)
+        guard !removed.isEmpty else { return }
+        items = history.items
+        removed.forEach(removeFiles)
         scheduleSave()
     }
 
-    private func trim() {
-        let limit = max(10, settings.prefs.clipboardLimit)
-        var unpinnedSeen = 0
-        var kept: [ClipboardItem] = []
-        for item in items {
-            if item.pinned { kept.append(item); continue }
-            unpinnedSeen += 1
-            if unpinnedSeen <= limit { kept.append(item) } else { removeFiles(of: item, except: nil) }
-        }
-        items = kept
+    private func announceHistoryFull() {
+        if let last = lastFullBanner, Date().timeIntervalSince(last) < 60 { return }
+        lastFullBanner = Date()
+        let limit = settings.prefs.clipboardStorageLimitMB
+        activities.post(Banner(key: "clipboard", leading: .symbol("externaldrive.fill.badge.exclamationmark", .warning),
+                               title: "Clipboard history is full",
+                               body: "This copy wasn't saved: history is at its \(limit) MB limit. Delete items, or change what happens in Settings → Clipboard.",
+                               style: .warning, duration: 6))
     }
 
-    private func removeFiles(of item: ClipboardItem, except keep: ClipboardItem.Content?) {
-        if case let .image(name, _, _) = item.content, keep != item.content {
+    private func removeFiles(of item: ClipboardItem) {
+        if let name = item.imageFileName {
             try? FileManager.default.removeItem(at: imagesDirectory.appendingPathComponent(name))
         }
     }
@@ -386,10 +401,10 @@ final class ClipboardService: ObservableObject {
         lastChangeCount = pasteboard.changeCount
         scheduleAutoClear(for: lastChangeCount)
         // Bump to top.
-        if let idx = items.firstIndex(where: { $0.id == item.id }) {
-            var moved = items.remove(at: idx)
-            moved.date = Date()
-            items.insert(moved, at: 0)
+        if items.contains(where: { $0.id == item.id }) {
+            var history = ClipboardHistory(items: items)
+            history.bump(id: item.id)
+            items = history.items
             scheduleSave()
         }
         activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", DockTab.clipboard.tint),
@@ -407,20 +422,39 @@ final class ClipboardService: ObservableObject {
     }
 
     func togglePin(_ item: ClipboardItem) {
-        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
-        items[idx].pinned.toggle()
+        var history = ClipboardHistory(items: items)
+        switch history.togglePin(id: item.id, policy: retention) {
+        case .pinned, .unpinned:
+            break
+        case let .pinnedReplacing(unpinned):
+            activities.post(Banner(key: "clipboard", leading: .symbol("pin.slash.fill", DockTab.clipboard.tint),
+                                   title: "Unpinned the oldest pin",
+                                   body: "“\(unpinned.preview)” is no longer pinned, to stay within \(settings.prefs.clipboardPinnedLimit) pinned items.",
+                                   style: .info, duration: 4))
+        case let .refusedLimit(limit):
+            activities.post(Banner(key: "clipboard", leading: .symbol("pin.fill", .warning),
+                                   title: "\(limit) items are already pinned",
+                                   body: "Unpin one first, or raise the limit in Settings → Clipboard.", style: .warning, duration: 5))
+            return
+        case .notFound:
+            return
+        }
+        items = history.items
         scheduleSave()
     }
 
     func delete(_ item: ClipboardItem) {
-        removeFiles(of: item, except: nil)
-        items.removeAll { $0.id == item.id }
+        var history = ClipboardHistory(items: items)
+        guard let removed = history.remove(id: item.id) else { return }
+        removeFiles(of: removed)
+        items = history.items
         scheduleSave()
     }
 
     func clear(keepPinned: Bool = true) {
-        for item in items where !(keepPinned && item.pinned) { removeFiles(of: item, except: nil) }
-        items = keepPinned ? items.filter(\.pinned) : []
+        var history = ClipboardHistory(items: items)
+        history.clear(keepPinned: keepPinned).forEach(removeFiles)
+        items = history.items
         scheduleSave()
     }
 
@@ -454,9 +488,17 @@ final class ClipboardService: ObservableObject {
     // MARK: Persistence
 
     private func load() {
-        guard let data = try? Data(contentsOf: storeURL),
-              let decoded = try? JSONDecoder().decode([ClipboardItem].self, from: data) else { return }
-        items = decoded
+        guard let data = try? Data(contentsOf: storeURL), let decoded = ClipboardPersistence.decode(data) else { return }
+        var history = ClipboardHistory(items: decoded)
+        let directory = imagesDirectory
+        history.measureMissingSizes { name in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent(name).path)
+            return (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        }
+        let removed = history.applyLimits(policy: retention)
+        items = history.items
+        removed.forEach(removeFiles)
+        if items != decoded { scheduleSave() }
     }
 
     private func scheduleSave() {
@@ -466,14 +508,11 @@ final class ClipboardService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: item)
     }
 
+    /// Queues a write of the current history (in order, off the main thread). `stop()` waits for it.
     func saveNow() {
         saveWorkItem?.cancel()
-        let snapshot = items
-        let url = storeURL
-        DispatchQueue.global(qos: .utility).async {
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? AppPaths.writePrivately(data, to: url)
-        }
+        saveWorkItem = nil
+        persistence.save(items)
     }
 }
 

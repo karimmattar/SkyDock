@@ -2,13 +2,14 @@
 
 <p align="center"><img src="images/tab-clipboard.png" width="720" alt="The Clipboard tab: a searchable list of copied items and a preview with tools"></p>
 
-Everything you copy, searchable. Pin what you use often. Passwords are skipped automatically.
+Everything you copy, searchable. Pin what you use often. Passwords that password managers mark
+as secret are skipped automatically.
 Developers also get one-click tools for JSON, tokens, timestamps and colors.
 
 **Why you'll love it**
 - You never lose something you copied, even an hour or a day later.
 - Snippets, links and addresses you reuse are always one click away.
-- It's private by design: passwords are skipped, and your history stays on your Mac.
+- It's private by design: marked passwords are skipped, and your history stays on your Mac.
 
 **When to use it**: pasting a link from earlier, collecting several bits of text, finding a
 code snippet, or decoding a token someone sent you.
@@ -26,9 +27,10 @@ in **Settings → Shortcuts**.
 - **Search**: type in **Search clipboard**. It matches loosely, so typing *json* or *link* also
   finds items of that kind.
 - **Right-click** an item to **Copy, Pin/Unpin** or **Delete** it. Pinned items stay at the top
-  and are never removed automatically.
-- **Pause** with the **⏸** button. Recording resumes when you click it again or restart
-  SkyDock.
+  and are never removed automatically. You can pin up to 50 items (change it in **Settings →
+  Clipboard**).
+- **Pause** with the **⏸** button before copying something you don't want kept. Recording stays
+  paused, even after a restart, until you click it again.
 - **Clear** from the **…** menu, with **Clear History (Keep Pinned)** or **Clear Everything**.
 - **Find it from anywhere**: in the [Command Bar](command-bar.md) (<kbd>⌃⌥K</kbd>), type a few
   letters of something you copied and press <kbd>↩</kbd> to copy it again.
@@ -64,8 +66,13 @@ Click a tool to see the result. Then click **Copy Result** to copy it, or **Back
 
 ## Privacy
 
-- **Skip passwords and secrets** is on by default. It ignores anything that password managers
-  mark as secret or temporary, including 1Password, Bitwarden, KeePassXC and Apple Passwords.
+- **Skip passwords marked as secret** is on by default. It ignores anything that password
+  managers mark as secret or temporary, including 1Password, Bitwarden, KeePassXC and Apple
+  Passwords.
+- **What it can't catch:** a password copied from an app that doesn't mark it (a note, a
+  terminal, a chat or a web page) looks like any other text, so it is kept. Pause recording
+  with **⏸**, or add the app to **Never record from these apps**, when you handle secrets
+  there.
 - **Never record from these apps** lists apps whose copies are never kept. Password managers are
   already on it. Add any app with **Choose App…**.
 - **Remove tracking from copied links**: as you copy a link, SkyDock strips tracking tags such
@@ -77,6 +84,20 @@ Click a tool to see the result. Then click **Copy Result** to copy it, or **Back
   you're away. SkyDock also stops watching the clipboard while the screen is locked.
 - History is stored **only on this Mac**, readable only by you. Nothing is uploaded.
 
+## Storage
+
+History keeps to three limits, all in **Settings → Clipboard → Storage**:
+
+- **Storage limit**: 500 MB for everything together, pinned items included.
+- **Pinned items**: up to 50.
+- **Delete items after 30 days**: on for new installs. If you updated from 2.0, it starts off
+  so nothing you already have is deleted; turn it on when you want it. Pinned items are kept.
+
+**When history is full** decides what happens at a limit: **Delete the oldest** makes room by
+deleting the least recently used items (or, for pins, unpinning the oldest pin), and **Don't
+save, and tell me** keeps everything and shows a message instead. Pinned items are never
+deleted to make room.
+
 ## Settings
 
 <p align="center"><img src="images/settings-clipboard.png" width="680" alt="SkyDock Settings, Clipboard page"></p>
@@ -87,7 +108,11 @@ In **Settings → Clipboard**:
 |---|---|
 | Record clipboard history | On |
 | Keep up to | 200 items (20–1,000). Pinned items don't count |
-| Skip passwords and secrets | On |
+| Skip passwords marked as secret | On |
+| Storage limit | 500 MB (100–10,000), pinned items included |
+| Pinned items | 50 (10–500) |
+| When history is full | Delete the oldest |
+| Delete items after 30 days | On (off if you updated from 2.0) |
 | Paste when selecting an item | Off (needs Accessibility) |
 | Never record from these apps | Common password managers |
 | Remove tracking from copied links | Off |

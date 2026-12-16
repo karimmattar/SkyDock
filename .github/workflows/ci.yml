@@ -254,9 +254,12 @@ jobs:
           printf 'export KEEP_ME=1\neval "$(skydock shell-init zsh)"   # ~/.zshrc\n' >> ~/.zshrc
           "$INSTALLED/Contents/MacOS/SkyDock" > uninstall-app.log 2>&1 &
           for i in $(seq 1 30); do "$ICLI" ping >/dev/null 2>&1 && break; sleep 1; done
-          # Starting takes the old hook out and keeps the rest of the file.
-          for i in $(seq 1 10); do grep -q agent-hook ~/.claude/settings.json || break; sleep 1; done
-          refute grep -q agent-hook ~/.claude/settings.json
+          # Terminal hooks are still supported (turned on in Settings), so starting doesn't take
+          # the old hook out: it points a hook whose skydock is gone (the app moved) at this
+          # copy's command, and keeps the rest of the file.
+          for i in $(seq 1 10); do grep -q /usr/local/bin/skydock ~/.claude/settings.json || break; sleep 1; done
+          refute grep -q /usr/local/bin/skydock ~/.claude/settings.json
+          grep -q "$HOME/.local/bin/skydock agent-hook claude" ~/.claude/settings.json
           grep -q '"model"' ~/.claude/settings.json
           # One that turns up later (a restored backup, say) is still found and removed by uninstalling.
           echo "$LEGACY_HOOK" > ~/.claude/settings.json

@@ -217,6 +217,18 @@ public struct Preferences: Codable, Equatable {
     public var clipboardAutoClearMinutes: Int = 0
     /// Empty the system clipboard when the screen locks. History is kept.
     public var clipboardClearOnLock = false
+    /// Recording is paused from the Clipboard tab. Kept across restarts, so a pause taken before
+    /// handling secrets doesn't end when the Mac restarts.
+    public var clipboardPaused = false
+    /// Total size of clipboard history on disk, pinned items included (megabytes).
+    public var clipboardStorageLimitMB = 500
+    public var clipboardPinnedLimit = 50
+    /// What happens when a copy or a pin would pass a limit.
+    public var clipboardWhenFull: ClipboardFullBehavior = .removeOldest
+    /// Delete unpinned items after `ClipboardRetention.expiryAge` (30 days). On for new
+    /// installs; settings saved before it existed read it as off (see `decode`), so updating
+    /// never deletes history someone already has without asking.
+    public var clipboardDeleteOldItems = true
 
     // Developer
     public var showSystemPorts = false
@@ -297,6 +309,9 @@ public struct Preferences: Codable, Equatable {
         return try encoder.encode(self)
     }
 
+    public static let clipboardStorageLimitRange = 100...10_000
+    public static let clipboardPinnedLimitRange = 10...500
+
     /// Settings files larger than this are refused on import (a real one is a few kilobytes).
     public static let maxImportBytes = 1_048_576
 
@@ -333,7 +348,13 @@ public struct Preferences: Codable, Equatable {
             }
         }
         let mergedData = Data(JSONFormatter.string(from: merged, style: .compact).utf8)
-        return (try? decoder.decode(Preferences.self, from: mergedData)) ?? Preferences()
+        var result = (try? decoder.decode(Preferences.self, from: mergedData)) ?? Preferences()
+        // Settings from before automatic deletion existed: keep history as it was.
+        if storedPairs.contains(where: { $0.key == "clipboardEnabled" }),
+           !storedPairs.contains(where: { $0.key == "clipboardDeleteOldItems" }) {
+            result.clipboardDeleteOldItems = false
+        }
+        return result
     }
 
     static func deepMerge(base: JSONValue, overlay: JSONValue) -> JSONValue {

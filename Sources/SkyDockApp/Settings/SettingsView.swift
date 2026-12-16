@@ -542,7 +542,8 @@ struct ClipboardSettings: View {
                 SettingRow(title: "Keep up to", subtitle: "\(settings.prefs.clipboardLimit) items (pinned items are kept)") {
                     Stepper("", value: $settings.prefs.clipboardLimit, in: 20...1000, step: 20).labelsHidden()
                 }
-                ToggleRow(title: "Skip passwords and secrets", subtitle: "Ignores content marked concealed/transient by password managers.",
+                ToggleRow(title: "Skip passwords marked as secret",
+                          subtitle: "Ignores what password managers mark as concealed or temporary. Not every app marks passwords, so pause recording or add the app below when it matters.",
                           isOn: $settings.prefs.clipboardIgnoreConcealed)
                 ToggleRow(title: "Paste when selecting an item", subtitle: "Requires Accessibility permission.", isOn: Binding(
                     get: { settings.prefs.clipboardPasteOnSelect },
@@ -550,6 +551,25 @@ struct ClipboardSettings: View {
                         settings.prefs.clipboardPasteOnSelect = on
                         if on && !AXIsProcessTrusted() { services.permissions.requestAccessibility() }
                     }))
+            }
+            SettingsGroup(title: "Storage", footer: "Pinned items are never deleted automatically. They count toward the storage limit.") {
+                SettingRow(title: "Storage limit",
+                           subtitle: "\(settings.prefs.clipboardStorageLimitMB) MB · \(storageUsed) used") {
+                    Stepper("", value: $settings.prefs.clipboardStorageLimitMB, in: Preferences.clipboardStorageLimitRange, step: 100)
+                        .labelsHidden()
+                }
+                SettingRow(title: "Pinned items", subtitle: "Up to \(settings.prefs.clipboardPinnedLimit)") {
+                    Stepper("", value: $settings.prefs.clipboardPinnedLimit, in: Preferences.clipboardPinnedLimitRange, step: 10)
+                        .labelsHidden()
+                }
+                SettingRow(title: "When history is full",
+                           subtitle: "Also applies to pinning past the limit: the oldest pin is unpinned, or the new one is turned away.") {
+                    MenuPicker(selection: $settings.prefs.clipboardWhenFull,
+                               options: [(.removeOldest, "Delete the oldest"), (.refuseNew, "Don't save, and tell me")],
+                               width: 190)
+                }
+                ToggleRow(title: "Delete items after 30 days", subtitle: "Pinned items are kept.",
+                          isOn: $settings.prefs.clipboardDeleteOldItems)
             }
             SettingsGroup(title: "Privacy", footer: "Clearing empties the system clipboard only; your saved history stays until you clear it in the Clipboard tab.") {
                 ToggleRow(title: "Remove tracking from copied links",
@@ -585,6 +605,10 @@ struct ClipboardSettings: View {
                 }
             }
         }
+    }
+
+    private var storageUsed: String {
+        ByteCountFormatter.string(fromByteCount: ClipboardHistory(items: services.clipboard.items).totalBytes, countStyle: .file)
     }
 
     private func addApp() {

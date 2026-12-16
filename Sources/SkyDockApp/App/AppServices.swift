@@ -127,8 +127,7 @@ final class AppServices: ObservableObject {
         nowPlaying.stop()
         // While uninstalling or erasing, write nothing back: the cleanup deletes it all anyway.
         let saving = !uninstaller.isRemoving
-        if saving { clipboard.saveNow() }
-        clipboard.stop()
+        clipboard.stop(saving: saving)
         if saving {
             notes.saveNow()
             settings.saveNow()
@@ -190,6 +189,9 @@ final class AppServices: ObservableObject {
         }
         if old.clipboardEnabled != new.clipboardEnabled || old.clipboardAutoClearMinutes != new.clipboardAutoClearMinutes {
             clipboard.updateRunning()
+        }
+        if ClipboardRetention(preferences: old) != ClipboardRetention(preferences: new) {
+            clipboard.applyLimits()
         }
         if NowPlayingService.isWanted(old) != NowPlayingService.isWanted(new) {
             NowPlayingService.isWanted(new) ? nowPlaying.start() : nowPlaying.stop()

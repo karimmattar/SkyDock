@@ -299,7 +299,19 @@ jobs:
           echo "Uninstall left nothing behind and kept everything else."
       - name: App log
         if: always()
-        run: cat app.log uninstall-app.log "$RUNNER_TEMP/skydock-agents/daemon.log" 2>/dev/null || true
+        run: |
+          cat app.log uninstall-app.log "$RUNNER_TEMP/skydock-agents/daemon.log" 2>/dev/null || true
+          # Crash reports from this job (ReportCrash can take a moment to write them), kept with
+          # the snapshots and printed here, so a crash on a runner shows where it happened.
+          sleep 3
+          mkdir -p "snapshots/${{ matrix.arch }}"
+          for report in ~/Library/Logs/DiagnosticReports/SkyDock*.ips ~/Library/Logs/DiagnosticReports/skydock*.ips; do
+            [ -e "$report" ] || continue
+            echo "::group::$(basename "$report")"
+            cat "$report"
+            echo "::endgroup::"
+            cp "$report" "snapshots/${{ matrix.arch }}/"
+          done
       - name: Upload snapshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

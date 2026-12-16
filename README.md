@@ -206,7 +206,8 @@ agent, even when SkyDock isn't running.
   files 0600). Concealed and transient pasteboard types (password managers) are never stored;
   secrets copied from apps that don't mark them are, so pause recording for those.
 - The control socket is only accessible to your user (0600, in a 0700 folder), every
-  connection's peer UID is verified, and at most a few requests are served at once.
+  connection's peer UID is verified, at most a few requests are served at once,
+  and at most 200 a second.
 - `skydock://` links can be opened by any web page, so they can only show a banner or a live
   activity, start a timer or Keep Awake, open or close the island, a tab or the Command Bar
   (never with text typed in), or report agent status. They can't use icons from files or other

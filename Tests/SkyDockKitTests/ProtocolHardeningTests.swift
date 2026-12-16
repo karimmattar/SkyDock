@@ -1,0 +1,235 @@
+import Dispatch
+import Foundation
+import Testing
+@testable import SkyDockKit
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+/// A small seeded generator, so fuzz runs are the same on every machine and a failure can be
+/// reproduced from its seed.
+struct SplitMix64: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+// MARK: - Agent config files
+
+@Suite final class AgentConfigFileTests {
+    private let home: String
+    private let fm = FileManager.default
+
+    init() throws {
+        let path = NSTemporaryDirectory() + "skydock-agent-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: path, withIntermediateDirectories: true)
+        home = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    deinit { try? FileManager.default.removeItem(atPath: home) }
+
+    private func read(_ path: String) -> String? { try? String(contentsOfFile: path, encoding: .utf8) }
+
+    @Test func backsUpOnceAndWritesThroughLinks() throws {
+        try fm.createDirectory(atPath: home + "/dotfiles", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: home + "/.claude", withIntermediateDirectories: true)
+        let real = home + "/dotfiles/claude.json"
+        try Data(#"{"model":"x"}"#.utf8).write(to: URL(fileURLWithPath: real))
+        try fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: real)
+        let path = home + "/.claude/settings.json"
+        try fm.createSymbolicLink(atPath: path, withDestinationPath: real)
+
+        try AgentConfigFile.write("one\n", to: path, replacing: #"{"model":"x"}"#)
+        try AgentConfigFile.write("two\n", to: path, replacing: "one\n")
+        #expect(try fm.destinationOfSymbolicLink(atPath: path) == real, "the link survives")
+        #expect(read(real) == "two\n")
+        #expect(read(path + ".skydock-backup") == #"{"model":"x"}"#, "the backup is the file before SkyDock first changed it")
+        #expect((try fm.attributesOfItem(atPath: real)[.posixPermissions] as? Int) == 0o640)
+    }
+
+    @Test func createsAMissingFileWithoutABackup() throws {
+        let path = home + "/.gemini/settings.json"
+        try AgentConfigFile.write("{}\n", to: path, replacing: "")
+        #expect(read(path) == "{}\n")
+        #expect(!fm.fileExists(atPath: path + ".skydock-backup"))
+    }
+
+    @Test func refusesWhenTheFileChangedSinceItWasRead() throws {
+        let path = home + "/settings.json"
+        try Data("edited by the agent\n".utf8).write(to: URL(fileURLWithPath: path))
+        #expect(throws: AgentConfigFile.WriteError.changedWhileEditing(path)) {
+            try AgentConfigFile.write("ours\n", to: path, replacing: "what we read earlier\n")
+        }
+        #expect(read(path) == "edited by the agent\n")
+        #expect(!fm.fileExists(atPath: path + ".skydock-backup"))
+    }
+
+    @Test func writesNothingWhenTheBackupFails() throws {
+        let path = home + "/settings.json"
+        try Data("original\n".utf8).write(to: URL(fileURLWithPath: path))
+        // A dangling link where the backup goes: it "doesn't exist", yet the copy can't be made.
+        try fm.createSymbolicLink(atPath: path + ".skydock-backup", withDestinationPath: home + "/missing/backup")
+        var failure: AgentConfigFile.WriteError?
+        do {
+            try AgentConfigFile.write("ours\n", to: path, replacing: "original\n")
+        } catch {
+            failure = error as? AgentConfigFile.WriteError
+        }
+        if case .backupFailed? = failure {} else { Issue.record("expected backupFailed, got \(String(describing: failure))") }
+        #expect(read(path) == "original\n")
+    }
+
+    @Test func recordedConfigsAreFoundWithoutTheShellsEnvironment() throws {
+        // install-hooks ran in a shell with CLAUDE_CONFIG_DIR set; the app doesn't have it.
+        let custom = home + "/work/claude-config/settings.json"
+        let hooked = HookInstaller.install(into: .object([]), command: "/usr/local/bin/skydock agent-hook claude",
+                                           events: HookInstaller.claudeEvents, agent: .claude)
+        try AgentConfigFile.write(JSONFormatter.string(from: hooked) + "\n", to: custom, replacing: "")
+        try AgentConfigRegistry.record(.init(agent: .claude, path: custom), home: home)
+        try AgentConfigRegistry.record(.init(agent: .claude, path: custom), home: home)
+
+        #expect(AgentConfigRegistry.load(home: home) == [.init(agent: .claude, path: custom)], "recorded once")
+        let registry = AgentConfigRegistry.path(home: home)
+        #expect((try fm.attributesOfItem(atPath: registry)[.posixPermissions] as? Int) == 0o600)
+        let inventory = Uninstaller.scan(home: home, environment: [:], bundleIdentifier: "app.skydock.SkyDock", linkCandidates: [])
+        #expect(inventory.agentHooks.map(\.path) == [custom])
+    }
+
+    @Test func theRecordOnlyNamesAgentConfigFiles() throws {
+        let entries: [[String: String]] = [
+            ["agent": "claude", "path": "/etc/passwd"],
+            ["agent": "codex", "path": home + "/x/settings.json"],
+            ["agent": "claude", "path": "relative/settings.json"],
+            ["agent": "claude", "path": home + "/../settings.json"],
+            ["agent": "cursor", "path": home + "/settings.json"],
+            ["agent": "codex", "path": home + "/codex/config.toml"],
+        ]
+        try fm.createDirectory(atPath: IPC.supportDirectory(home: home), withIntermediateDirectories: true)
+        try JSONEncoder().encode(entries).write(to: URL(fileURLWithPath: AgentConfigRegistry.path(home: home)))
+        #expect(AgentConfigRegistry.load(home: home) == [.init(agent: .codex, path: home + "/codex/config.toml")])
+    }
+
+    @Test func emptyEnvironmentVariablesCountAsUnset() {
+        let configs = Uninstaller.defaultAgentConfigs(home: "/Users/me", environment: ["CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""])
+        #expect(configs.map(\.path) == ["/Users/me/.claude/settings.json", "/Users/me/.codex/config.toml",
+                                        "/Users/me/.gemini/settings.json"])
+    }
+}
+
+// MARK: - IPC protocol
+
+@Suite struct IPCProtocolTests {
+    @Test func requestsWithoutAVersionAreVersionOne() throws {
+        let old = try IPCRequest.decode(line: Data(#"{"command":"ping","params":{}}"#.utf8))
+        #expect(old.version == nil && old.unsupportedVersionMessage == nil)
+        let current = IPCRequest(command: "ping", version: IPC.protocolVersion)
+        let line = try current.encodedLine()
+        #expect(String(decoding: line, as: UTF8.self).contains(#""v":1"#))
+        let decoded = try IPCRequest.decode(line: line)
+        #expect(decoded == current)
+        #expect(IPCRequest(command: "ping", version: IPC.protocolVersion + 1).unsupportedVersionMessage != nil)
+        #expect(IPCRequest(command: "ping", version: 0).unsupportedVersionMessage != nil)
+    }
+
+    @Test func theServerRefusesANewerProtocol() throws {
+        let dir = SocketFixture.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("v.sock").path
+        let server = UnixSocketServer(path: path) { _ in .success("served") }
+        try server.start()
+        defer { server.stop() }
+        #expect(try UnixSocket.send(IPCRequest(command: "ping", version: IPC.protocolVersion), to: path).ok)
+        let newer = try UnixSocket.send(IPCRequest(command: "ping", version: IPC.protocolVersion + 1), to: path)
+        #expect(!newer.ok)
+        #expect(newer.message?.contains("Update SkyDock") == true)
+    }
+
+    @Test func rateLimiterAllowsABurstThenOnePerFreedSlot() {
+        var limiter = RequestRateLimiter(limit: 3, window: 1)
+        let second: UInt64 = 1_000_000_000
+        var results: [Bool] = []
+        for time in [0, 1, 2, 500_000_000, second, second, second + 2, 10 * second] {
+            results.append(limiter.allow(at: time))
+        }
+        // A burst of 3; then a slot frees only once the event it held is a full second old.
+        #expect(results == [true, true, true, false, true, false, true, true])
+    }
+
+    @Test func theServerAnswersBusyPastTheRateLimit() throws {
+        let dir = SocketFixture.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let path = dir.appendingPathComponent("r.sock").path
+        let server = UnixSocketServer(path: path, maxRequestsPerSecond: 3) { _ in .success("served") }
+        try server.start()
+        defer { server.stop() }
+        var answers: [IPCResponse] = []
+        for _ in 0..<6 { answers.append(try UnixSocket.send(IPCRequest(command: "ping"), to: path)) }
+        let served = answers.prefix(3).allSatisfy(\.ok)
+        let refused = answers.contains { !$0.ok && $0.message?.contains("busy") == true }
+        #expect(served)
+        #expect(refused)
+    }
+
+    @Test func randomBytesNeverCrashTheDecoder() {
+        var rng = SplitMix64(state: 0x5D0C)
+        let fragments = [#"{"command":"#, #""ping""#, #","params":{"#, #""a":"b""#, "}", "]", "[", #"\u0000"#,
+                         #""v":"#, "1e309", "-1", "null", "\u{FFFD}", "\u{1F600}", "\"", "\\", ","]
+        for _ in 0..<2_000 {
+            var data = Data()
+            if Bool.random(using: &rng) {
+                for _ in 0..<Int.random(in: 0...12, using: &rng) { data.append(contentsOf: Array(fragments.randomElement(using: &rng)!.utf8)) }
+            } else {
+                for _ in 0..<Int.random(in: 0...64, using: &rng) { data.append(UInt8.random(in: 0...255, using: &rng)) }
+            }
+            if let request = try? IPCRequest.decode(line: data) {
+                // Whatever decodes is still a plain command with string parameters.
+                #expect(request.command.utf8.count <= data.count)
+            }
+        }
+    }
+}
+
+// MARK: - skydock:// links
+
+@Suite struct URLCommandFuzzTests {
+    @Test func aParameterGivenTwiceWithDifferentValuesIsRefused() {
+        #expect(URLCommand.request(from: URL(string: "skydock://notify?title=Hi&title=Bye")!) == nil)
+        #expect(URLCommand.request(from: URL(string: "skydock://awake?mode=on&mode=off")!) == nil)
+        #expect(URLCommand.request(from: URL(string: "skydock://notify?title=Hi&title=Hi")!)?.params["title"] == "Hi")
+        // Reserved names are dropped before the comparison, so they can't be used to refuse a link either.
+        #expect(URLCommand.request(from: URL(string: "skydock://notify?title=Hi&_origin=socket&_origin=x")!) != nil)
+    }
+
+    @Test func encodedUnicodeAndDoubleEncodedInputStaysData() throws {
+        let request = try #require(URLCommand.request(from: URL(string:
+            "skydock://notify?title=%25252F%2E%2E%2F%E2%80%AEtxt.exe&body=%F0%9F%98%80%00end")!))
+        #expect(request.params["title"] == "%252F../\u{202E}txt.exe", "decoded once, never twice")
+        #expect(request.params["body"] == "😀\u{0}end")
+        #expect(request.origin == .url)
+    }
+
+    @Test func randomLinksStayWithinTheLimits() {
+        var rng = SplitMix64(state: 0xC0FFEE)
+        let hosts = ["notify", "timer", "pomodoro", "awake", "open", "toggle", "commandbar", "collapse", "agent",
+                     "activity", "shelf", "uninstall", "erase", "", "NOTIFY", "%6Eotify"]
+        let pieces = ["title", "body", "_origin", "state", "duration", "minutes", "mode", "tab", "=", "&", "%", "%25",
+                      "%00", "%FF", "%E2%80%AE", "😀", "..", "/", "?", "#", "+", "x", "1e9", "-5", "25m", "nan"]
+        for _ in 0..<3_000 {
+            var text = "skydock://" + hosts.randomElement(using: &rng)!
+            for _ in 0..<Int.random(in: 0...40, using: &rng) { text += pieces.randomElement(using: &rng)! }
+            guard let url = URL(string: text), let request = URLCommand.request(from: url) else { continue }
+            #expect(request.origin == .url, "\(text)")
+            #expect(request.params.count <= URLCommand.maxParameters + 3, "\(text)")
+            #expect(request.params.values.allSatisfy { $0.count <= URLCommand.maxValueLength }, "\(text)")
+            #expect(request.command != IPCCommand.uninstall && request.command != IPCCommand.shelfAdd, "\(text)")
+            if request.command == IPCCommand.commandBar { #expect(request.params == [IPCRequest.originParameter: "url"]) }
+        }
+    }
+}

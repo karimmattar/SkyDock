@@ -74,8 +74,9 @@ the background. **Restore Default Order** brings everything back.
 
 ## Clipboard
 
-History on or off, how many items to keep, skipping passwords, paste-on-select, apps to never
-record from, and privacy: removing tracking from copied links, clearing the clipboard after a
+History on or off, how many items to keep, skipping marked passwords, paste-on-select, storage
+limits (total size, pinned items, deleting items after 30 days), apps to never record from, and
+privacy: removing tracking from copied links, clearing the clipboard after a
 while or when the screen locks. [More about Clipboard →](clipboard.md#settings)
 
 ## Developer

@@ -37,7 +37,7 @@ too.
 | ✨ | [Live activities and banners](live-activities.md) | Music, meetings, timers, charging and downloads appear around the camera, without interrupting you. |
 | 🏠 | [Home](home.md) | Control your music, see what's next on your calendar, join calls with one click, tick off reminders. |
 | 🗂 | [Shelf](shelf.md) | Park files in the notch, drag them out anywhere, AirDrop or zip them in one click. |
-| 📋 | [Clipboard](clipboard.md) | Everything you copied, searchable. Passwords are skipped. |
+| 📋 | [Clipboard](clipboard.md) | Everything you copied, searchable. Marked passwords are skipped. |
 | ⏱ | [Timers](timers.md) | Countdowns, Pomodoro and a stopwatch, ticking beside the camera. |
 | 📝 | [Notes](notes.md) | A scratchpad that saves itself. |
 | 🪞 | [Mirror](mirror.md) | Check how you look before a call. |

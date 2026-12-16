@@ -8,7 +8,9 @@ SkyDock is built to keep your information on your Mac.
   General**.
 - **Your data is readable only by you.** Clipboard history, the Shelf and Notes are stored in
   your Library folder with permissions that let only your user account read them.
-- **Passwords are never kept** in clipboard history ([how](clipboard.md#privacy)).
+- **Marked passwords are skipped.** Clipboard history ignores what password managers mark as
+  secret, and apps you exclude. A password copied from an app that doesn't mark it is kept like
+  any text, so pause recording when that matters ([how](clipboard.md#privacy)).
 - **The camera is only on while the Mirror tab is open.**
 - **Screen tools look only where you point.** Copy Text and Scan QR Code see only the area you
   select, read it on your Mac, and delete the capture straight away.

@@ -60,7 +60,7 @@ struct ClipboardTab: View {
         if items.isEmpty {
             EmptyStateView(symbol: query.isEmpty ? "doc.on.clipboard" : "magnifyingglass",
                            title: query.isEmpty ? "Nothing copied yet" : "No matches",
-                           message: query.isEmpty ? "Everything you copy shows up here. Passwords are skipped." : nil)
+                           message: query.isEmpty ? "Everything you copy shows up here. Passwords that password managers mark are skipped." : nil)
         } else {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(spacing: 2) {

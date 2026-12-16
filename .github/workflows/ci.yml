@@ -191,6 +191,12 @@ jobs:
           "$CLI" open agents
           sleep 1
           screencapture -x "snapshots/${{ matrix.arch }}/live-agents.png" || true
+          # On the Intel runner, close the island before opening another tab. Fading from the
+          # Agents tab to another tab makes SwiftUI draw with Metal, and Metal aborts on that
+          # runner's virtual GPU ("Target device architecture is nil",
+          # actions/runner-images#15251). Real Intel GPUs are not affected. Apple silicon still
+          # switches tabs with the island open.
+          if [ "${{ matrix.arch }}" = x86_64 ]; then "$CLI" collapse; sleep 1; fi
           "$CLI" open clipboard
           sleep 1.5
           screencapture -x "snapshots/${{ matrix.arch }}/live-expanded.png" || true
@@ -297,47 +303,6 @@ jobs:
           refute grep -q shell-init ~/.zshrc
           grep -q KEEP_ME ~/.zshrc
           echo "Uninstall left nothing behind and kept everything else."
-      - name: Find what makes the app crash
-        # Only after a failure: replays the island steps one scenario at a time, each in a fresh
-        # app with fresh preferences (so the welcome tour opens, as in the step above), and says
-        # which ones the app survives. Crash reports are printed by the next step.
-        if: failure()
-        continue-on-error: true
-        timeout-minutes: 8
-        run: |
-          scenario() {
-            local name="$1"; shift
-            pkill -x SkyDock 2>/dev/null || true
-            sleep 1
-            [ "$FRESH" = 1 ] && defaults delete app.skydock.SkyDock 2>/dev/null || true
-            "$APP/Contents/MacOS/SkyDock" >> scenario-app.log 2>&1 &
-            local pid=$!
-            for i in $(seq 1 30); do "$CLI" ping >/dev/null 2>&1 && break; sleep 1; done
-            sleep 2
-            for command in "$@"; do
-              if [ "$command" = wait ]; then sleep 1.5; else $command >/dev/null 2>&1 || true; fi
-            done
-            sleep 4
-            if kill -0 $pid 2>/dev/null; then echo "SURVIVED  $name"; else echo "CRASHED   $name"; fi
-            screencapture -x "snapshots/${{ matrix.arch }}/scenario-$(echo "$name" | tr -c 'a-z0-9' '-').png" || true
-            kill $pid 2>/dev/null || true
-            wait $pid 2>/dev/null || true
-          }
-          C="$CLI"
-          FRESH=1
-          scenario "fresh launch, nothing else"
-          scenario "fresh: open agents" "$C open agents"
-          scenario "fresh: open clipboard" "$C open clipboard"
-          scenario "fresh: open home" "$C open home"
-          scenario "fresh: open agents, then clipboard" "$C open agents" wait "$C open clipboard"
-          scenario "fresh: open agents, then home" "$C open agents" wait "$C open home"
-          scenario "fresh: open agents, then collapse" "$C open agents" wait "$C collapse"
-          scenario "fresh: timer, then open clipboard" "$C timer 2m CI" wait "$C open clipboard"
-          scenario "fresh: open shelf" "$C open shelf"
-          FRESH=0
-          scenario "tour seen: open agents, then clipboard" "$C open agents" wait "$C open clipboard"
-          scenario "tour seen: open agents, then collapse" "$C open agents" wait "$C collapse"
-          tail -n 20 scenario-app.log || true
       - name: App log
         if: always()
         run: |

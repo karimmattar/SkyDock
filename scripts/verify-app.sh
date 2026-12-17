@@ -1,8 +1,9 @@
 #!/bin/bash
 # Checks a built SkyDock.app before it is packaged: every executable has both architectures
 # and a valid signature, no executable carries entitlements beyond Resources/SkyDock.entitlements,
-# none can be debugged by other processes (get-task-allow), and a Developer ID build uses the
-# hardened runtime. scripts/build-app.sh runs it after signing, so CI checks every build and
+# none can be debugged by other processes (get-task-allow), and every build, ad-hoc included, uses
+# the hardened runtime (without it, other programs can load code into SkyDock and use its
+# permissions). scripts/build-app.sh runs it after signing, so CI checks every build and
 # the release job checks the signed one. Notarization is checked where it happens, in build-app.sh.
 #
 # Usage: scripts/verify-app.sh <path to SkyDock.app>
@@ -59,13 +60,11 @@ for binary in "${BINARIES[@]}"; do
     fi
     rm -f "$entitlements"
 
-    if [ "$DEVELOPER_ID" = 1 ]; then
-        flags="$(codesign --display --verbose=2 "$binary" 2>&1 | sed -n 's/^CodeDirectory.*flags=\([^ ]*\).*/\1/p')"
-        case "$flags" in *runtime*) ;; *) fail "$name is not signed with the hardened runtime (flags: $flags)" ;; esac
-    fi
+    flags="$(codesign --display --verbose=2 "$binary" 2>&1 | sed -n 's/^CodeDirectory.*flags=\([^ ]*\).*/\1/p')"
+    case "$flags" in *runtime*) ;; *) fail "$name is not signed with the hardened runtime (flags: $flags)" ;; esac
 done
 
 if [ "$FAILED" != 0 ]; then
     exit 1
 fi
-echo "verify-app: $(basename "$APP") passed ($REQUIRED_ARCHS; $([ "$DEVELOPER_ID" = 1 ] && echo "Developer ID, hardened runtime" || echo "ad-hoc signature"))"
+echo "verify-app: $(basename "$APP") passed ($REQUIRED_ARCHS; $([ "$DEVELOPER_ID" = 1 ] && echo "Developer ID" || echo "ad-hoc signature"), hardened runtime)"

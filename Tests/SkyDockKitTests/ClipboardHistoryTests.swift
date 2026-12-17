@@ -235,4 +235,18 @@ import Testing
         persistence.flush()
         #expect(persistence.writtenRevision == 2 && flaky.written == 1)
     }
+
+    @Test func eachWriteReportsHowItWent() {
+        final class Log: @unchecked Sendable { var fail = true; var results: [Bool] = [] }
+        let log = Log()
+        struct Full: Error {}
+        let persistence = ClipboardPersistence(write: { _ in if log.fail { throw Full() } },
+                                               onResult: { error in log.results.append(error == nil) })
+        persistence.save([text("a")])
+        persistence.flush()
+        log.fail = false
+        persistence.save([text("b")])
+        persistence.flush()
+        #expect(log.results == [false, true], "the app can say a save failed, then clear it once one works")
+    }
 }

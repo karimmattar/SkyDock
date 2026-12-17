@@ -63,6 +63,10 @@ struct PermissionAccessControl: View {
             .labelStyle(.titleAndIcon)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(kind.title): allowed")
+        } else if permissions.denied.contains(kind) {
+            // Turned down once: macOS won't show its prompt again, so "Allow…" would do nothing.
+            Button("Open System Settings") { permissions.openSettings(kind) }
+                .accessibilityLabel("Open System Settings to allow \(kind.title)")
         } else {
             Button("Allow…") { services.requestPermission(kind) }
                 .accessibilityLabel("Allow \(kind.title)")

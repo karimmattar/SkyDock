@@ -96,9 +96,10 @@ Use them from:
 - `open "skydock://…"` in Terminal.
 
 **Links are safe by design.** Any web page could open one, so links can only show a banner or
-a live activity, start a timer or Keep Awake, open or close the island, a tab or the Command
-Bar, or report agent status. They can't play sounds, add buttons, type into the Command Bar,
-or touch your files.
+a live activity, start a timer or Keep Awake (for up to a day), open or close the island, a tab
+or the Command Bar, or report agent status. They can't play sounds, add buttons, type into the
+Command Bar, open the Mirror tab (it turns the camera on) or touch your files. Agent status
+sent by a link shows on its own row, without a project folder.
 
 ## Coding agents from the terminal
 

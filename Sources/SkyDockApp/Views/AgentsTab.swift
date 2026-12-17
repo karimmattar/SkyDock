@@ -104,16 +104,21 @@ struct AgentSessionRow: View {
                         .lineLimit(1)
                     StatePill(state: session.state)
                 }
+                // What an agent waiting on you needs is the line that matters: give it room.
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(Color.islandSecondary)
-                    .lineLimit(1)
+                    .lineLimit(session.state == .waiting || session.state == .error ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             if hovering {
                 HStack(spacing: 0) {
-                    IconButton(symbol: "folder", size: 11, help: "Show folder") { agents.openFolder(session) }
-                    IconButton(symbol: "chevron.left.forwardslash.chevron.right", size: 11, help: "Open in editor") { agents.openInEditor(session) }
+                    // Sessions without a folder (from a link, or an agent that didn't say) have nothing to open.
+                    if session.cwd?.isEmpty == false {
+                        IconButton(symbol: "folder", size: 11, help: "Show folder") { agents.openFolder(session) }
+                        IconButton(symbol: "chevron.left.forwardslash.chevron.right", size: 11, help: "Open in editor") { agents.openInEditor(session) }
+                    }
                     IconButton(symbol: "xmark", size: 10, tint: .islandTertiary, help: "Dismiss") { agents.dismiss(session) }
                 }
             } else {
@@ -405,7 +410,7 @@ struct HooksList: View {
                     if busy == agent {
                         SpinnerView(color: .white).frame(width: 12, height: 12)
                     } else {
-                        Toggle("", isOn: Binding(get: { agents.installed[agent] ?? false }, set: { set(agent, $0) }))
+                        Toggle(agent.displayName, isOn: Binding(get: { agents.installed[agent] ?? false }, set: { set(agent, $0) }))
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .labelsHidden()

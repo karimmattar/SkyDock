@@ -6,8 +6,10 @@ import SkyDockKit
 /// `skydock://` URLs. Always called on the main thread.
 ///
 /// Requests from URLs (`request.origin == .url`) may come from any web page, so they can't
-/// show images from files or other apps' icons (which could impersonate another app), add an
-/// "Open" link to a banner, or play sounds. See `URLCommand`.
+/// show images from files or other apps' icons (which could impersonate another app), use
+/// symbols outside `URLCommand.linkSymbols`, add an "Open" link to a banner, play sounds or
+/// haptics, open the Mirror tab (it turns the camera on), or leave a row selected in the
+/// Command Bar for a stray Return. See `URLCommand`.
 final class CommandRouter {
     private unowned let services: AppServices
     private var taskStarts: [String: Date] = [:]
@@ -89,12 +91,12 @@ final class CommandRouter {
                                                              Color.style(style)),
                                             title: title, body: message, style: style,
                                             duration: style == .error ? 8 : 5))
-            Feedback.sound(style == .error ? "Basso" : "Glass", enabled: services.settings.prefs.soundEffects)
+            Feedback.sound(style == .error ? "Basso" : "Glass", enabled: trusted && services.settings.prefs.soundEffects)
             return .success()
 
         case IPCCommand.agent:
             guard let event = AgentEvent(ipcParams: p) else { return .failure("Invalid agent event") }
-            services.agents.handle(event)
+            services.agents.handle(event, quietly: !trusted)
             return .success()
 
         case IPCCommand.commandFinished:
@@ -118,7 +120,8 @@ final class CommandRouter {
 
         case IPCCommand.awake:
             let mode = (p["mode"] ?? "toggle").lowercased()
-            let minutes = p["minutes"].flatMap(Int.init)
+            // At most a week from the CLI; links are held to a day before they get here.
+            let minutes = p["minutes"].flatMap(Int.init).map { min(max($0, 1), 7 * 24 * 60) }
             switch mode {
             case "on", "start", "1", "true":
                 services.awake.start(minutes: minutes)
@@ -132,11 +135,14 @@ final class CommandRouter {
         case IPCCommand.open:
             let tab = p["tab"].flatMap(DockTab.parse)
             if p["tab"] != nil && tab == nil { return .failure("Unknown tab") }
+            if !trusted && tab == .mirror { return .failure("Links can't open the Mirror tab") }
             services.dock.expand(tab: tab)
             return .success()
 
         case IPCCommand.toggle:
-            services.dock.toggle(tab: p["tab"].flatMap(DockTab.parse))
+            let tab = p["tab"].flatMap(DockTab.parse)
+            if !trusted && tab == .mirror { return .failure("Links can't open the Mirror tab") }
+            services.dock.toggle(tab: tab)
             return .success()
 
         case IPCCommand.collapse:
@@ -144,7 +150,7 @@ final class CommandRouter {
             return .success()
 
         case IPCCommand.commandBar:
-            services.showCommandBar(query: trusted ? p["query"] : nil)
+            services.showCommandBar(query: trusted ? p["query"] : nil, fromLink: !trusted)
             return .success()
 
         case IPCCommand.shelfAdd:
@@ -189,10 +195,12 @@ final class CommandRouter {
             case .info: return .symbol("bell.fill", tint)
             }
         }
+        guard trusted else {
+            return .symbol(URLCommand.linkSymbols.contains(icon) ? icon : "bell.fill", tint)
+        }
         if NSImage(systemSymbolName: icon, accessibilityDescription: nil) != nil {
             return .symbol(icon, tint)
         }
-        guard trusted else { return .symbol("bell.fill", tint) }
         if icon.hasPrefix("/"), let image = NSImage(contentsOfFile: icon) {
             return .image(image)
         }

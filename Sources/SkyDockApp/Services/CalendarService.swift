@@ -5,7 +5,11 @@ import SwiftUI
 import SkyDockKit
 
 struct CalendarEvent: Identifiable, Equatable {
+    /// Unique per occurrence: every occurrence of a recurring event shares one EventKit
+    /// identifier, so this adds the start time.
     let id: String
+    /// EventKit's identifier, used to show the event in Calendar.
+    var calendarID: String? = nil
     let title: String
     let start: Date
     let end: Date
@@ -48,8 +52,11 @@ final class CalendarService: ObservableObject {
     private let activities: ActivityCenter
     private let settings: SettingsStore
     private var changeObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
     private var meetingTimer: Timer?
     private var announcedMeetings = Set<String>()
+    /// Events kept from one fetch (today and tomorrow).
+    private static let maxEvents = 30
 
     init(activities: ActivityCenter, settings: SettingsStore) {
         self.activities = activities
@@ -64,6 +71,11 @@ final class CalendarService: ObservableObject {
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
             self?.reload()
         }
+        // Timers count time awake, so one set before sleep fires late; check again on wake.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                                         object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleMeetingCheck()
+        }
         reload()
     }
 
@@ -74,6 +86,12 @@ final class CalendarService: ObservableObject {
             return status == .fullAccess || status == .authorized
         }
         return status == .authorized
+    }
+
+    /// Calendar access was turned down: macOS won't ask again, only System Settings can change it.
+    var calendarDenied: Bool {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        return status == .denied || status == .restricted
     }
 
     func refreshAuthorization() {
@@ -133,12 +151,14 @@ final class CalendarService: ObservableObject {
         let fetched = store.events(matching: predicate)
             .filter { $0.status != .canceled && $0.endDate > now }
             .sorted { ($0.isAllDay ? 0 : 1, $0.startDate) < ($1.isAllDay ? 0 : 1, $1.startDate) }
-            .prefix(30)
+            .prefix(Self.maxEvents)
         events = fetched.map { event in
             let notes = event.notes.map { String($0.prefix(5000)) }
             let meeting = MeetingLinkDetector.detect(in: [event.url?.absoluteString, event.location, notes])
+            let calendarID = event.eventIdentifier ?? event.calendarItemIdentifier
             return CalendarEvent(
-                id: event.eventIdentifier ?? UUID().uuidString,
+                id: "\(calendarID)@\(Int(event.startDate.timeIntervalSince1970))",
+                calendarID: calendarID,
                 title: event.title ?? "Untitled",
                 start: event.startDate,
                 end: event.endDate,
@@ -181,7 +201,8 @@ final class CalendarService: ObservableObject {
 
     func open(_ event: CalendarEvent) {
         // Opens Calendar.app at the event's day.
-        let encoded = event.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? event.id
+        let identifier = event.calendarID ?? event.id
+        let encoded = identifier.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? identifier
         if let url = URL(string: "ical://ekevent/\(encoded)?method=show&options=more"), NSWorkspace.shared.open(url) { return }
         if let calendarApp = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
             NSWorkspace.shared.openApplication(at: calendarApp, configuration: NSWorkspace.OpenConfiguration())
@@ -202,30 +223,40 @@ final class CalendarService: ObservableObject {
 
     // MARK: Meeting activities
 
+    /// Updates the meeting heads-up and sets a timer for the next moment it changes. The timer
+    /// never fetches from EventKit: events are reloaded when the calendar changes
+    /// (`EKEventStoreChanged`) or the day does.
     private func scheduleMeetingCheck() {
         meetingTimer?.invalidate()
-        updateMeetingActivity()
+        meetingTimer = nil
+        let showingCountdown = updateMeetingActivity()
         let now = Date()
         let lead = TimeInterval(max(0, settings.prefs.meetingLeadMinutes) * 60)
         // Wake exactly when something changes: lead time, start, or end of the next event.
         let candidates = upcoming.prefix(3).flatMap { [$0.start.addingTimeInterval(-lead), $0.start, $0.end] }
             .filter { $0 > now }
         guard let next = candidates.min() else { return }
-        // While an event is imminent the countdown text needs refreshing every minute.
-        let fireDate = min(next, now.addingTimeInterval(60))
+        // Only while the countdown ("in 4m") shows does its text need refreshing every minute.
+        let fireDate = showingCountdown ? min(next, now.addingTimeInterval(60)) : next
         let timer = Timer(fire: fireDate.addingTimeInterval(0.5), interval: 0, repeats: false) { [weak self] _ in
-            self?.reload()
+            guard let self else { return }
+            // A full list (see `loadEvents`) may hide later events until earlier ones are gone.
+            if self.events.count >= Self.maxEvents { self.reload() } else { self.scheduleMeetingCheck() }
         }
         RunLoop.main.add(timer, forMode: .common)
         meetingTimer = timer
     }
 
-    private func updateMeetingActivity() {
+    /// Shows or removes the meeting heads-up. Returns whether one is showing.
+    @discardableResult
+    private func updateMeetingActivity() -> Bool {
         let now = Date()
         let lead = TimeInterval(max(0, settings.prefs.meetingLeadMinutes) * 60)
+        // Forget announcements of meetings that are over, so the set can't grow forever.
+        announcedMeetings.formIntersection(upcoming.map(\.id))
         guard let event = upcoming.first(where: { $0.start.addingTimeInterval(-lead) <= now && $0.start.addingTimeInterval(300) > now }) else {
             activities.removeAll(kind: .meeting)
-            return
+            return false
         }
         let startsIn = event.start.timeIntervalSince(now)
         let text = startsIn > 30 ? "in \(Int((startsIn / 60).rounded(.up)))m" : "now"
@@ -241,6 +272,7 @@ final class CalendarService: ObservableObject {
                                    action: event.meeting.map { .openURL($0.url) }))
             Feedback.sound("Glass", enabled: settings.prefs.soundEffects)
         }
+        return true
     }
 }
 

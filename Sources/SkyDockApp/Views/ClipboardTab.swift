@@ -44,6 +44,8 @@ struct ClipboardTab: View {
                         .menuIndicator(.hidden)
                         .fixedSize()
                         .foregroundStyle(Color.islandSecondary)
+                        .help("More")
+                        .accessibilityLabel("Clipboard options")
                     }
                     list
                 }
@@ -62,24 +64,40 @@ struct ClipboardTab: View {
                            title: query.isEmpty ? "Nothing copied yet" : "No matches",
                            message: query.isEmpty ? "Everything you copy shows up here. Passwords that password managers mark are skipped." : nil)
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 2) {
-                    ForEach(items) { item in
-                        ClipboardRow(item: item, image: clipboard.thumbnail(for: item, maxPixelSize: 64), selected: item.id == selected?.id)
-                            .onHover { if $0 { selectedID = item.id } }
-                            .onTapGesture { choose(item) }
-                            .contextMenu {
-                                Button("Copy") { clipboard.copy(item) }
-                                Button(item.pinned ? "Unpin" : "Pin") { clipboard.togglePin(item) }
-                                Divider()
-                                Button("Delete") { clipboard.delete(item) }
-                            }
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(spacing: 2) {
+                        ForEach(items) { item in
+                            ClipboardRow(item: item, image: clipboard.thumbnail(for: item, maxPixelSize: 64), selected: item.id == selected?.id)
+                                .id(item.id)
+                                .onHover { if $0 { selectedID = item.id } }
+                                .onTapGesture { choose(item) }
+                                .contextMenu {
+                                    Button("Copy") { clipboard.copy(item) }
+                                    Button(item.pinned ? "Unpin" : "Pin") { clipboard.togglePin(item) }
+                                    Divider()
+                                    Button("Delete") { clipboard.delete(item) }
+                                }
+                                .accessibilityAddTraits(item.id == selected?.id ? [.isButton, .isSelected] : .isButton)
+                                .accessibilityAction { choose(item) }
+                        }
+                    }
+                    .padding(.bottom, 8)
+                }
+                .scrollEdgeFade()
+                .scrollBounceDisabled()
+                .onReceive(dock.listKeys) { key in
+                    guard let current = selected, let index = items.firstIndex(where: { $0.id == current.id }) else { return }
+                    switch key {
+                    case .up, .down:
+                        let next = items[max(0, min(items.count - 1, index + (key == .up ? -1 : 1)))]
+                        selectedID = next.id
+                        proxy.scrollTo(next.id)
+                    case .choose:
+                        choose(current)
                     }
                 }
-                .padding(.bottom, 8)
             }
-            .scrollEdgeFade()
-            .scrollBounceDisabled()
         }
     }
 

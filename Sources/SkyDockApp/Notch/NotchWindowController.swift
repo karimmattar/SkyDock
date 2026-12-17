@@ -93,7 +93,8 @@ final class NotchWindowController {
 
     func mouseMoved(to point: NSPoint) {
         let inside = notchContains(model.interactiveRect, point)
-        panel.ignoresMouseEvents = !inside
+        // Called for every mouse move on the Mac: only touch the window when it changes.
+        if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         guard inside != isMouseInside else { return }
         isMouseInside = inside
         inside ? mouseEntered() : mouseExited()

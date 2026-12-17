@@ -16,6 +16,7 @@ final class TimerService: ObservableObject {
     private let activities: ActivityCenter
     private let settings: SettingsStore
     private var completionTimer: Timer?
+    private var wakeObserver: NSObjectProtocol?
 
     static let activityID = "timer"
     static let stopwatchActivityID = "stopwatch"
@@ -23,6 +24,16 @@ final class TimerService: ObservableObject {
     init(activities: ActivityCenter, settings: SettingsStore) {
         self.activities = activities
         self.settings = settings
+        // A Timer's clock stops while the Mac sleeps, so a timer that was due during sleep
+        // would ring late by however long the Mac slept. Re-arm it from the wall clock.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.scheduleCompletion()
+        }
+    }
+
+    deinit {
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
     }
 
     var isPomodoro: Bool { pomodoro != nil }

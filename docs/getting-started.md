@@ -144,10 +144,10 @@ shows a **Download** button. SkyDock never downloads or installs anything by its
 To update, download the new DMG and replace SkyDock in Applications. Your settings, clipboard
 history, shelf and notes stay as they are.
 
-After an update, macOS may switch off Accessibility for SkyDock, because each free build
-counts as a new app. If **Replace the system HUD** or **Paste when selecting an item** stops
-working, open **System Settings → Privacy & Security → Accessibility** and turn SkyDock off
-and on again.
+After an update, macOS may ask you to allow SkyDock's permissions again, because each free
+build counts as a new app. Open **Settings → Permissions** and allow the ones you use. If
+System Settings still shows SkyDock switched on but a feature doesn't work, turn SkyDock off and
+on again there. [More in Permissions](permissions.md#switched-on-but-skydock-still-asks).
 
 ---
 

@@ -4,7 +4,7 @@ public enum Format {
     /// `1.2 GB`, `512 KB` (decimal units, like Finder and Activity Monitor).
     public static func bytes(_ value: Double) -> String {
         let units = ["B", "KB", "MB", "GB", "TB", "PB"]
-        var v = max(0, value)
+        var v = value.isFinite ? min(max(0, value), 1e18) : 0
         var i = 0
         while v >= 1000, i < units.count - 1 { v /= 1000; i += 1 }
         if i == 0 { return "\(Int(v)) B" }
@@ -18,7 +18,7 @@ public enum Format {
 
     /// Clock style: `4:05`, `1:02:03`.
     public static func clock(_ seconds: TimeInterval) -> String {
-        let total = Int(max(0, seconds).rounded(.up))
+        let total = Int(bounded(seconds).rounded(.up))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         if h > 0 { return "\(h):\(pad(m)):\(pad(s))" }
         return "\(m):\(pad(s))"
@@ -26,17 +26,24 @@ public enum Format {
 
     /// Compact human duration: `45s`, `3m 05s`, `2h 10m`.
     public static func duration(_ seconds: TimeInterval) -> String {
-        let total = Int(max(0, seconds).rounded())
+        let total = Int(bounded(seconds).rounded())
         if total < 60 { return "\(total)s" }
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         if h > 0 { return m > 0 ? "\(h)h \(m)m" : "\(h)h" }
         return s > 0 ? "\(m)m \(pad(s))s" : "\(m)m"
     }
 
+    /// Seconds safe to convert to `Int`: never negative, NaN or infinite, and at most ten years,
+    /// so a stray value (a corrupt setting, a far-future date) can't trap.
+    static func bounded(_ seconds: TimeInterval) -> TimeInterval {
+        guard seconds.isFinite else { return 0 }
+        return min(max(0, seconds), 10 * 365 * 86_400)
+    }
+
     /// `in 5 min`, `in 1 h 20 min`, `now`, `5 min ago`.
     public static func relative(from now: Date, to date: Date) -> String {
         let delta = date.timeIntervalSince(now)
-        let minutes = Int((abs(delta) / 60).rounded())
+        let minutes = Int((bounded(abs(delta)) / 60).rounded())
         if minutes == 0 { return "now" }
         let text: String
         if minutes < 60 {
@@ -126,7 +133,9 @@ public struct SemanticVersion: Comparable, CustomStringConvertible {
         var t = text.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("v") || t.hasPrefix("V") { t.removeFirst() }
         let mainAndPre = t.split(separator: "-", maxSplits: 1).map(String.init)
-        let nums = mainAndPre[0].split(separator: ".").map { Int($0) }
+        // "", "v" and "-" split into nothing: a malformed tag from the network is not a version.
+        guard let main = mainAndPre.first else { return nil }
+        let nums = main.split(separator: ".").map { Int($0) }
         guard !nums.isEmpty, nums.count <= 3, nums.allSatisfy({ $0 != nil }) else { return nil }
         major = nums[0]!
         minor = nums.count > 1 ? nums[1]! : 0

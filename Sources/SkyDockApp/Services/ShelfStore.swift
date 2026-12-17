@@ -57,9 +57,31 @@ final class ShelfStore: ObservableObject {
         save()
     }
 
+    /// What the last Clear All removed, so it can be undone. The files themselves never move.
+    private var clearedItems: [ShelfItem] = []
+    static let undoClearAction = "shelf.undoClear"
+
     func clear() {
+        guard !items.isEmpty else { return }
+        clearedItems = items
         items.removeAll()
         thumbnails.removeAll()
+        save()
+        activities.post(Banner(key: "shelf", leading: .symbol("tray", DockTab.shelf.tint),
+                               title: clearedItems.count == 1 ? "Removed 1 item from Shelf" : "Removed \(clearedItems.count) items from Shelf",
+                               body: "The files themselves are where they were.", duration: 8,
+                               actionTitle: "Undo", action: .custom(Self.undoClearAction)))
+    }
+
+    /// Puts back what the last Clear All removed, after anything added since.
+    func undoClear() {
+        let restored = clearedItems.filter { old in
+            !items.contains { $0.path == old.path } && FileManager.default.fileExists(atPath: old.path)
+        }
+        clearedItems = []
+        guard !restored.isEmpty else { return }
+        items = restored + items
+        restored.forEach(loadThumbnail)
         save()
     }
 
@@ -170,8 +192,12 @@ final class ShelfStore: ObservableObject {
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        try? AppPaths.writePrivately(data, to: storeURL)
+        do {
+            try AppPaths.writePrivately(JSONEncoder().encode(items), to: storeURL)
+            activities.saveSucceeded("the Shelf")
+        } catch {
+            activities.saveFailed("the Shelf", error)
+        }
     }
 }
 

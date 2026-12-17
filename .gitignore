@@ -16,3 +16,6 @@ dist/
 
 # Python bytecode (scripts/docs)
 __pycache__/
+
+# Private audit notes, kept on this Mac only
+/audit/

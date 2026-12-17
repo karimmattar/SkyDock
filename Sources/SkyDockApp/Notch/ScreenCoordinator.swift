@@ -196,6 +196,20 @@ final class ScreenCoordinator {
             services.dock.collapse()
             return nil
         }
+        // ↑ ↓ and Return pick from the clipboard list, so ⌃⌥V works without the pointer.
+        if services.dock.selectedTab == .clipboard, flags.subtracting([.numericPad, .function]).isEmpty {
+            let key: DockController.ListKey?
+            switch event.keyCode {
+            case 126: key = .up
+            case 125: key = .down
+            case 36, 76: key = .choose
+            default: key = nil
+            }
+            if let key {
+                services.dock.listKeys.send(key)
+                return nil
+            }
+        }
         if flags == .command, let chars = event.charactersIgnoringModifiers {
             if let digit = Int(chars), digit >= 1 {
                 let tabs = services.settings.prefs.visibleTabs

@@ -9,11 +9,12 @@ struct StorageSettings: View {
     @ObservedObject var uninstaller: UninstallService
     @EnvironmentObject var settings: SettingsStore
     @State private var confirming: UninstallService.Mode?
+    @State private var confirmingReset = false
 
     var body: some View {
         SettingsPage {
             SettingsGroup(title: "Stored on this Mac",
-                          footer: "Readable only by you. Nothing leaves this Mac except the optional update check.") {
+                          footer: "Other accounts on this Mac can't read it. Nothing leaves this Mac except the optional update check and Spotify album art.") {
                 if dataRows.isEmpty {
                     Text("Nothing stored yet.").foregroundStyle(.secondary)
                 }
@@ -43,7 +44,12 @@ struct StorageSettings: View {
                     Button("Export…") { settings.exportSettings() }
                     Button("Import…") { settings.importSettings() }
                     Spacer()
-                    Button("Reset to Defaults", role: .destructive) { settings.resetToDefaults() }
+                    Button("Reset to Defaults…", role: .destructive) { confirmingReset = true }
+                        .confirmationDialog("Reset all settings to their defaults?", isPresented: $confirmingReset) {
+                            Button("Reset Settings", role: .destructive) { settings.resetToDefaults() }
+                        } message: {
+                            Text("Every setting, shortcut and quick action goes back to how SkyDock came. Your clipboard history, notes and Shelf stay. To keep a copy of your settings, export them first.")
+                        }
                 }
             }
             SettingsGroup(title: "Erase and uninstall") {

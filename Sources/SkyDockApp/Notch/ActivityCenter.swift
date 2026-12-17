@@ -188,6 +188,25 @@ final class ActivityCenter: ObservableObject {
         recompute()
     }
 
+    // MARK: Save failures
+
+    /// What's failing to save right now, so each failure is reported once and not on every retry.
+    private var failingSaves: Set<String> = []
+
+    /// Reports that `what` ("your notes", "the Shelf"…) couldn't be written to disk. Shown once
+    /// until a save of it works again, as an error so it shows even with notifications off.
+    func saveFailed(_ what: String, _ error: Error) {
+        Log.app.error("Couldn't save \(what, privacy: .public): \(error.localizedDescription)")
+        guard failingSaves.insert(what).inserted else { return }
+        post(Banner(key: "save.\(what)", leading: .symbol("exclamationmark.triangle.fill", .failure),
+                    title: "Couldn't save \(what)",
+                    body: "SkyDock keeps trying. Check that your Mac has free disk space.", style: .error, duration: 10))
+    }
+
+    func saveSucceeded(_ what: String) {
+        failingSaves.remove(what)
+    }
+
     func perform(_ action: BannerAction) {
         actionHandler?(action)
         dismissBanner()
@@ -196,6 +215,18 @@ final class ActivityCenter: ObservableObject {
     private func show(_ banner: Banner) {
         self.banner = banner
         scheduleBannerDismissal(after: banner.duration * bannerDurationScale)
+        announce(banner)
+    }
+
+    /// Reads the banner out with VoiceOver: it's gone in seconds and never takes focus.
+    private func announce(_ banner: Banner) {
+        guard let app = NSApp else { return }
+        var text = [banner.title, banner.body].compactMap { $0 }.joined(separator: ". ")
+        if let actionTitle = banner.actionTitle { text += ". \(actionTitle) is available in the island." }
+        let urgent = banner.style == .error || banner.style == .warning
+        NSAccessibility.post(element: app, notification: .announcementRequested,
+                             userInfo: [.announcement: text,
+                                        .priority: (urgent ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
     }
 
     private func scheduleBannerDismissal(after seconds: TimeInterval) {

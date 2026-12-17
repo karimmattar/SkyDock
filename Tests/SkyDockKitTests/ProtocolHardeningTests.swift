@@ -210,8 +210,8 @@ struct SplitMix64: RandomNumberGenerator {
     @Test func encodedUnicodeAndDoubleEncodedInputStaysData() throws {
         let request = try #require(URLCommand.request(from: URL(string:
             "skydock://notify?title=%25252F%2E%2E%2F%E2%80%AEtxt.exe&body=%F0%9F%98%80%00end")!))
-        #expect(request.params["title"] == "%252F../\u{202E}txt.exe", "decoded once, never twice")
-        #expect(request.params["body"] == "😀\u{0}end")
+        #expect(request.params["title"] == "%252F../txt.exe", "decoded once, never twice; the direction override is removed")
+        #expect(request.params["body"] == "😀end", "control characters are removed")
         #expect(request.origin == .url)
     }
 
@@ -220,7 +220,8 @@ struct SplitMix64: RandomNumberGenerator {
         let hosts = ["notify", "timer", "pomodoro", "awake", "open", "toggle", "commandbar", "collapse", "agent",
                      "activity", "shelf", "uninstall", "erase", "", "NOTIFY", "%6Eotify"]
         let pieces = ["title", "body", "_origin", "state", "duration", "minutes", "mode", "tab", "=", "&", "%", "%25",
-                      "%00", "%FF", "%E2%80%AE", "😀", "..", "/", "?", "#", "+", "x", "1e9", "-5", "25m", "nan"]
+                      "%00", "%FF", "%E2%80%AE", "😀", "..", "/", "?", "#", "+", "x", "1e9", "-5", "25m", "nan",
+                      "1e300", "inf", "999999999999999999", ":", "9223372036854775807", "seconds", "cwd", "session", "id"]
         for _ in 0..<3_000 {
             var text = "skydock://" + hosts.randomElement(using: &rng)!
             for _ in 0..<Int.random(in: 0...40, using: &rng) { text += pieces.randomElement(using: &rng)! }
@@ -230,6 +231,100 @@ struct SplitMix64: RandomNumberGenerator {
             #expect(request.params.values.allSatisfy { $0.count <= URLCommand.maxValueLength }, "\(text)")
             #expect(request.command != IPCCommand.uninstall && request.command != IPCCommand.shelfAdd, "\(text)")
             if request.command == IPCCommand.commandBar { #expect(request.params == [IPCRequest.originParameter: "url"]) }
+            if request.command == IPCCommand.agent {
+                #expect(request.params["cwd"] == nil, "\(text)")
+                #expect(request.params["session"]?.hasPrefix(URLCommand.linkIDPrefix) == true, "\(text)")
+            }
+            if let seconds = request.params["seconds"] {
+                #expect(Double(seconds).map { $0 > 0 && $0 <= DurationParser.maximum } == true, "\(text)")
+            }
+            #expect(request.params.values.allSatisfy { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } },
+                    "\(text)")
         }
+    }
+
+    // Each of these crashed SkyDock 2.1.0 (an integer trap), so any web page could quit it.
+    @Test func hugeAndNonFiniteDurationsAreRefused() {
+        for link in ["skydock://timer?duration=1e300", "skydock://timer?duration=inf", "skydock://timer/1e300",
+                     "skydock://timer/999999999999999999:0", "skydock://timer/999999999999999999:0:0",
+                     "skydock://pomodoro?duration=1e300", "skydock://timer?duration=169h"] {
+            let request = URLCommand.request(from: URL(string: link)!)
+            #expect(request?.params["seconds"] == nil, "\(link)")
+        }
+        #expect(URLCommand.request(from: URL(string: "skydock://awake?minutes=9223372036854775807")!) == nil)
+        #expect(URLCommand.request(from: URL(string: "skydock://awake?minutes=0")!) == nil)
+        #expect(URLCommand.request(from: URL(string: "skydock://awake/on?minutes=90")!)?.params["minutes"] == "90")
+        let week = URLCommand.request(from: URL(string: "skydock://awake/999999999999999999:0:0")!)
+        #expect(week?.params["minutes"] == nil, "too long to be a duration, so it is just an unknown mode")
+        #expect(URLCommand.request(from: URL(string: "skydock://timer/25m")!)?.params["seconds"] == "1500")
+    }
+
+    @Test func linkAgentSessionsCarryNoFolderAndStayApart() throws {
+        let request = try #require(URLCommand.request(from: URL(string:
+            "skydock://agent?agent=claude&state=waiting&session=abc&cwd=/Applications/Calculator.app")!))
+        #expect(request.params["cwd"] == nil)
+        #expect(request.params["session"] == "url:abc")
+        let event = try #require(AgentEvent(ipcParams: request.params))
+        #expect(event.cwd == nil && event.sessionID == "url:abc")
+        #expect(URLCommand.request(from: URL(string: "skydock://agent?state=done")!)?.params["session"] == "url:link")
+    }
+
+    @Test func linkActivitiesCantReachOtherActivities() {
+        let end = URLCommand.request(from: URL(string: "skydock://activity/end?id=run-123-456")!)
+        #expect(end?.params["id"] == "url:run-123-456")
+    }
+
+    @Test func linkTextLosesControlAndDirectionCharacters() {
+        #expect(URLCommand.plainText("Pay\u{202E}gnp.exe\nnow\u{0}") == "Paygnp.exe now")
+        #expect(URLCommand.plainText("Build ✓ 😀") == "Build ✓ 😀")
+        #expect(URLCommand.linkSymbols.contains("bell.fill"))
+        #expect(!URLCommand.linkSymbols.contains("applelogo") && !URLCommand.linkSymbols.contains("lock.shield.fill"))
+    }
+}
+
+@Suite struct UntrustedNumberTests {
+    @Test func durationsAreFiniteAndAtMostAWeek() {
+        for text in ["1e300", "inf", "nan", "-5", "0", "999999999999999999:0", "1:999999999999999999:0", "169h",
+                     String(repeating: "9", count: 70)] {
+            #expect(DurationParser.seconds(from: text) == nil, "\(text)")
+        }
+        #expect(DurationParser.seconds(from: "168h") == DurationParser.maximum)
+        #expect(DurationParser.seconds(from: "1h30m") == 5_400)
+        #expect(DurationParser.seconds(from: "1:02:03") == 3_723)
+        #expect(DurationParser.seconds(from: "10") == 600)
+    }
+
+    @Test func formattersNeverTrap() {
+        for value in [Double.infinity, -.infinity, .nan, 1e300, -1e300] {
+            _ = Format.clock(value)
+            _ = Format.duration(value)
+            _ = Format.bytes(value)
+            _ = Format.relative(from: Date(), to: Date(timeIntervalSinceReferenceDate: value.isFinite ? 1e15 : 0))
+        }
+        #expect(Format.clock(.infinity) == "0:00")
+        #expect(Format.duration(65) == "1m 05s")
+    }
+
+    @Test func malformedVersionsAreNotVersions() {
+        for text in ["", "v", "V", "-", "v-", " ", "1.2.3.4", "x.1"] {
+            #expect(SemanticVersion(text) == nil, "\(text)")
+        }
+        #expect(SemanticVersion("v2.1.0")?.description == "2.1.0")
+        #expect(SemanticVersion("2.2.0-beta.1")?.prerelease == "beta.1")
+    }
+
+    @Test func importedNumbersAreBroughtIntoRange() {
+        let json = #"{"meetingLeadMinutes":1000000000000000000,"clipboardAutoClearMinutes":-4,"hoverDelay":1e300,"#
+            + #""pomodoro":{"focusMinutes":1e300,"sessionsBeforeLongBreak":0},"timerPresets":[0,5,5,99999999,25],"#
+            + #""clipboardLimit":7,"bannerDuration":-1}"#
+        let p = Preferences.decode(Data(json.utf8))
+        #expect(p.meetingLeadMinutes == 30)
+        #expect(p.clipboardAutoClearMinutes == 0)
+        #expect(p.hoverDelay == 1.0)
+        #expect(p.pomodoro.focusMinutes == 120 && p.pomodoro.sessionsBeforeLongBreak == 2)
+        #expect(p.timerPresets == [5, 25])
+        #expect(p.clipboardLimit == 20 && p.bannerDuration == 2)
+        #expect(Preferences.decode(Data(#"{"timerPresets":[0]}"#.utf8)).timerPresets == Preferences().timerPresets)
+        #expect(Preferences().clamped() == Preferences(), "the defaults are already in range")
     }
 }

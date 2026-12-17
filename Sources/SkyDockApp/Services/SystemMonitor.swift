@@ -41,6 +41,7 @@ final class SystemMonitor: ObservableObject {
     private var subscribers = 0
     private var previousTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
     private var previousNet: (inBytes: UInt64, outBytes: UInt64, date: Date)?
+    /// Only touched on `workQueue`.
     private var previousProcessTimes: [Int32: UInt64] = [:]
     private var previousProcessDate: Date?
     private let workQueue = DispatchQueue(label: "app.skydock.system-monitor", qos: .utility)
@@ -66,7 +67,12 @@ final class SystemMonitor: ObservableObject {
         guard subscribers == 0 else { return }
         timer?.invalidate()
         timer = nil
-        previousProcessTimes.removeAll()
+        // The process sampler reads and writes these on `workQueue`; clearing them from the main
+        // thread raced with a sample still running there.
+        workQueue.async { [weak self] in
+            self?.previousProcessTimes.removeAll()
+            self?.previousProcessDate = nil
+        }
     }
 
     private func sample() {

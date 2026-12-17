@@ -2,6 +2,59 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [2.1.1] - 2026-12-17
+
+Fixes and safeguards for 2.1: timers that keep time through sleep, Undo for clearing, clearer
+permissions, and tighter rules for `skydock://` links.
+
+### Added
+- **Undo after clearing.** Clearing clipboard history or the Shelf shows a message with
+  **Undo** for a few seconds.
+- **Pick from clipboard history with the keyboard:** after ⌃⌥V, use ↑ and ↓ to choose an item
+  and Return to use it.
+- **SkyDock asks first** before **Reset to Defaults**, deleting a quick action, or restoring the
+  default quick actions.
+- **A message when something can't be saved.** If notes, the Shelf or clipboard history can't be
+  written to disk (for example when the disk is full), SkyDock says so instead of failing
+  silently, and keeps trying.
+- **VoiceOver reads out messages** as they appear in the island, and every switch, stepper,
+  slider and menu in Settings now has a name.
+
+### Changed
+- **A permission you turned down now shows Open System Settings** in place of an **Allow…** button
+  that couldn't ask again. This covers Settings → Permissions, the welcome tour and the Calendar
+  card on Home.
+- **Easier-to-read small text** in the island (times, counts and details) with higher contrast.
+- What an agent needs from you, and long track titles, now get two lines instead of being cut
+  off.
+- **Clearer privacy wording:** your data is kept from other accounts on the Mac, and album art
+  for Spotify comes from Spotify. The docs also explain that macOS may ask for permissions again
+  after an update.
+
+### Fixed
+- **Timers, Keep Awake and Clear the clipboard after… now keep time across sleep.** Before, time
+  the Mac spent asleep didn't count, so they could end late.
+- **Meeting alerts:** each meeting of a repeating series gets its own alert, alerts are checked
+  again when the Mac wakes, and SkyDock does less work in the background while it waits.
+- **Quick Actions that start something in the background no longer leave SkyDock waiting.** When
+  a command times out, everything it started is stopped too.
+- **A failed update check is tried again later**, instead of waiting a day.
+- The camera no longer turns on if you leave the Mirror tab before allowing camera access.
+- Settings imported from a file are brought into the allowed ranges, very long timer durations
+  are refused, and a malformed version number can no longer crash SkyDock.
+- A rare timing issue in the System monitor's process list.
+- The island does less work as you move the pointer around the screen.
+
+### Security
+- **SkyDock is now built with the hardened runtime**, so other programs can't load their code
+  into SkyDock to use the permissions you gave it.
+- **`skydock://` links are more limited.** A link can't play sounds or haptics, open the Mirror
+  tab, or keep the Mac awake for more than a day. It can use only a small set of icons. Agent
+  status from a link carries no project folder and can't change a session your hooks reported.
+  Text from a link loses control and text-direction characters, and a Command Bar opened by a
+  link needs a key press or click before Return does anything.
+- **Show folder** and **Open in editor** on an agent session open only a real project folder.
+
 ## [2.1.0] - 2026-12-17
 
 Safer, more predictable clipboard history and uninstall.
@@ -215,6 +268,7 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
+[2.1.1]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.1
 [2.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.0
 [2.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.0.0
 [1.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v1.0.0

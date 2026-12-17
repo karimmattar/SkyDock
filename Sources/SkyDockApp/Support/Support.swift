@@ -173,9 +173,14 @@ extension NSWindow {
 // MARK: - Files & processes
 
 enum AppPaths {
+    /// Used instead of `~/Library/Application Support/SkyDock` by runs that must never read or
+    /// write the person's data (snapshot renders). Only takes effect if set before anything
+    /// reads `supportDirectory`.
+    static var rootOverride: URL?
+
     /// `~/Library/Application Support/SkyDock`, created once (0700) on first use.
     static let supportDirectory: URL = {
-        let url = URL(fileURLWithPath: IPC.supportDirectory())
+        let url = rootOverride ?? URL(fileURLWithPath: IPC.supportDirectory())
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         // Clipboard history and the IPC socket live here. The folder may already exist with
@@ -262,15 +267,35 @@ enum Shell {
             group.wait()
             return Result(status: 127, stdout: "", stderr: error.localizedDescription)
         }
-        let deadline = DispatchTime.now() + timeout
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: deadline) {
-            if process.isRunning { process.terminate() }
+        // Foundation starts each child in its own process group, so signalling the group also
+        // reaches what the command started (a login shell's children, a pipeline). Terminating
+        // only the child left those running, holding the output pipes open, and the call hung.
+        let pid = process.processIdentifier
+        let timedOut = Flag()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout) {
+            guard process.isRunning else { return }
+            timedOut.set()
+            killpg(pid, SIGTERM)
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { killpg(pid, SIGKILL) }
         }
         process.waitUntilExit()
-        group.wait()
-        return Result(status: process.terminationStatus,
+        // Output ends when everything holding the pipes has exited. Something the command left
+        // running in the background (`server &`) can hold them for good: stop waiting for it.
+        if group.wait(timeout: .now() + (timedOut.isSet ? 3 : 2)) == .timedOut {
+            return Result(status: timedOut.isSet ? 124 : process.terminationStatus, stdout: "",
+                          stderr: timedOut.isSet ? "Timed out after \(Int(timeout)) s" : "Still running in the background")
+        }
+        return Result(status: timedOut.isSet ? 124 : process.terminationStatus,
                       stdout: String(decoding: outData, as: UTF8.self),
-                      stderr: String(decoding: errData, as: UTF8.self))
+                      stderr: timedOut.isSet ? "Timed out after \(Int(timeout)) s" : String(decoding: errData, as: UTF8.self))
+    }
+
+    /// A flag set on one thread and read on another.
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func set() { lock.lock(); value = true; lock.unlock() }
+        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
     }
 
     /// Runs a command line through the user's login shell so PATH (Homebrew, nvm…) matches Terminal.

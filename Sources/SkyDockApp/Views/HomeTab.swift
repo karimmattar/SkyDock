@@ -54,7 +54,8 @@ struct MediaCard: View {
                         Text(info.title)
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(Color.islandPrimary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .layoutPriority(1)
                         Text([info.artist, info.album].filter { !$0.isEmpty }.joined(separator: " — "))
                             .font(.subheadline)
                             .foregroundStyle(Color.islandSecondary)
@@ -216,12 +217,20 @@ struct UpNextCard: View {
     private var content: some View {
         if !calendar.calendarAccess && calendar.calendarStatusKnown {
             VStack(alignment: .leading, spacing: 6) {
-                Text("See your next meetings and join them with one click.")
+                // Once turned down, macOS doesn't ask again: send people to the switch instead.
+                let denied = calendar.calendarDenied
+                Text(denied ? "Calendar access is off. Switch SkyDock on in System Settings to see your next meetings."
+                            : "See your next meetings and join them with one click.")
                     .font(.subheadline)
                     .foregroundStyle(Color.islandSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                PillButton(title: "Connect Calendar", symbol: "calendar", tint: DockTab.home.tint, prominent: true) {
-                    calendar.requestCalendarAccess()
+                PillButton(title: denied ? "Open System Settings" : "Connect Calendar", symbol: "calendar",
+                           tint: DockTab.home.tint, prominent: true) {
+                    if denied {
+                        if let url = PermissionKind.calendar.settingsURL { NSWorkspace.shared.open(url) }
+                    } else {
+                        calendar.requestCalendarAccess()
+                    }
                 }
             }
             Spacer(minLength: 0)

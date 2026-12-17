@@ -23,6 +23,10 @@ final class DockController: ObservableObject {
     /// Set when expanded by the keyboard shortcut (keeps it open until dismissed).
     @Published private(set) var openedByKeyboard = false
 
+    /// Arrow keys and Return for the list in the open tab, when the island has the keyboard.
+    enum ListKey { case up, down, choose }
+    let listKeys = PassthroughSubject<ListKey, Never>()
+
     let settings: SettingsStore
     var screenForNewExpansion: () -> CGDirectDisplayID? = { nil }
     var onExpansionChanged: ((CGDirectDisplayID?, Bool) -> Void)?

@@ -301,13 +301,16 @@ public struct ClipboardHistory: Equatable {
 public final class ClipboardPersistence {
     private let queue = DispatchQueue(label: "app.skydock.clipboard.persistence", qos: .utility)
     private let write: (Data) throws -> Void
+    private let onResult: ((Error?) -> Void)?
     private let lock = NSLock()
     private var requested: UInt64 = 0
     private var written: UInt64 = 0
 
-    /// `write` stores the encoded history; it runs on the persistence queue.
-    public init(write: @escaping (Data) throws -> Void) {
+    /// `write` stores the encoded history; it runs on the persistence queue. `onResult`, also
+    /// called there, hears how each write went: nil when it worked, else the error.
+    public init(write: @escaping (Data) throws -> Void, onResult: ((Error?) -> Void)? = nil) {
         self.write = write
+        self.onResult = onResult
     }
 
     /// Queues a save of `items`. Returns its revision.
@@ -321,14 +324,16 @@ public final class ClipboardPersistence {
             lock.lock()
             let overtaken = revision < requested || revision <= written
             lock.unlock()
-            guard !overtaken, let data = try? Self.encode(items) else { return }
+            guard !overtaken else { return }
             do {
-                try write(data)
+                try write(Self.encode(items))
                 lock.lock()
                 written = revision
                 lock.unlock()
+                onResult?(nil)
             } catch {
                 // The previous file stays in place (writes are atomic); the next save tries again.
+                onResult?(error)
             }
         }
         return revision

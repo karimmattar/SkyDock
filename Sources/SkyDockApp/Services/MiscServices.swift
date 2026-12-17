@@ -18,8 +18,13 @@ final class CameraService: ObservableObject {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "app.skydock.camera")
     private var configured = false
+    /// Whether the Mirror tab still wants the camera (main thread). The permission prompt can
+    /// outlast the tab: if the island closes while macOS asks, clicking Allow must not turn the
+    /// camera on with nothing showing it.
+    private var wanted = false
 
     func start() {
+        wanted = true
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             authorized = true
@@ -27,8 +32,9 @@ final class CameraService: ObservableObject {
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
-                    self?.authorized = granted
-                    if granted { self?.run() }
+                    guard let self else { return }
+                    self.authorized = granted
+                    if granted, self.wanted { self.run() }
                 }
             }
         default:
@@ -72,6 +78,7 @@ final class CameraService: ObservableObject {
     }
 
     func stop() {
+        wanted = false
         queue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
             self.session.stopRunning()
@@ -169,8 +176,10 @@ final class NotesStore: ObservableObject {
 
     private let url = AppPaths.file("notes.md")
     private var saveWorkItem: DispatchWorkItem?
+    private let activities: ActivityCenter
 
-    init() {
+    init(activities: ActivityCenter) {
+        self.activities = activities
         text = (try? String(contentsOf: AppPaths.file("notes.md"), encoding: .utf8)) ?? ""
     }
 
@@ -183,7 +192,12 @@ final class NotesStore: ObservableObject {
 
     func saveNow() {
         saveWorkItem?.cancel()
-        try? AppPaths.writePrivately(Data(text.utf8), to: url)
+        do {
+            try AppPaths.writePrivately(Data(text.utf8), to: url)
+            activities.saveSucceeded("your notes")
+        } catch {
+            activities.saveFailed("your notes", error)
+        }
     }
 }
 
@@ -277,6 +291,9 @@ enum PermissionKind: String, CaseIterable, Identifiable {
 
 final class PermissionsCenter: ObservableObject {
     @Published private(set) var granted: [PermissionKind: Bool] = [:]
+    /// Permissions you turned down when macOS asked. macOS asks only once, so asking again does
+    /// nothing: the switch is in System Settings now.
+    @Published private(set) var denied: Set<PermissionKind> = []
     /// Watches for the Accessibility switch after a request; see `requestAccessibility()`.
     private var accessibilityWatch: Timer?
     /// Snapshot rendering shows a fixed state, the same on every Mac.
@@ -285,6 +302,7 @@ final class PermissionsCenter: ObservableObject {
     func loadDemo(_ state: [PermissionKind: Bool]) {
         isShowingDemo = true
         granted = state
+        denied = []
     }
 
     func refresh() {
@@ -294,6 +312,20 @@ final class PermissionsCenter: ObservableObject {
         granted[.reminders] = CalendarService.isAuthorized(EKEventStore.authorizationStatus(for: .reminder))
         granted[.camera] = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         granted[.screenRecording] = CGPreflightScreenCaptureAccess()
+
+        func refused(_ status: EKAuthorizationStatus) -> Bool { status == .denied || status == .restricted }
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        var refusedNow: Set<PermissionKind> = []
+        if refused(EKEventStore.authorizationStatus(for: .event)) { refusedNow.insert(.calendar) }
+        if refused(EKEventStore.authorizationStatus(for: .reminder)) { refusedNow.insert(.reminders) }
+        if camera == .denied || camera == .restricted { refusedNow.insert(.camera) }
+        if refusedNow != denied { denied = refusedNow }
+    }
+
+    /// What to tell someone who turned `kind` down earlier, or nil.
+    func deniedNote(_ kind: PermissionKind) -> String? {
+        guard denied.contains(kind), granted[kind] != true else { return nil }
+        return "You chose Don't Allow, so macOS won't ask again. Switch SkyDock on in System Settings."
     }
 
     func requestAccessibility() {
@@ -478,7 +510,6 @@ final class UpdateChecker: ObservableObject {
         guard enabled else { return }
         let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
         guard Date().timeIntervalSince1970 - last > Self.checkInterval else { return }
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
         check(userInitiated: false)
     }
 
@@ -501,6 +532,10 @@ final class UpdateChecker: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.lastChecked = Date()
+                // Count the day's check as done only once GitHub answered; offline, try again later.
+                if release != nil || code == 404 {
+                    UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
+                }
                 guard let release else {
                     self.status = code == 404 ? "No public releases found" : "Couldn't reach GitHub"
                     completion?(.failed)

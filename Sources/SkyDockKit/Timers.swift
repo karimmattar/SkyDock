@@ -1,21 +1,35 @@
 import Foundation
 
 /// Parses human durations: `25m`, `1h30m`, `90s`, `1:30` (m:s), `1:02:03`, `1.5h`, `10` (minutes).
+///
+/// Text can come from a web page (`skydock://timer?duration=…`), so the result is always finite
+/// and at most `maximum`; anything larger is refused rather than clamped, and the arithmetic is
+/// done in `Double` so no input can trap on integer overflow.
 public enum DurationParser {
+    /// The longest duration accepted anywhere: a week.
+    public static let maximum: TimeInterval = 7 * 86_400
+
     public static func seconds(from text: String, bareNumberUnit: Double = 60) -> TimeInterval? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !t.isEmpty else { return nil }
+        guard !t.isEmpty, t.count <= 64 else { return nil }
+        return accepted(parse(t, bareNumberUnit: bareNumberUnit))
+    }
 
+    private static func accepted(_ seconds: TimeInterval?) -> TimeInterval? {
+        guard let seconds, seconds.isFinite, seconds > 0, seconds <= maximum else { return nil }
+        return seconds
+    }
+
+    private static func parse(_ t: String, bareNumberUnit: Double) -> TimeInterval? {
         if t.contains(":") {
             let parts = t.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
             guard parts.allSatisfy({ $0 != nil && $0! >= 0 }), (2...3).contains(parts.count) else { return nil }
-            let values = parts.map { $0! }
-            let total = values.count == 2 ? values[0] * 60 + values[1] : values[0] * 3600 + values[1] * 60 + values[2]
-            return total > 0 ? TimeInterval(total) : nil
+            let values = parts.map { Double($0!) }
+            return values.count == 2 ? values[0] * 60 + values[1] : values[0] * 3600 + values[1] * 60 + values[2]
         }
 
         if let bare = Double(t) {
-            return bare > 0 ? bare * bareNumberUnit : nil
+            return bare * bareNumberUnit
         }
 
         var total: Double = 0
@@ -45,7 +59,7 @@ public enum DurationParser {
             number = ""
             matchedAny = true
         }
-        guard number.isEmpty, matchedAny, total > 0 else { return nil }
+        guard number.isEmpty, matchedAny else { return nil }
         return total
     }
 }

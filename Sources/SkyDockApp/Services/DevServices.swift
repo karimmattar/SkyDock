@@ -186,13 +186,35 @@ final class KeepAwakeService: ObservableObject {
     private let settings: SettingsStore
     private var assertion: IOPMAssertionID = 0
     private var expiryTimer: Timer?
+    private var wakeObserver: NSObjectProtocol?
 
     init(activities: ActivityCenter, settings: SettingsStore) {
         self.activities = activities
         self.settings = settings
+        // A Timer's clock stops while the Mac sleeps: re-arm the end time from the wall clock.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.armExpiry()
+        }
+    }
+
+    deinit {
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
     }
 
     func toggle() { isActive ? stop() : start() }
+
+    private func armExpiry() {
+        expiryTimer?.invalidate()
+        expiryTimer = nil
+        guard isActive, let until else { return }
+        let remaining = until.timeIntervalSinceNow
+        guard remaining > 0 else { return stop() }
+        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in self?.stop() }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        expiryTimer = timer
+    }
 
     func start(minutes: Int? = nil) {
         stop(silently: true)
@@ -206,11 +228,8 @@ final class KeepAwakeService: ObservableObject {
         }
         isActive = true
         if let minutes, minutes > 0 {
-            let end = Date().addingTimeInterval(TimeInterval(minutes * 60))
-            until = end
-            let timer = Timer(fire: end, interval: 0, repeats: false) { [weak self] _ in self?.stop() }
-            RunLoop.main.add(timer, forMode: .common)
-            expiryTimer = timer
+            until = Date().addingTimeInterval(TimeInterval(minutes * 60))
+            armExpiry()
         } else {
             until = nil
         }

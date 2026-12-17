@@ -330,7 +330,43 @@ public struct Preferences: Codable, Equatable {
         return decode(data)
     }
 
+    /// Every number brought into the range Settings offers. A settings file can be imported from
+    /// anyone, and a value the app would never write itself (a meeting lead of 10^18 minutes) must
+    /// not be able to crash it on every launch. `decode` applies this to everything it returns.
+    public func clamped() -> Preferences {
+        func bound(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+            value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
+        }
+        func bound(_ value: Int, _ range: ClosedRange<Int>) -> Int {
+            min(max(value, range.lowerBound), range.upperBound)
+        }
+        var p = self
+        p.hoverDelay = bound(p.hoverDelay, 0.05...1.0)
+        p.collapseDelay = bound(p.collapseDelay, 0.1...2.0)
+        p.bannerDuration = bound(p.bannerDuration, 2...12)
+        p.meetingLeadMinutes = bound(p.meetingLeadMinutes, 1...30)
+        p.lowBatteryThreshold = bound(p.lowBatteryThreshold, 5...50)
+        p.clipboardLimit = bound(p.clipboardLimit, 20...1000)
+        p.clipboardAutoClearMinutes = bound(p.clipboardAutoClearMinutes, 0...1440)
+        p.clipboardStorageLimitMB = bound(p.clipboardStorageLimitMB, Self.clipboardStorageLimitRange)
+        p.clipboardPinnedLimit = bound(p.clipboardPinnedLimit, Self.clipboardPinnedLimitRange)
+        p.pomodoro.focusMinutes = bound(p.pomodoro.focusMinutes, 5...120)
+        p.pomodoro.shortBreakMinutes = bound(p.pomodoro.shortBreakMinutes, 1...30)
+        p.pomodoro.longBreakMinutes = bound(p.pomodoro.longBreakMinutes, 5...60)
+        p.pomodoro.sessionsBeforeLongBreak = bound(p.pomodoro.sessionsBeforeLongBreak, 2...8)
+        var presets: [Int] = []
+        for minutes in p.timerPresets where (1...1440).contains(minutes) && !presets.contains(minutes) {
+            presets.append(minutes)
+        }
+        p.timerPresets = presets.isEmpty ? Preferences().timerPresets : Array(presets.prefix(8))
+        return p
+    }
+
     public static func decode(_ data: Data) -> Preferences {
+        decodeUnclamped(data).clamped()
+    }
+
+    private static func decodeUnclamped(_ data: Data) -> Preferences {
         let decoder = JSONDecoder()
         if let direct = try? decoder.decode(Preferences.self, from: data) { return direct }
         guard let stored = try? JSONParser.parse(String(decoding: data, as: UTF8.self)),

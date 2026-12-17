@@ -216,7 +216,7 @@ struct AwakeCard: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            Toggle("", isOn: Binding(get: { awake.isActive }, set: { $0 ? awake.start() : awake.stop() }))
+            Toggle("Keep Awake", isOn: Binding(get: { awake.isActive }, set: { $0 ? awake.start() : awake.stop() }))
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()

@@ -51,14 +51,15 @@ You can do it any of these ways:
 
 ### Said "Don't Allow" earlier?
 
-macOS asks only once. To change your mind, turn it on yourself:
+macOS asks only once. **Settings → Permissions** then shows **Open System Settings** in place of
+**Allow…**. To change your mind, turn it on yourself:
 
-1. Open **System Settings → Privacy & Security**.
+1. Click **Open System Settings**, or open **System Settings → Privacy & Security**.
 2. Choose **Calendars**, **Reminders**, **Camera** or **Screen & System Audio Recording**.
 3. Switch **SkyDock** on. For Calendars on macOS 14 and later, choose **Full Access** if
    asked.
 
-If you turned Calendars down, the Home tab also shows a **Connect Calendar** button.
+If you turned Calendars down, the Home tab also shows an **Open System Settings** button.
 
 ### Switched on, but SkyDock still asks?
 

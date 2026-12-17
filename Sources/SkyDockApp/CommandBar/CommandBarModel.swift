@@ -27,7 +27,17 @@ struct CommandItem: Identifiable {
 /// State and search of the Command Bar. All candidates are built on the main thread from
 /// in-memory data (the app list is scanned once in the background), so typing stays instant.
 final class CommandBarModel: ObservableObject {
-    @Published var query = "" { didSet { if query != oldValue { refreshResults() } } }
+    @Published var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            returnNeedsInteraction = false
+            refreshResults()
+        }
+    }
+    /// Set when a `skydock://` link opened the bar: Return does nothing until the person moves
+    /// the selection or types, so a web page that says "press Enter" can't run the row the bar
+    /// opened on (it may be a shell Quick Action). Clicking a row still works.
+    var returnNeedsInteraction = false
     @Published private(set) var results: [CommandItem] = []
     @Published var selection = 0
     @Published private(set) var pendingConfirmation: String?
@@ -62,6 +72,7 @@ final class CommandBarModel: ObservableObject {
 
     func prepareToShow() {
         query = ""
+        returnNeedsInteraction = false
         pendingConfirmation = nil
         selection = 0
         rebuildCandidates()
@@ -87,10 +98,11 @@ final class CommandBarModel: ObservableObject {
         guard !results.isEmpty else { return }
         selection = (selection + delta + results.count) % results.count
         pendingConfirmation = nil
+        returnNeedsInteraction = false
     }
 
     func activateSelection() {
-        guard results.indices.contains(selection) else { return }
+        guard !returnNeedsInteraction, results.indices.contains(selection) else { return }
         activate(results[selection])
     }
 

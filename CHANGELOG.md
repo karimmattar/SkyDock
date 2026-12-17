@@ -2,7 +2,7 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-17
 
 Safer, more predictable clipboard history and uninstall.
 

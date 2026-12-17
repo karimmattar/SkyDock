@@ -162,6 +162,7 @@ codesign "${SIGN_FLAGS[@]}" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
 codesign "${SIGN_FLAGS[@]}" --identifier app.skydock.cli "$CONTENTS/Helpers/skydock"
 codesign "${APP_FLAGS[@]}" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
+ARCHS="$ARCHS" scripts/verify-app.sh "$APP"
 
 # 5. Packages: the DMG first, so a notarized build's ZIP holds the stapled app.
 if [ "${SKIP_DMG:-0}" != "1" ]; then

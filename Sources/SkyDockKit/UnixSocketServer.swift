@@ -18,6 +18,9 @@ import Glibc
 ///   immediate "busy" answer instead of queueing, so a burst of connections (or clients that
 ///   connect and never write) can't pile up threads or memory.
 /// * Each client has `timeout` seconds to send its request and read the answer.
+/// * At most `maxRequestsPerSecond` connections are served per second (all peers are the same
+///   user, so this is one budget, not one per peer). A runaway script gets "busy" answers
+///   instead of keeping the main thread, where requests are handled, from drawing.
 ///
 /// `handler` runs on a background queue. Hop to the main thread inside it if it touches UI.
 public final class UnixSocketServer {
@@ -26,8 +29,11 @@ public final class UnixSocketServer {
     public let path: String
     public let maxConcurrentConnections: Int
     public let timeout: Double
+    public let maxRequestsPerSecond: Int
 
     private let handler: Handler
+    /// Only touched on `acceptQueue`, which is serial.
+    private var rate: RequestRateLimiter
     private let slots: DispatchSemaphore
     private let lock = NSLock()
     private var source: DispatchSourceRead?
@@ -36,10 +42,12 @@ public final class UnixSocketServer {
                                             attributes: .concurrent)
 
     public init(path: String, maxConcurrentConnections: Int = 8, timeout: Double = 2,
-                handler: @escaping Handler) {
+                maxRequestsPerSecond: Int = 200, handler: @escaping Handler) {
         self.path = path
         self.maxConcurrentConnections = max(1, maxConcurrentConnections)
         self.timeout = timeout
+        self.maxRequestsPerSecond = max(1, maxRequestsPerSecond)
+        self.rate = RequestRateLimiter(limit: max(1, maxRequestsPerSecond), window: 1)
         self.handler = handler
         self.slots = DispatchSemaphore(value: max(1, maxConcurrentConnections))
     }
@@ -94,6 +102,10 @@ public final class UnixSocketServer {
                 close(client)
                 continue
             }
+            guard rate.allow(at: DispatchTime.now().uptimeNanoseconds) else {
+                UnixSocket.reject(connection: client, with: .failure("SkyDock is busy. Try again."))
+                continue
+            }
             guard slots.wait(timeout: .now()) == .success else {
                 UnixSocket.reject(connection: client, with: .failure("SkyDock is busy. Try again."))
                 continue
@@ -103,5 +115,32 @@ public final class UnixSocketServer {
                 UnixSocket.serve(connection: client, timeout: timeout, handler: handler)
             }
         }
+    }
+}
+
+/// Allows at most `limit` events in any `window` seconds (a sliding window over the times of
+/// the last `limit` events allowed).
+struct RequestRateLimiter {
+    let limit: Int
+    let windowNanoseconds: UInt64
+    private var recent: [UInt64] = []
+    private var oldest = 0
+
+    init(limit: Int, window: Double) {
+        self.limit = max(1, limit)
+        self.windowNanoseconds = UInt64(max(0, window) * 1_000_000_000)
+    }
+
+    /// Records an event at `now` (nanoseconds, monotonic) if it is within the limit.
+    mutating func allow(at now: UInt64) -> Bool {
+        if recent.count < limit {
+            recent.append(now)
+            return true
+        }
+        // `recent` is a ring buffer; `oldest` is the earliest of the last `limit` events.
+        guard now >= recent[oldest] &+ windowNanoseconds else { return false }
+        recent[oldest] = now
+        oldest = (oldest + 1) % limit
+        return true
     }
 }

@@ -164,8 +164,9 @@ public enum Uninstaller {
         public var backupPath: String { path + ".skydock-backup" }
     }
 
-    /// The same files `skydock install-hooks` edits.
-    public static func agentConfigs(home: String, environment: [String: String]) -> [AgentConfig] {
+    /// The files `skydock install-hooks` edits, as `environment` places them. An empty
+    /// variable counts as unset, as in the agents themselves.
+    public static func defaultAgentConfigs(home: String, environment: [String: String]) -> [AgentConfig] {
         func dir(_ variable: String, _ fallback: String) -> String {
             if let value = environment[variable], !value.isEmpty { return value }
             return home + "/" + fallback
@@ -175,6 +176,17 @@ public enum Uninstaller {
             AgentConfig(agent: .codex, path: dir("CODEX_HOME", ".codex") + "/config.toml"),
             AgentConfig(agent: .gemini, path: home + "/.gemini/settings.json"),
         ]
+    }
+
+    /// Every config file SkyDock may have added hooks to: the ones `environment` places, plus
+    /// any `install-hooks` recorded from a shell whose environment pointed elsewhere.
+    public static func agentConfigs(home: String, environment: [String: String],
+                                    fileManager: FileManager = .default) -> [AgentConfig] {
+        var configs = defaultAgentConfigs(home: home, environment: environment)
+        for recorded in AgentConfigRegistry.load(home: home, fileManager: fileManager) where !configs.contains(recorded) {
+            configs.append(recorded)
+        }
+        return configs
     }
 
     /// The config text without SkyDock's hooks, or nil when it has none (or can't be read as JSON).
@@ -332,7 +344,7 @@ public enum Uninstaller {
 
     public static func scan(home: String, environment: [String: String], bundleIdentifier: String,
                             linkCandidates: [String]? = nil, fileManager: FileManager = .default) -> Inventory {
-        let configs = agentConfigs(home: home, environment: environment)
+        let configs = agentConfigs(home: home, environment: environment, fileManager: fileManager)
         var inventory = Inventory()
         inventory.data = dataLocations(home: home, bundleIdentifier: bundleIdentifier, agentConfigs: configs, fileManager: fileManager)
         inventory.agentHooks = configs.filter { config in

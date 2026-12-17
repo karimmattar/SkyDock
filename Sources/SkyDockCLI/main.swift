@@ -61,7 +61,7 @@ let socketPath = IPC.socketPath()
 @discardableResult
 func send(_ command: String, _ params: [String: String] = [:], quiet: Bool = false, timeout: Double = 3) -> IPCResponse? {
     do {
-        let response = try UnixSocket.send(IPCRequest(command: command, params: params), to: socketPath, timeout: timeout)
+        let response = try UnixSocket.send(IPCRequest(command: command, params: params, version: IPC.protocolVersion), to: socketPath, timeout: timeout)
         if !response.ok && !quiet {
             FileHandle.standardError.write(Data(("skydock: " + (response.message ?? "request failed") + "\n").utf8))
         }
@@ -416,19 +416,11 @@ func tilde(_ path: String) -> String {
     return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
-func writeAtomically(_ text: String, to path: String) throws {
-    // Write through symlinks (dotfile managers often link these configs) so the link survives
-    // the atomic replace, and keep the file's permissions.
-    let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
-    let fm = FileManager.default
-    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    let backup = path + ".skydock-backup"
-    if fm.fileExists(atPath: url.path), !fm.fileExists(atPath: backup) {
-        try? fm.copyItem(atPath: url.path, toPath: backup)
-    }
-    let permissions = (try? fm.attributesOfItem(atPath: url.path))?[.posixPermissions]
-    try Data(text.utf8).write(to: url, options: .atomic)
-    if let permissions { try? fm.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path) }
+/// Writes an agent's config (see `AgentConfigFile.write`) and records where it is, so the app
+/// can find hooks in a custom folder when uninstalling.
+func writeAgentConfig(_ text: String, to path: String, replacing original: String, agent: AgentKind) throws {
+    try AgentConfigFile.write(text, to: path, replacing: original)
+    try? AgentConfigRegistry.record(Uninstaller.AgentConfig(agent: agent, path: path), home: home())
 }
 
 func installJSONHooks(agent: AgentKind, path: String, events: [(event: String, matcher: String?)],
@@ -450,7 +442,7 @@ func installJSONHooks(agent: AgentKind, path: String, events: [(event: String, m
     if dryRun { printOut("# \(path)\n" + text); return }
     if updated == document { printOut("\(agent.displayName): nothing to change (\(tilde(path)))"); return }
     do {
-        try writeAtomically(text, to: path)
+        try writeAgentConfig(text, to: path, replacing: existing, agent: agent)
         printOut("\(agent.displayName): hooks \(uninstall ? "removed from" : "installed in") \(tilde(path))"
                  + (agent == .gemini && !uninstall ? ", and Gemini's hooks switched on" : ""))
     } catch {
@@ -464,10 +456,14 @@ func cmdInstallHooks(_ rest: [String]) {
     let uninstall = a.flags.contains("uninstall")
     let dryRun = a.flags.contains("dry-run")
     let env = ProcessInfo.processInfo.environment
+    let configs = Uninstaller.defaultAgentConfigs(home: home(), environment: env)
+    func configDir(_ agent: AgentKind) -> String {
+        ((configs.first { $0.agent == agent }?.path ?? "") as NSString).deletingLastPathComponent
+    }
     var didSomething = false
 
     if target == "claude" || target == "all" {
-        let dir = env["CLAUDE_CONFIG_DIR"] ?? (home() + "/.claude")
+        let dir = configDir(.claude)
         if target == "claude" || FileManager.default.fileExists(atPath: dir) {
             installJSONHooks(agent: .claude, path: dir + "/settings.json", events: HookInstaller.claudeEvents,
                              uninstall: uninstall, dryRun: dryRun)
@@ -483,7 +479,7 @@ func cmdInstallHooks(_ rest: [String]) {
         }
     }
     if target == "codex" || target == "all" {
-        let dir = env["CODEX_HOME"] ?? (home() + "/.codex")
+        let dir = configDir(.codex)
         if target == "codex" || FileManager.default.fileExists(atPath: dir) {
             let path = dir + "/config.toml"
             let existing = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
@@ -492,7 +488,7 @@ func cmdInstallHooks(_ rest: [String]) {
                 if dryRun { printOut("# \(path)\n" + updated) }
                 else if updated != existing {
                     do {
-                        try writeAtomically(updated, to: path)
+                        try writeAgentConfig(updated, to: path, replacing: existing, agent: .codex)
                         printOut("Codex: hook removed from \(tilde(path))"
                                  + (HookInstaller.codexKeepsOtherProgram(config: existing)
                                     ? ". Your other notify program is back as it was." : ""))
@@ -507,7 +503,7 @@ func cmdInstallHooks(_ rest: [String]) {
                     else if text == existing { printOut("Codex: nothing to change (\(tilde(path)))") }
                     else {
                         do {
-                            try writeAtomically(text, to: path)
+                            try writeAgentConfig(text, to: path, replacing: existing, agent: .codex)
                             printOut("Codex: hook installed in \(tilde(path))"
                                      + (keeps ? ". Your other notify program still runs after each turn." : ""))
                         } catch { fail("could not write \(path): \(error)") }

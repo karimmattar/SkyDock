@@ -18,6 +18,8 @@ import Foundation
 ///   what could be used to impersonate another app or lure a click (icons from files or other
 ///   apps, "Open" links on banners, sounds). A URL cannot set or clear that marker itself.
 /// * Parameter count and length are capped (`maxParameters`, `maxValueLength`).
+/// * A parameter given twice with different values makes the link ambiguous, so it is refused
+///   rather than letting one of the values win silently.
 public enum URLCommand {
     public static let scheme = "skydock"
     /// Query items beyond this are ignored.
@@ -32,7 +34,9 @@ public enum URLCommand {
         for item in (components.queryItems ?? []).prefix(maxParameters) {
             // Names starting with "_" are reserved for the app (see `IPCRequest.originParameter`).
             guard !item.name.isEmpty, !item.name.hasPrefix("_") else { continue }
-            params[item.name] = String((item.value ?? "").prefix(maxValueLength))
+            let value = String((item.value ?? "").prefix(maxValueLength))
+            if let earlier = params[item.name], earlier != value { return nil }
+            params[item.name] = value
         }
         let host = (components.host ?? "").lowercased()
         let pathParts = components.path.split(separator: "/").map { String($0.prefix(maxValueLength)).lowercased() }

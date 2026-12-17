@@ -273,7 +273,11 @@ public enum UnixSocket {
             do {
                 let line = try readLine(fd)
                 let request = try IPCRequest.decode(line: line)
-                response = handler(request)
+                if let unsupported = request.unsupportedVersionMessage {
+                    response = .failure(unsupported)
+                } else {
+                    response = handler(request)
+                }
             } catch {
                 response = .failure("Bad request: \(error)")
             }

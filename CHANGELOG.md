@@ -29,6 +29,21 @@ Safer, more predictable clipboard history and uninstall.
 - **Uninstall cleanup hardening:** the cleanup that runs after SkyDock quits uses a fixed system
   `PATH`, calls its tools by full path and gets only a minimal environment. It refuses paths
   that go through a symbolic link folder, and checks again just before deleting each one.
+- **Agent hooks never overwrite a change you just made:** `skydock install-hooks` writes a
+  config only if it hasn't changed since it was read, and doesn't write at all if the first
+  backup (`.skydock-backup`) can't be made.
+- **Uninstalling finds hooks in a custom folder:** hooks installed where `CLAUDE_CONFIG_DIR` or
+  `CODEX_HOME` pointed are recorded, so the app removes them too, although it doesn't see those
+  variables. An empty variable now counts as unset everywhere, as in the agents.
+
+### Security
+- `skydock://` links that give the same parameter twice with different values are refused
+  instead of one value winning silently.
+- The control socket serves at most 200 requests a second; past that, clients are told it is
+  busy. Requests carry a protocol version, and the app refuses one newer than it understands.
+- Every build is checked before packaging: both architectures in every executable, valid
+  signatures, no entitlements beyond `Resources/SkyDock.entitlements`, never `get-task-allow`,
+  and the hardened runtime on Developer ID builds (`scripts/verify-app.sh`).
 
 ## [2.0.0] - 2026-12-15
 

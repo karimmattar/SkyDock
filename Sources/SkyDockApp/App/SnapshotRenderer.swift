@@ -30,6 +30,18 @@ enum SnapshotRenderer {
     }
 
     static func run(outputDirectory: String, showcase: Bool = false) {
+        // The services below load and save their files as they do in the app (rendering the
+        // Notes tab saves its demo note). Keep them in a scratch folder, so a render never reads
+        // or overwrites anyone's clipboard history, notes or shelf.
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SkyDock-snapshots-\(UUID().uuidString)", isDirectory: true)
+        AppPaths.rootOverride = scratch
+        guard AppPaths.supportDirectory.standardizedFileURL.path == scratch.standardizedFileURL.path else {
+            FileHandle.standardError.write(Data("Refusing to render: SkyDock's data folder was already in use.\n".utf8))
+            exit(1)
+        }
+        defer { try? FileManager.default.removeItem(at: scratch) }
+
         let directory = URL(fileURLWithPath: (outputDirectory as NSString).expandingTildeInPath, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         useRepositoryIconIfUnbundled()

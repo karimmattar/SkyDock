@@ -14,8 +14,8 @@ Very little. SkyDock mostly waits for macOS to tell it that something changed, a
 features, like the System monitor and the port list, only measure while their tab is open.
 
 **Is my data private?**
-Yes. Everything stays on your Mac, readable only by you. The only thing SkyDock sends is an
-optional check for new versions. [More about privacy →](privacy.md)
+Yes. Everything stays on your Mac, out of reach of other accounts on it. SkyDock sends only an
+optional check for new versions, and fetches album art when Spotify is playing. [More about privacy →](privacy.md)
 
 ## Installing and opening
 

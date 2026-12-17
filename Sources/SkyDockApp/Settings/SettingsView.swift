@@ -248,8 +248,21 @@ struct SettingRow<Trailing: View>: View {
                 }
             }
             Spacer(minLength: 8)
-            trailing()
+            trailing().environment(\.settingRowTitle, title)
         }
+    }
+}
+
+private struct SettingRowTitleKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
+extension EnvironmentValues {
+    /// The title of the settings row a control sits in, so a control whose label is hidden
+    /// (the row shows it) still has a name for VoiceOver.
+    var settingRowTitle: String {
+        get { self[SettingRowTitleKey.self] }
+        set { self[SettingRowTitleKey.self] = newValue }
     }
 }
 
@@ -260,6 +273,7 @@ struct MenuPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
     var width: CGFloat = 180
+    @Environment(\.settingRowTitle) private var rowTitle
 
     var body: some View {
         if MenuPickerRendering.standIn {
@@ -280,7 +294,7 @@ struct MenuPicker<Value: Hashable>: View {
             )
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
         } else {
-            Picker("", selection: $selection) {
+            Picker(rowTitle, selection: $selection) {
                 ForEach(options.indices, id: \.self) { Text(options[$0].title).tag(options[$0].value) }
             }
             .labelsHidden()
@@ -301,7 +315,7 @@ struct ToggleRow: View {
 
     var body: some View {
         SettingRow(title: title, subtitle: subtitle) {
-            Toggle("", isOn: $isOn).toggleStyle(.switch).labelsHidden()
+            Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden()
         }
     }
 }
@@ -376,7 +390,7 @@ struct AppearanceSettings: View {
         SettingsPage {
             SettingsGroup(title: "Island") {
                 SettingRow(title: "Expanded size") {
-                    Picker("", selection: $settings.prefs.islandSize) {
+                    Picker("Expanded size", selection: $settings.prefs.islandSize) {
                         ForEach(IslandSize.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -384,7 +398,7 @@ struct AppearanceSettings: View {
                     .frame(width: 240)
                 }
                 SettingRow(title: "Animation") {
-                    Picker("", selection: $settings.prefs.animationStyle) {
+                    Picker("Animation", selection: $settings.prefs.animationStyle) {
                         ForEach(AnimationStyle.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -413,11 +427,11 @@ struct BehaviorSettings: View {
             SettingsGroup(title: "Opening") {
                 ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
                 SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
-                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200)
+                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200).accessibilityLabel("Hover delay")
                 }
                 .disabled(!settings.prefs.openOnHover)
                 SettingRow(title: "Close delay", subtitle: "\(Int(settings.prefs.collapseDelay * 1000)) ms after the pointer leaves") {
-                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200)
+                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200).accessibilityLabel("Close delay")
                 }
             }
             SettingsGroup(title: "Tabs") {
@@ -450,7 +464,7 @@ struct TabsSettings: View {
                             Image(systemName: tab.symbolName).frame(width: 20).foregroundStyle(tab.tint)
                             Text(tab.title)
                             Spacer()
-                            Toggle("", isOn: Binding(
+                            Toggle("Show \(tab.title)", isOn: Binding(
                                 get: { !settings.prefs.hiddenTabs.contains(tab) },
                                 set: { visible in
                                     if visible {
@@ -501,14 +515,14 @@ struct ActivitiesSettings: View {
             }
             SettingsGroup(title: "Details") {
                 SettingRow(title: "Banner duration", subtitle: String(format: "%.1f s", settings.prefs.bannerDuration)) {
-                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200)
+                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200).accessibilityLabel("Banner duration")
                 }
                 ToggleRow(title: "Keep showing media while paused", isOn: $settings.prefs.showMediaWhenPaused)
                 SettingRow(title: "Announce meetings", subtitle: "\(settings.prefs.meetingLeadMinutes) minutes before they start") {
-                    Stepper("", value: $settings.prefs.meetingLeadMinutes, in: 1...30).labelsHidden()
+                    Stepper("Announce meetings", value: $settings.prefs.meetingLeadMinutes, in: 1...30).labelsHidden()
                 }
                 SettingRow(title: "Low battery warning", subtitle: "At \(settings.prefs.lowBatteryThreshold)%") {
-                    Stepper("", value: $settings.prefs.lowBatteryThreshold, in: 5...50, step: 5).labelsHidden()
+                    Stepper("Low battery warning", value: $settings.prefs.lowBatteryThreshold, in: 5...50, step: 5).labelsHidden()
                 }
                 ToggleRow(title: "Show downloads", subtitle: "Progress for files arriving in ~/Downloads, with Add to Shelf.",
                           isOn: $settings.prefs.watchDownloads)
@@ -537,10 +551,10 @@ struct ClipboardSettings: View {
 
     var body: some View {
         SettingsPage {
-            SettingsGroup(title: "History", footer: "History is stored only on this Mac (~/Library/Application Support/SkyDock), readable only by you.") {
+            SettingsGroup(title: "History", footer: "History is stored only on this Mac (~/Library/Application Support/SkyDock), where other accounts can't read it.") {
                 ToggleRow(title: "Record clipboard history", isOn: $settings.prefs.clipboardEnabled)
                 SettingRow(title: "Keep up to", subtitle: "\(settings.prefs.clipboardLimit) items (pinned items are kept)") {
-                    Stepper("", value: $settings.prefs.clipboardLimit, in: 20...1000, step: 20).labelsHidden()
+                    Stepper("Keep up to", value: $settings.prefs.clipboardLimit, in: 20...1000, step: 20).labelsHidden()
                 }
                 ToggleRow(title: "Skip passwords marked as secret",
                           subtitle: "Ignores what password managers mark as concealed or temporary. Not every app marks passwords, so pause recording or add the app below when it matters.",
@@ -555,11 +569,11 @@ struct ClipboardSettings: View {
             SettingsGroup(title: "Storage", footer: "Pinned items are never deleted automatically. They count toward the storage limit.") {
                 SettingRow(title: "Storage limit",
                            subtitle: "\(settings.prefs.clipboardStorageLimitMB) MB · \(storageUsed) used") {
-                    Stepper("", value: $settings.prefs.clipboardStorageLimitMB, in: Preferences.clipboardStorageLimitRange, step: 100)
+                    Stepper("Storage limit", value: $settings.prefs.clipboardStorageLimitMB, in: Preferences.clipboardStorageLimitRange, step: 100)
                         .labelsHidden()
                 }
                 SettingRow(title: "Pinned items", subtitle: "Up to \(settings.prefs.clipboardPinnedLimit)") {
-                    Stepper("", value: $settings.prefs.clipboardPinnedLimit, in: Preferences.clipboardPinnedLimitRange, step: 10)
+                    Stepper("Pinned items", value: $settings.prefs.clipboardPinnedLimit, in: Preferences.clipboardPinnedLimitRange, step: 10)
                         .labelsHidden()
                 }
                 SettingRow(title: "When history is full",
@@ -720,7 +734,7 @@ struct AgentSettings: View {
                         if busy == agent {
                             ProgressView().controlSize(.small)
                         } else {
-                            Toggle("", isOn: Binding(get: { agents.installed[agent] ?? false }, set: { install in
+                            Toggle(agent.displayName, isOn: Binding(get: { agents.installed[agent] ?? false }, set: { install in
                                 busy = agent
                                 agents.setHooks(agent, installed: install) { _, text in
                                     busy = nil
@@ -776,21 +790,22 @@ struct TimerSettings: View {
         SettingsPage {
             SettingsGroup(title: "Pomodoro") {
                 SettingRow(title: "Focus", subtitle: "\(Int(settings.prefs.pomodoro.focusMinutes)) min") {
-                    Stepper("", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
+                    Stepper("Focus", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
                 }
                 SettingRow(title: "Short break", subtitle: "\(Int(settings.prefs.pomodoro.shortBreakMinutes)) min") {
-                    Stepper("", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
+                    Stepper("Short break", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
                 }
                 SettingRow(title: "Long break", subtitle: "\(Int(settings.prefs.pomodoro.longBreakMinutes)) min") {
-                    Stepper("", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
+                    Stepper("Long break", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
                 }
                 SettingRow(title: "Long break after", subtitle: "\(settings.prefs.pomodoro.sessionsBeforeLongBreak) focus sessions") {
-                    Stepper("", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
+                    Stepper("Long break after", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
                 }
             }
             SettingsGroup(title: "Presets", footer: "Minutes, separated by commas (up to 8).") {
                 HStack {
-                    TextField("1, 5, 10, 25", text: $presetsText).textFieldStyle(.roundedBorder).onSubmit(savePresets)
+                    TextField("Timer presets", text: $presetsText, prompt: Text("1, 5, 10, 25"))
+                        .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(savePresets)
                     Button("Save", action: savePresets)
                 }
             }
@@ -814,6 +829,8 @@ struct TimerSettings: View {
 struct QuickActionsSettings: View {
     @EnvironmentObject var settings: SettingsStore
     @State private var editing: QuickAction?
+    @State private var deleting: QuickAction?
+    @State private var confirmingRestore = false
 
     var body: some View {
         SettingsPage {
@@ -828,9 +845,11 @@ struct QuickActionsSettings: View {
                         Spacer()
                         Button("Edit") { editing = action }
                         Button {
-                            settings.prefs.quickActions.removeAll { $0.id == action.id }
+                            deleting = action
                         } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
+                        .help("Delete")
+                        .accessibilityLabel("Delete \(action.title)")
                         moveButtons(action)
                     }
                 }
@@ -839,9 +858,21 @@ struct QuickActionsSettings: View {
                         editing = QuickAction(title: "", symbol: "bolt.fill", kind: .shell, value: "")
                     }
                     Spacer()
-                    Button("Restore Defaults") { settings.prefs.quickActions = QuickAction.defaults }
+                    Button("Restore Defaults…") { confirmingRestore = true }
                 }
             }
+        }
+        .confirmationDialog("Delete “\(deleting?.title ?? "")”?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            presenting: deleting) { action in
+            Button("Delete", role: .destructive) { settings.prefs.quickActions.removeAll { $0.id == action.id } }
+        } message: { _ in
+            Text("The quick action is removed from SkyDock and the Command Bar.")
+        }
+        .confirmationDialog("Restore the default quick actions?", isPresented: $confirmingRestore) {
+            Button("Restore Defaults", role: .destructive) { settings.prefs.quickActions = QuickAction.defaults }
+        } message: {
+            Text("Your quick actions are replaced with the ones SkyDock came with, and any you added are removed.")
         }
         .sheet(item: $editing) { action in
             QuickActionEditor(action: action) { saved in
@@ -925,25 +956,25 @@ struct ShortcutSettings: View {
                 SettingRow(title: "Open / close the island") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.toggleHotkey)
-                        Toggle("", isOn: $settings.prefs.toggleHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Open / close the island", isOn: $settings.prefs.toggleHotkeyEnabled).toggleStyle(.switch).labelsHidden()
                     }
                 }
                 SettingRow(title: "Open clipboard history") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.clipboardHotkey)
-                        Toggle("", isOn: $settings.prefs.clipboardHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Open clipboard history", isOn: $settings.prefs.clipboardHotkeyEnabled).toggleStyle(.switch).labelsHidden()
                     }
                 }
                 SettingRow(title: "Open the Command Bar", subtitle: "Search apps, SkyDock, system actions, clipboard history, sums and unit conversions.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.commandBarHotkey)
-                        Toggle("", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Open the Command Bar", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
                     }
                 }
                 SettingRow(title: "Paste as plain text", subtitle: "Pastes without formatting and keeps the original on the clipboard. Needs Accessibility.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.plainPasteHotkey)
-                        Toggle("", isOn: Binding(get: { settings.prefs.plainPasteHotkeyEnabled }, set: { on in
+                        Toggle("Paste as plain text", isOn: Binding(get: { settings.prefs.plainPasteHotkeyEnabled }, set: { on in
                             settings.prefs.plainPasteHotkeyEnabled = on
                             if on && !AXIsProcessTrusted() { services.permissions.requestAccessibility() }
                         })).toggleStyle(.switch).labelsHidden()
@@ -1043,7 +1074,8 @@ struct PermissionsSettings: View {
                     let unused = permissions.granted[kind] == true && active.isEmpty
                     PermissionRow(kind: kind,
                                   usedBy: kind == .automation ? [] : active,
-                                  warning: unused ? "Nothing you have turned on uses this any more. You can switch it off in System Settings." : nil) {
+                                  warning: unused ? "Nothing you have turned on uses this any more. You can switch it off in System Settings."
+                                      : permissions.deniedNote(kind)) {
                         if unused {
                             Button("Open System Settings") { permissions.openSettings(kind) }
                         } else {

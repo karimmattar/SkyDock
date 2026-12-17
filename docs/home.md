@@ -46,8 +46,8 @@ full, or how much time is left.
 
 Home is always there. Music needs nothing. Meetings need **Calendars** and reminders need
 **Reminders**: grant them in the welcome tour or in **Settings → Permissions**
-([how](permissions.md)). If you declined Calendars earlier, Home shows a **Connect Calendar**
-button.
+([how](permissions.md)). Until you do, Home shows a **Connect Calendar** button. If you declined
+Calendars earlier, it shows **Open System Settings**, where you can switch SkyDock on.
 
 ## Permissions
 

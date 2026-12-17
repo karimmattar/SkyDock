@@ -301,7 +301,8 @@ struct OnboardingView: View {
 
     private func permissionRow(_ kind: PermissionKind, prefs: Preferences) -> some View {
         PermissionRow(kind: kind,
-                      usedBy: kind == .automation ? [] : kind.uses(prefs).filter(\.active).map(\.feature)) {
+                      usedBy: kind == .automation ? [] : kind.uses(prefs).filter(\.active).map(\.feature),
+                      warning: permissions.deniedNote(kind)) {
             PermissionAccessControl(kind: kind, permissions: permissions)
         }
     }

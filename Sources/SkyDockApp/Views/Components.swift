@@ -481,8 +481,12 @@ struct IslandSearchField: View {
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").font(.subheadline).foregroundStyle(Color.islandTertiary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.vertical, -6)
+                .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 9)

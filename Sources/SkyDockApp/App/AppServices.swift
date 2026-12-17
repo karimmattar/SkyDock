@@ -25,7 +25,7 @@ final class AppServices: ObservableObject {
     let hud: HUDService
     let camera = CameraService()
     let quickActions: QuickActionsService
-    let notes = NotesStore()
+    let notes: NotesStore
     let permissions = PermissionsCenter()
     let updates = UpdateChecker()
     let hotkeys = HotkeyManager()
@@ -49,6 +49,7 @@ final class AppServices: ObservableObject {
     init(settings: SettingsStore = SettingsStore()) {
         self.settings = settings
         dock = DockController(settings: settings)
+        notes = NotesStore(activities: activities)
         nowPlaying = NowPlayingService(activities: activities, settings: settings)
         clipboard = ClipboardService(settings: settings, activities: activities)
         shelf = ShelfStore(activities: activities, settings: settings)
@@ -226,13 +227,13 @@ final class AppServices: ObservableObject {
 
     /// Opens the Command Bar (closing the island first, so the two never compete for keys).
     /// Pressing the shortcut again closes it.
-    func showCommandBar(query: String? = nil) {
+    func showCommandBar(query: String? = nil, fromLink: Bool = false) {
         if commandBar.isVisible && query == nil {
             commandBar.hide()
             return
         }
         dock.collapse()
-        commandBar.show(query: query)
+        commandBar.show(query: query, fromLink: fromLink)
     }
 
     private func observeMenus() {
@@ -264,6 +265,8 @@ final class AppServices: ObservableObject {
         case .custom(let name):
             switch name {
             case "timer.snooze": timers.snooze()
+            case ClipboardService.undoClearAction: clipboard.undoClear()
+            case ShelfStore.undoClearAction: shelf.undoClear()
             case "awake.stop": awake.stop()
             case "media.open": nowPlaying.openPlayerApp()
             case _ where name.hasPrefix("activate:"):

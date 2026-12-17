@@ -116,9 +116,9 @@ on `main` and carries a signed provenance attestation:
 SkyDock lives in the menu bar (the island glyph) and has no Dock icon. Opening the app again
 from Finder or Spotlight shows Settings.
 
-> **Updating:** replace the app in Applications. The build is ad-hoc signed, so macOS may ask
-> you to re-enable **Accessibility** after an update. Only needed for HUD replacement and
-> paste-on-select.
+> **Updating:** replace the app in Applications. Each free build counts as a new app to macOS,
+> so after an update it may ask you to allow SkyDock's permissions again (Accessibility, Camera,
+> Calendars and the others you use). Allow them in **Settings → Permissions**.
 
 ## Using it
 
@@ -201,17 +201,20 @@ agent, even when SkyDock isn't running.
 ## Privacy & security
 
 - **No accounts, no analytics, no network** except an optional once-a-day update check against
-  GitHub releases.
+  GitHub releases, and album art for what's playing in Spotify, which comes from Spotify.
 - Clipboard history, shelf and notes live in `~/Library/Application Support/SkyDock` (mode 0700,
-  files 0600). Concealed and transient pasteboard types (password managers) are never stored;
+  files 0600), so other accounts on the Mac can't read them. Apps you run can, as with any file
+  in your Library. Concealed and transient pasteboard types (password managers) are never stored;
   secrets copied from apps that don't mark them are, so pause recording for those.
 - The control socket is only accessible to your user (0600, in a 0700 folder), every
   connection's peer UID is verified, at most a few requests are served at once,
   and at most 200 a second.
 - `skydock://` links can be opened by any web page, so they can only show a banner or a live
-  activity, start a timer or Keep Awake, open or close the island, a tab or the Command Bar
-  (never with text typed in), or report agent status. They can't use icons from files or other
-  apps, "Open" buttons or sounds, and nothing that adds files or removes data has a link.
+  activity, start a timer or Keep Awake (for up to a day), open or close the island, a tab
+  (except Mirror, which turns the camera on) or the Command Bar (never with text typed in), or
+  report agent status. They can't use icons from files or other apps, "Open" buttons, sounds or
+  haptics. Agent status from a link carries no project folder and can't change a session the
+  hooks reported. Nothing that adds files or removes data has a link.
 - Importing settings that add Quick Actions (which can run shell commands) asks first and
   lists every new action.
 - The update check only ever links to this repository's releases, and ignores drafts and

@@ -93,7 +93,8 @@ extension Color {
     static let islandBackground = Color.black
     static let islandPrimary = Color.white
     static let islandSecondary = island(0.62, increased: 0.85)
-    static let islandTertiary = island(0.40, increased: 0.68)
+    /// 0.55 keeps small text (timestamps, counts) above 4.5:1 on black and on cards.
+    static let islandTertiary = island(0.55, increased: 0.72)
     static let islandCard = island(0.07, increased: 0.14)
     /// A hairline around cards. Pure black with dark-gray boxes reads as flat and muddy; a
     /// faint edge gives each card a shape, as on Apple's own dark widgets.

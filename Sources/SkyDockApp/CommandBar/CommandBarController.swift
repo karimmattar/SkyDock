@@ -60,9 +60,11 @@ final class CommandBarController: NSObject, NSWindowDelegate {
         isVisible ? hide() : show()
     }
 
-    func show(query: String? = nil) {
+    /// `fromLink`: opened by a `skydock://` link (see `CommandBarModel.returnNeedsInteraction`).
+    func show(query: String? = nil, fromLink: Bool = false) {
         model.prepareToShow()
         if let query, !query.isEmpty { model.query = String(query.prefix(200)) }
+        model.returnNeedsInteraction = fromLink
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         guard let frame = screen?.visibleFrame else { return }
         top = frame.maxY - frame.height * 0.2

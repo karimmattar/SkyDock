@@ -76,13 +76,13 @@ Click a tool to see the result. Then click **Copy Result** to copy it, or **Back
 - **Never record from these apps** lists apps whose copies are never kept. Password managers are
   already on it. Add any app with **Choose App…**.
 - **Remove tracking from copied links**: as you copy a link, SkyDock strips tracking tags such
-  as `utm_source`, `fbclid` and `gclid`. The page opens the same; it just stops reporting where
-  you found it.
+  as `utm_source`, `fbclid` and `gclid`, so the link stops reporting where you found it. Most
+  pages open the same; if one doesn't, paste the original from your history.
 - **Clear the clipboard after** 1, 5 or 15 minutes, or an hour: handy after copying a password
   or a one-time code. Only the system clipboard is emptied; your history stays.
 - **Clear the clipboard when the screen locks**, so nobody can paste what you copied while
   you're away. SkyDock also stops watching the clipboard while the screen is locked.
-- History is stored **only on this Mac**, readable only by you. Nothing is uploaded.
+- History is stored **only on this Mac**, where other accounts can't read it. Nothing is uploaded.
 
 ## Storage
 

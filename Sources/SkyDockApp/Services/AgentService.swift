@@ -66,7 +66,9 @@ final class AgentService: ObservableObject {
     /// Called when Claude Code or Codex finishes a turn or a session (wired to usage tracking).
     var onTurnFinished: (() -> Void)?
 
-    func handle(_ event: AgentEvent) {
+    /// `quietly`: the event came from a `skydock://` link, so it gets a banner but no sound or
+    /// haptic (a web page mustn't be able to make the Mac chime).
+    func handle(_ event: AgentEvent, quietly: Bool = false) {
         let now = Date()
         let id = "\(event.agent.rawValue):\(event.sessionID)"
         if event.state == .done || event.state == .ended, event.agent == .claude || event.agent == .codex {
@@ -97,16 +99,17 @@ final class AgentService: ObservableObject {
         }
         sessions.sort { $0.updated > $1.updated }
         updateActivity()
-        announce(session, previous: previous?.state)
+        announce(session, previous: previous?.state, quietly: quietly)
     }
 
-    private func announce(_ session: AgentSession, previous: AgentState?) {
+    private func announce(_ session: AgentSession, previous: AgentState?, quietly: Bool) {
         // Codex's notify hook reports only finished turns (and approval requests), never
         // "working", so each finished turn is announced, not just a working → done change.
         let reportsOnlyCompletions = session.agent == .codex
         let isNewCompletion = reportsOnlyCompletions && session.state == .done
         guard previous != session.state || isNewCompletion else { return }
         let prefs = settings.prefs
+        let sound = prefs.agentSound && !quietly
         // Switching off Coding Agents (or the AI Agents part) quiets its banners too.
         guard prefs.isActivityEnabled(.agent) else { return }
         switch session.state {
@@ -115,14 +118,14 @@ final class AgentService: ObservableObject {
                                    title: "\(session.agent.displayName) needs you",
                                    body: "\(session.project) · \(session.message ?? "Waiting for input")",
                                    style: .warning, duration: 8, action: .openTab(.agents)))
-            Feedback.sound("Ping", enabled: prefs.agentSound)
-            Feedback.haptic(prefs.hapticFeedback)
+            Feedback.sound("Ping", enabled: sound)
+            Feedback.haptic(prefs.hapticFeedback && !quietly)
         case .done where prefs.agentNotifyOnDone && isNewCompletion:
             activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
                                    title: "\(session.agent.displayName) finished",
                                    body: "\(session.project) · \(session.message ?? "Turn complete")",
                                    style: .success, duration: 5, action: .openTab(.agents)))
-            Feedback.sound("Glass", enabled: prefs.agentSound)
+            Feedback.sound("Glass", enabled: sound)
         case .done where prefs.agentNotifyOnDone && previous == .working:
             let elapsed = Date().timeIntervalSince(session.started)
             guard elapsed > 3 else { return }
@@ -130,7 +133,7 @@ final class AgentService: ObservableObject {
                                    title: "\(session.agent.displayName) finished",
                                    body: "\(session.project) · \(Format.duration(elapsed))",
                                    style: .success, duration: 5, action: .openTab(.agents)))
-            Feedback.sound("Glass", enabled: prefs.agentSound && elapsed > 20)
+            Feedback.sound("Glass", enabled: sound && elapsed > 20)
         case .error:
             activities.post(Banner(key: "agent:\(session.id)", leading: .agent(session.agent),
                                    title: "\(session.agent.displayName) hit an error",
@@ -168,21 +171,31 @@ final class AgentService: ObservableObject {
         updateActivity()
     }
 
+    /// The session's folder, if it is one: an absolute path to an existing directory that isn't a
+    /// package. Opening an app bundle or a file "as a folder" would launch or open it.
+    private func projectFolder(of session: AgentSession) -> URL? {
+        guard let cwd = session.cwd, cwd.hasPrefix("/") else { return nil }
+        let url = URL(fileURLWithPath: cwd).standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue,
+              !NSWorkspace.shared.isFilePackage(atPath: url.path) else { return nil }
+        return url
+    }
+
     func openFolder(_ session: AgentSession) {
-        guard let cwd = session.cwd else { return }
-        NSWorkspace.shared.open(URL(fileURLWithPath: cwd))
+        guard let folder = projectFolder(of: session) else { return }
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
     }
 
     func openInEditor(_ session: AgentSession) {
-        guard let cwd = session.cwd else { return }
-        let url = URL(fileURLWithPath: cwd)
+        guard let folder = projectFolder(of: session) else { return }
         for bundleID in ["com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode", "dev.zed.Zed"] {
             if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
-                NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+                NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
                 return
             }
         }
-        NSWorkspace.shared.open(url)
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
     }
 
     /// Hooks can't report that a terminal was closed mid-turn; age out silent sessions.

@@ -52,7 +52,12 @@ final class ClipboardService: ObservableObject {
         self.lastChangeCount = NSPasteboard.general.changeCount
         // Not `storeURL`: self can't be read until every stored property is set.
         let url = AppPaths.file("clipboard.json")
-        self.persistence = ClipboardPersistence { data in try AppPaths.writePrivately(data, to: url) }
+        self.persistence = ClipboardPersistence(write: { data in try AppPaths.writePrivately(data, to: url) },
+                                                onResult: { error in
+            DispatchQueue.main.async {
+                if let error { activities.saveFailed("clipboard history", error) } else { activities.saveSucceeded("clipboard history") }
+            }
+        })
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         load()
@@ -80,6 +85,7 @@ final class ClipboardService: ObservableObject {
         expiryTimer?.invalidate()
         expiryTimer = nil
         autoClearWork?.cancel()
+        finishPendingClear()
         if saving {
             saveNow()
         } else {
@@ -146,7 +152,8 @@ final class ClipboardService: ObservableObject {
             self?.clearSystemClipboard()
         }
         autoClearWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(minutes * 60), execute: work)
+        // Wall-clock deadline: the clipboard is cleared on time even if the Mac slept meanwhile.
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + .seconds(minutes * 60), execute: work)
     }
 
     // MARK: Paste as plain text
@@ -451,11 +458,49 @@ final class ClipboardService: ObservableObject {
         scheduleSave()
     }
 
+    /// What the last Clear removed, kept (image files too) for a few seconds so it can be undone.
+    private var pendingClear: (before: [ClipboardItem], removed: [ClipboardItem], expiry: DispatchWorkItem)?
+    static let undoClearAction = "clipboard.undoClear"
+
+    /// Clears the history, offering Undo for a few seconds before the removed images are deleted.
     func clear(keepPinned: Bool = true) {
+        finishPendingClear()
+        let before = items
         var history = ClipboardHistory(items: items)
-        history.clear(keepPinned: keepPinned).forEach(removeFiles)
+        let removed = history.clear(keepPinned: keepPinned)
+        guard !removed.isEmpty else { return }
         items = history.items
         scheduleSave()
+        let expiry = DispatchWorkItem { [weak self] in self?.finishPendingClear() }
+        pendingClear = (before, removed, expiry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: expiry)
+        activities.post(Banner(key: "clipboard.clear", leading: .symbol("trash", DockTab.clipboard.tint),
+                               title: removed.count == 1 ? "Cleared 1 item" : "Cleared \(removed.count) items",
+                               style: .info, duration: 8, actionTitle: "Undo", action: .custom(Self.undoClearAction)))
+    }
+
+    /// Puts back what the last Clear removed. Anything copied since stays on top.
+    func undoClear() {
+        guard let pending = pendingClear else { return }
+        pending.expiry.cancel()
+        pendingClear = nil
+        let earlier = Set(pending.before.map(\.id))
+        let newer = items.filter { !earlier.contains($0.id) }
+        let restored = pending.before.filter { old in !newer.contains { $0.content == old.content } }
+        var history = ClipboardHistory(items: newer + restored)
+        let dropped = history.applyLimits(policy: retention)
+        items = history.items
+        dropped.forEach(removeFiles)
+        pending.removed.filter { item in !items.contains { $0.id == item.id } }.forEach(removeFiles)
+        scheduleSave()
+    }
+
+    /// Deletes the files of what the last Clear removed, once Undo is no longer offered.
+    private func finishPendingClear() {
+        guard let pending = pendingClear else { return }
+        pending.expiry.cancel()
+        pendingClear = nil
+        pending.removed.forEach(removeFiles)
     }
 
     static func simulatePaste() {

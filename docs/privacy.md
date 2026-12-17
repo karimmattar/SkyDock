@@ -5,9 +5,11 @@ SkyDock is built to keep your information on your Mac.
 - **No account, no tracking, no analytics.**
 - **Nothing leaves your Mac** except an optional once-a-day check for a new version. It asks
   GitHub for the latest release, with no personal information. Turn it off in **Settings →
-  General**.
-- **Your data is readable only by you.** Clipboard history, the Shelf and Notes are stored in
-  your Library folder with permissions that let only your user account read them.
+  General**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
+  Spotify's own app does.
+- **Other accounts can't read your data.** Clipboard history, the Shelf and Notes are stored in
+  your Library folder with permissions that keep other user accounts on the Mac out. Like any
+  file in your Library, apps you run yourself can read them.
 - **Marked passwords are skipped.** Clipboard history ignores what password managers mark as
   secret, and apps you exclude. A password copied from an app that doesn't mark it is kept like
   any text, so pause recording when that matters ([how](clipboard.md#privacy)).

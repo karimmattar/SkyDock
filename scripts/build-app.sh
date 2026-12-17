@@ -150,10 +150,13 @@ done
 fi # REPACKAGE
 
 # 4. Code signing (inside-out). Ad-hoc unless a Developer ID identity is provided.
+# Every build uses the hardened runtime, ad-hoc ones too: without it, any program running as the
+# user could load its own code into SkyDock (DYLD_INSERT_LIBRARIES) and use the permissions people
+# gave SkyDock. The runtime needs the entitlements, or Camera, Calendars and Apple Events stop.
 log "Signing with identity: $SIGN_IDENTITY"
 if [ "$SIGN_IDENTITY" = "-" ]; then
-    SIGN_FLAGS=(--force --sign -)
-    APP_FLAGS=("${SIGN_FLAGS[@]}")
+    SIGN_FLAGS=(--force --options runtime --sign -)
+    APP_FLAGS=("${SIGN_FLAGS[@]}" --entitlements Resources/SkyDock.entitlements)
 else
     SIGN_FLAGS=(--force --timestamp --options runtime --sign "$SIGN_IDENTITY")
     APP_FLAGS=("${SIGN_FLAGS[@]}" --entitlements Resources/SkyDock.entitlements)

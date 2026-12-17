@@ -18,6 +18,12 @@ scripts/build-app.sh                        # dist/SkyDock.app, DMG and ZIP
 `SkyDockKit` builds on Linux too (`docker run --rm -v "$PWD":/src -w /src swift:6.1 swift test`),
 and CI checks that it keeps doing so.
 
+Before you push, `scripts/ci-local.sh` runs the CI checks on your Mac: workflow lint, the
+macOS and Linux tests (Linux needs Docker running), the universal build and the smoke tests,
+then prints a summary. Add `--quick` to run only the lint and the tests, and `--launch` to also
+drive the running app (quit SkyDock first). It never runs CI's performance and uninstall steps,
+which would change your own settings. See `scripts/ci-local.sh --help`.
+
 ## Where things go
 
 - **`Sources/SkyDockKit`**: logic that doesn't need AppKit: parsing, the IPC protocol and

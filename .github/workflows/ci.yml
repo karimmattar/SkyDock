@@ -139,14 +139,16 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
           SERVER=$!
           # Wait until the server answers, so both scans can see it.
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             curl -s -o /dev/null http://127.0.0.1:8765/ && break
             sleep 0.5
           done
           "$APP/Contents/MacOS/SkyDock" --list-ports | tee ports.txt
           kill $SERVER
-          # The native (libproc) scan must find the test server, as lsof does.
-          awk '/^lsof/ { exit } { print }' ports.txt | grep -q '^8765 '
+          # The native (libproc) scan must find the test server, as lsof does. (grep reads from
+          # a process substitution, not a pipe: with pipefail, grep -q quitting early could fail
+          # awk and so the check.)
+          grep -q '^8765 ' < <(awk '/^lsof/ { exit } { print }' ports.txt)
       - name: Media bridge self-test
         run: |
           set +e
@@ -160,7 +162,7 @@ jobs:
         run: |
           "$APP/Contents/MacOS/SkyDock" > app.log 2>&1 &
           APP_PID=$!
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if "$CLI" ping >/dev/null 2>&1; then break; fi
             sleep 1
           done
@@ -207,7 +209,7 @@ jobs:
         continue-on-error: true
         run: |
           open dist/SkyDock-*.dmg
-          for i in $(seq 1 20); do [ -d "/Volumes/SkyDock" ] && break; sleep 1; done
+          for _ in $(seq 1 20); do [ -d "/Volumes/SkyDock" ] && break; sleep 1; done
           ls -la "/Volumes/SkyDock"
           xattr -px com.apple.FinderInfo "/Volumes/SkyDock" || echo "no Finder info on the volume"
           sleep 4
@@ -228,9 +230,11 @@ jobs:
           ln -sf "$ICLI" ~/.local/bin/skydock
           echo '{"model":"opus"}' > ~/.claude/settings.json
           "$ICLI" install-hooks claude
+          # Single quotes on purpose: the line must reach ~/.zshrc as written, unexpanded.
+          # shellcheck disable=SC2016
           printf 'export KEEP_ME=1\neval "$(skydock shell-init zsh)"   # ~/.zshrc\n' >> ~/.zshrc
           "$INSTALLED/Contents/MacOS/SkyDock" > uninstall-app.log 2>&1 &
-          for i in $(seq 1 30); do "$ICLI" ping >/dev/null 2>&1 && break; sleep 1; done
+          for _ in $(seq 1 30); do "$ICLI" ping >/dev/null 2>&1 && break; sleep 1; done
           "$ICLI" notify "Uninstall test" --style info
           defaults write app.skydock.SkyDock SkyDock.ciMarker -bool true
           sleep 2
@@ -363,7 +367,9 @@ jobs:
           rm -f "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
             -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
-          # codesign looks identities up in the search list.
+          # codesign looks identities up in the search list. Unquoted on purpose: one argument
+          # per keychain already in the list (the runner's keychain paths have no spaces).
+          # shellcheck disable=SC2046
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
             | awk '/"Developer ID Application: / { print $2; exit }')"

@@ -196,7 +196,7 @@ STORY: list[Shot] = [
     Shot("76-banner-meeting", 1.6, ("Never miss a meeting", "A heads-up when it starts, with a one-click Join"), zoom=1.33, cursor=(1090, 118)),
     Shot("86-expanded-shelf-drop", 1.3, ("A shelf for your files", "Drop files on the notch, drag them out anywhere, AirDrop in one move"), cursor=(800, 330), dragging_file=True),
     Shot("11-expanded-shelf", 1.5, ("A shelf for your files", "Drop files on the notch, drag them out anywhere, AirDrop in one move"), cursor=(790, 320)),
-    Shot("12-expanded-clipboard", 1.6, ("Clipboard history", "Search everything you copied. Passwords are skipped."), cursor=(640, 205)),
+    Shot("12-expanded-clipboard", 1.6, ("Clipboard history", "Search everything you copied. Marked passwords are skipped."), cursor=(640, 205)),
     Shot("85-compact-pomodoro", 1.2, ("Focus timers", "Countdowns and Pomodoro tick beside the camera"), zoom=1.33),
     Shot("15-expanded-timer", 1.4, ("Focus timers", "Countdowns and Pomodoro tick beside the camera"), cursor=(700, 345)),
     Shot("81-banner-agent", 1.5, ("Your AI agents, in sight", "Know when one needs you, and what today's work cost"), zoom=1.33),

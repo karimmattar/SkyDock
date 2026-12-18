@@ -133,15 +133,24 @@ public final class GatewayOutput: @unchecked Sendable {
 
 // MARK: - Engine
 
+/// The API format a client speaks.
+public enum GatewayDialect: Sendable {
+    /// Chat Completions (`/v1/chat/completions`).
+    case openAI
+    /// Anthropic Messages (`/v1/messages`).
+    case anthropic
+}
+
 /// The gateway's request handling, independent of sockets, Keychain and storage, which the
 /// daemon supplies.
 ///
 /// - `GET /v1/models` lists routes (`skydock/<name>`) and every `provider/model`.
-/// - `POST /v1/chat/completions` (OpenAI format, streaming or not) tries the request's targets
-///   in order. It moves to the next on a 429, a 5xx, a timeout or a provider it can't reach,
+/// - `POST /v1/chat/completions` (OpenAI format) and `POST /v1/messages` (Anthropic format),
+///   streaming or not, try the request's targets in order. It moves to the next on a 429, a 5xx, a timeout or a provider it can't reach,
 ///   and skips providers without a key or at one of the person's limits. Once a provider
 ///   starts answering, the answer comes from that provider alone. A 4xx other than 429 is the
 ///   request's own problem and goes straight back.
+/// - `POST /v1/messages/count_tokens` answers with SkyDock's rough count.
 public final class GatewayEngine: @unchecked Sendable {
     public struct Environment: Sendable {
         public var config: @Sendable () -> GatewayConfig
@@ -200,45 +209,81 @@ public final class GatewayEngine: @unchecked Sendable {
     }
 
     public func respond(to request: HTTPRequest, output: GatewayOutput) async {
+        var path = request.path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let dialect: GatewayDialect = path.hasPrefix("/v1/messages") ? .anthropic : .openAI
         if let host = request.header("host"), !Self.isLoopbackHost(host) {
-            await output.send(GatewayOpenAI.errorResponse(403, "Host not allowed", type: "permission_error"))
+            await output.send(errorResponse(dialect, 403, "Host not allowed", type: "permission_error"))
             return
         }
         if let origin = request.header("origin"), !MCPHTTPEndpoint.isLocalOrigin(origin, port: environment.port()) {
-            await output.send(GatewayOpenAI.errorResponse(403, "Origin not allowed", type: "permission_error"))
+            await output.send(errorResponse(dialect, 403, "Origin not allowed", type: "permission_error"))
             return
         }
         guard let expected = environment.token(), !expected.isEmpty else {
-            await output.send(GatewayOpenAI.errorResponse(503, "The SkyDock gateway isn't ready", type: "server_error"))
+            await output.send(errorResponse(dialect, 503, "The SkyDock gateway isn't ready", type: "server_error"))
             return
         }
         let presented = MCPHTTPEndpoint.bearerToken(request.header("authorization")) ?? request.header("x-api-key")
         guard let presented, MCPHTTPEndpoint.constantTimeEquals(presented, expected) else {
-            var response = GatewayOpenAI.errorResponse(401, "Send your SkyDock gateway token as the API key",
-                                                       type: "authentication_error", code: "invalid_api_key")
+            var response = errorResponse(dialect, 401, "Send your SkyDock gateway token as the API key",
+                                         type: "authentication_error", code: "invalid_api_key")
             response.headers.append(("WWW-Authenticate", "Bearer"))
             await output.send(response)
             return
         }
-        var path = request.path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         switch path {
         case "/v1/models":
-            guard request.method == "GET" else { return await output.send(methodNotAllowed()) }
+            guard request.method == "GET" else { return await output.send(methodNotAllowed(dialect)) }
             await output.send(models())
-        case "/v1/chat/completions":
-            guard request.method == "POST" else { return await output.send(methodNotAllowed()) }
+        case "/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens":
+            guard request.method == "POST" else { return await output.send(methodNotAllowed(dialect)) }
             if let type = request.header("content-type"), !type.lowercased().hasPrefix("application/json") {
-                return await output.send(GatewayOpenAI.errorResponse(415, "Send application/json", type: "invalid_request_error"))
+                return await output.send(errorResponse(dialect, 415, "Send application/json", type: "invalid_request_error"))
             }
             guard let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)), body.objectValue != nil else {
-                return await output.send(GatewayOpenAI.errorResponse(400, "The body isn't a JSON object", type: "invalid_request_error"))
+                return await output.send(errorResponse(dialect, 400, "The body isn't a JSON object", type: "invalid_request_error"))
             }
-            await respondLocally(body: body, output: output)
+            switch path {
+            case "/v1/chat/completions":
+                await respondLocally(body: body, output: output)
+            case "/v1/messages":
+                await respondToMessages(body: body, headers: request.headers, output: output)
+            default:
+                let characters = GatewayAnthropic.promptCharacters(body)
+                await output.send(.json(200, ["input_tokens": JSONValue(GatewayOpenAI.estimateTokens(characters: characters))]))
+            }
         default:
-            await output.send(GatewayOpenAI.errorResponse(404, "SkyDock's gateway has no \(request.method) \(path)",
-                                                          type: "invalid_request_error", code: "not_found"))
+            await output.send(errorResponse(dialect, 404, "SkyDock's gateway has no \(request.method) \(path)",
+                                            type: "invalid_request_error", code: "not_found"))
         }
+    }
+
+    /// An error in the format the client speaks.
+    func errorResponse(_ dialect: GatewayDialect, _ status: Int, _ message: String, type: String, code: String? = nil,
+                       headers: [(String, String)] = []) -> HTTPResponse {
+        switch dialect {
+        case .openAI:
+            return GatewayOpenAI.errorResponse(status, message, type: type, code: code, headers: headers)
+        case .anthropic:
+            var response = HTTPResponse.json(status, GatewayAnthropic.error(
+                message, type: GatewayAnthropic.errorType(status: status, openAIType: type)))
+            response.headers.append(contentsOf: headers)
+            return response
+        }
+    }
+
+    /// An Anthropic Messages request that has passed the checks.
+    func respondToMessages(body: JSONValue, headers: [String: String], output: GatewayOutput) async {
+        guard let model = body["model"]?.stringValue, !model.isEmpty else {
+            return await output.send(errorResponse(.anthropic, 400, "model: Field required", type: "invalid_request_error"))
+        }
+        guard let messages = body["messages"]?.arrayValue, !messages.isEmpty else {
+            return await output.send(errorResponse(.anthropic, 400, "messages: Field required", type: "invalid_request_error"))
+        }
+        // `anthropic-version`, `anthropic-beta` and any newer `anthropic-*` header go to Claude as sent.
+        let forward = headers.filter { $0.key.hasPrefix("anthropic-") }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        await chat(body: body, model: model, dialect: .anthropic, forwardHeaders: forward, output: output)
     }
 
     /// A Chat Completions request that has passed the checks (or comes from SkyDock itself).
@@ -252,8 +297,8 @@ public final class GatewayEngine: @unchecked Sendable {
         await chat(body: body, model: model, output: output)
     }
 
-    private func methodNotAllowed() -> HTTPResponse {
-        GatewayOpenAI.errorResponse(405, "Method not allowed", type: "invalid_request_error")
+    private func methodNotAllowed(_ dialect: GatewayDialect) -> HTTPResponse {
+        errorResponse(dialect, 405, "Method not allowed", type: "invalid_request_error")
     }
 
     private func models() -> HTTPResponse {
@@ -279,6 +324,7 @@ public final class GatewayEngine: @unchecked Sendable {
         let id = "req_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(24)
         let started: Date
         let requestedModel: String
+        let dialect: GatewayDialect
         let stream: Bool
         let clientWantsUsage: Bool
         let promptCharacters: Int
@@ -296,17 +342,19 @@ public final class GatewayEngine: @unchecked Sendable {
             estimated: usage?.estimated ?? false, cost: cost, attempts: context.attempts, error: error))
     }
 
-    private func chat(body: JSONValue, model: String, output: GatewayOutput) async {
+    private func chat(body: JSONValue, model: String, dialect: GatewayDialect = .openAI,
+                      forwardHeaders: [(String, String)] = [], output: GatewayOutput) async {
         let config = environment.config()
-        var context = Context(started: clock(), requestedModel: model, stream: body["stream"]?.boolValue == true,
-                              clientWantsUsage: body[path: "stream_options", "include_usage"]?.boolValue == true,
-                              promptCharacters: GatewayOpenAI.promptCharacters(body))
+        var context = Context(started: clock(), requestedModel: model, dialect: dialect, stream: body["stream"]?.boolValue == true,
+                              clientWantsUsage: dialect == .openAI && body[path: "stream_options", "include_usage"]?.boolValue == true,
+                              promptCharacters: dialect == .anthropic ? GatewayAnthropic.promptCharacters(body)
+                                                                      : GatewayOpenAI.promptCharacters(body))
         let targets: [GatewayTarget]
         do {
             targets = try GatewayRouter.targets(for: model, in: config)
         } catch {
             let message = (error as? GatewayRouter.NotFound)?.description ?? "No provider is set up for “\(model)”."
-            await output.send(GatewayOpenAI.errorResponse(404, message, type: "invalid_request_error", code: "model_not_found"))
+            await output.send(errorResponse(context.dialect, 404, message, type: "invalid_request_error", code: "model_not_found"))
             finishRecord(context, status: 404, error: "model not found")
             return
         }
@@ -344,12 +392,13 @@ public final class GatewayEngine: @unchecked Sendable {
             let upstream: GatewayUpstreamRequest
             do {
                 upstream = try upstreamRequest(provider: provider, model: target.model, body: body, key: key,
-                                               stream: context.stream, timeout: config.firstByteTimeout)
+                                               stream: context.stream, timeout: config.firstByteTimeout,
+                                               dialect: dialect, forwardHeaders: forwardHeaders)
             } catch {
                 limiter.complete(ticket, tokens: 0, cost: nil)
                 let message = (error as? GatewayAnthropic.TranslationError)?.description ?? "SkyDock couldn't build the request"
                 context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "invalid_request"))
-                await output.send(GatewayOpenAI.errorResponse(400, message, type: "invalid_request_error"))
+                await output.send(errorResponse(context.dialect, 400, message, type: "invalid_request_error"))
                 finishRecord(context, status: 400, error: "invalid request")
                 return
             }
@@ -385,9 +434,16 @@ public final class GatewayEngine: @unchecked Sendable {
                     lastFailure = Failure(status: 502, message: "\(provider.name): \(detail)")
                     continue
                 }
+                if dialect == .anthropic, provider.format == .anthropic, let errorBody {
+                    // Claude's own error, as sent: Claude Code recovers from some by their wording.
+                    await output.send(HTTPResponse(status: status, headers: [("Content-Type", "application/json"),
+                                                                             ("X-SkyDock-Provider", provider.id)], body: errorBody))
+                    finishRecord(context, status: status, provider: provider.id, model: target.model, error: "provider refused (\(status))")
+                    return
+                }
                 let type = status == 401 || status == 403 ? "authentication_error" : "invalid_request_error"
-                await output.send(GatewayOpenAI.errorResponse(status, "\(provider.name): \(detail)", type: type,
-                                                              headers: [("X-SkyDock-Provider", provider.id)]))
+                await output.send(errorResponse(context.dialect, status, "\(provider.name): \(detail)", type: type,
+                                                headers: [("X-SkyDock-Provider", provider.id)]))
                 finishRecord(context, status: status, provider: provider.id, model: target.model, error: "provider refused (\(status))")
                 return
             }
@@ -411,7 +467,7 @@ public final class GatewayEngine: @unchecked Sendable {
 
         // Nobody answered.
         if context.attempts.isEmpty {
-            await output.send(GatewayOpenAI.errorResponse(503, "No provider for “\(model)” is turned on", type: "server_error",
+            await output.send(errorResponse(context.dialect, 503, "No provider for “\(model)” is turned on", type: "server_error",
                                                           code: "no_provider"))
             finishRecord(context, status: 503, error: "no provider enabled")
             return
@@ -420,7 +476,7 @@ public final class GatewayEngine: @unchecked Sendable {
         if onlyLimits, let soonest {
             let wait = max(1, Int(soonest.timeIntervalSince(clock()).rounded(.up)))
             let message = "Every provider for “\(model)” is at a limit (" + limitNotes.joined(separator: "; ") + ")"
-            await output.send(GatewayOpenAI.errorResponse(429, message, type: "rate_limit_error", code: "rate_limit_exceeded",
+            await output.send(errorResponse(context.dialect, 429, message, type: "rate_limit_error", code: "rate_limit_exceeded",
                                                           headers: [("Retry-After", String(wait))]))
             finishRecord(context, status: 429, error: "all providers at a limit")
             return
@@ -429,19 +485,20 @@ public final class GatewayEngine: @unchecked Sendable {
             var message = lastFailure.message
             if !limitNotes.isEmpty { message += " (also skipped: " + limitNotes.joined(separator: "; ") + ")" }
             let status = lastFailure.status == 429 ? 502 : lastFailure.status
-            await output.send(GatewayOpenAI.errorResponse(status, message, type: "upstream_error", code: "upstream_failed"))
+            await output.send(errorResponse(context.dialect, status, message, type: "upstream_error", code: "upstream_failed"))
             finishRecord(context, status: status, error: "no provider answered")
             return
         }
         let message = "No provider for “\(model)” can take requests (" + limitNotes.joined(separator: "; ") + ")"
-        await output.send(GatewayOpenAI.errorResponse(503, message, type: "server_error", code: "no_provider"))
+        await output.send(errorResponse(context.dialect, 503, message, type: "server_error", code: "no_provider"))
         finishRecord(context, status: 503, error: "no usable provider")
     }
 
     // MARK: Building requests
 
     func upstreamRequest(provider: GatewayProvider, model: String, body: JSONValue, key: String?, stream: Bool,
-                         timeout: TimeInterval) throws -> GatewayUpstreamRequest {
+                         timeout: TimeInterval, dialect: GatewayDialect = .openAI,
+                         forwardHeaders: [(String, String)] = []) throws -> GatewayUpstreamRequest {
         var headers: [(String, String)] = [("Content-Type", "application/json"),
                                            ("Accept", stream ? "text/event-stream" : "application/json")]
         let payload: JSONValue
@@ -449,7 +506,12 @@ public final class GatewayEngine: @unchecked Sendable {
         switch provider.format {
         case .openAI:
             path = "/chat/completions"
-            var openAI = body.setting("model", to: .string(model))
+            let source = dialect == .anthropic ? try GatewayAnthropic.openAIRequest(from: body) : body
+            var openAI = source.setting("model", to: .string(model))
+            // OpenAI's newer models take only `max_completion_tokens`.
+            if dialect == .anthropic, provider.preset == "openai", let maxTokens = openAI["max_tokens"] {
+                openAI = openAI.removing("max_tokens").setting("max_completion_tokens", to: maxTokens)
+            }
             if stream, provider.reportsStreamUsage {
                 let options = (body["stream_options"]?.objectValue != nil ? body["stream_options"]! : [:])
                 openAI = openAI.setting("stream_options", to: options.setting("include_usage", to: true))
@@ -459,9 +521,18 @@ public final class GatewayEngine: @unchecked Sendable {
             if provider.preset == "openrouter" { headers.append(("X-Title", "SkyDock")) }
         case .anthropic:
             path = "/messages"
-            payload = try GatewayAnthropic.request(from: body, model: model)
             if let key { headers.append(("x-api-key", key)) }
-            headers.append(("anthropic-version", GatewayAnthropic.version))
+            if dialect == .anthropic {
+                // The client's request and `anthropic-*` headers, as sent: only the model changes.
+                payload = body.setting("model", to: .string(model))
+                if !forwardHeaders.contains(where: { $0.0 == "anthropic-version" }) {
+                    headers.append(("anthropic-version", GatewayAnthropic.version))
+                }
+                headers.append(contentsOf: forwardHeaders)
+            } else {
+                payload = try GatewayAnthropic.request(from: body, model: model)
+                headers.append(("anthropic-version", GatewayAnthropic.version))
+            }
         }
         guard let url = URL(string: provider.baseURL + path) else {
             throw GatewayConfigError("\(provider.name)'s address isn't a valid URL.")
@@ -534,6 +605,7 @@ public final class GatewayEngine: @unchecked Sendable {
             limiter.complete(ticket, tokens: 0, cost: nil)
             return .tryNext("unreadable")
         }
+        // The answer as a chat completion (to count it), and as the client gets it.
         let completion: JSONValue
         let reported: GatewayUsage?
         switch provider.format {
@@ -550,7 +622,14 @@ public final class GatewayEngine: @unchecked Sendable {
         let spent = cost(provider, model, usage)
         limiter.complete(ticket, tokens: usage.total, cost: spent)
         context.attempts.append(GatewayAttempt(provider: provider.id, model: model, outcome: "ok"))
-        var answer = HTTPResponse.json(200, completion)
+        let answerBody: JSONValue
+        switch (context.dialect, provider.format) {
+        case (.openAI, _): answerBody = completion
+        case (.anthropic, .anthropic): answerBody = json
+        case (.anthropic, .openAI):
+            answerBody = GatewayAnthropic.message(fromCompletion: json, model: json["model"]?.stringValue ?? model, usage: usage)
+        }
+        var answer = HTTPResponse.json(200, answerBody)
         answer.headers.append(contentsOf: answerHeaders(provider, model))
         await output.send(answer)
         finishRecord(context, status: 200, provider: provider.id, model: model, usage: usage, cost: spent)
@@ -560,7 +639,14 @@ public final class GatewayEngine: @unchecked Sendable {
     private func relayStream(_ response: GatewayUpstreamResponse, provider: GatewayProvider, model: String,
                              ticket: GatewayLimiter.Ticket, context: inout Context, output: GatewayOutput) async -> Outcome {
         var parser = SSEStreamParser()
+        let dialect = context.dialect
+        // Claude's events: read for counts, and turned into OpenAI chunks for OpenAI clients
+        // (Anthropic clients get them as sent).
         var translator = provider.format == .anthropic ? GatewayAnthropic.StreamTranslator(created: Int(clock().timeIntervalSince1970)) : nil
+        // OpenAI chunks for an Anthropic client.
+        var toAnthropic = dialect == .anthropic && provider.format == .openAI
+            ? GatewayAnthropic.ChunkTranslator(model: model, inputEstimate: GatewayOpenAI.estimateTokens(characters: context.promptCharacters))
+            : nil
         var started = false
         var clientGone = false
         var ended = false
@@ -568,22 +654,30 @@ public final class GatewayEngine: @unchecked Sendable {
         var outputCharacters = 0
         var firstByteMs: Int?
         var failure: String?
+        /// The provider's own error event went to the client as sent.
+        var failureForwarded = false
         let wantsUsage = context.clientWantsUsage
 
-        // Turns provider events into what the client gets (OpenAI chunks, without `[DONE]`,
+        // Turns provider events into what the client gets (for OpenAI clients without `[DONE]`,
         // which SkyDock sends once at the end).
         func convert(_ events: [SSEEvent]) -> Data {
             var data = Data()
             for event in events {
                 if var translating = translator {
+                    var failed = false
                     for out in translating.translate(event) {
                         switch out {
                         case let .chunk(chunk):
                             outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
-                            data.append(SSEEvent.data(chunk).encoded)
+                            if dialect == .openAI { data.append(SSEEvent.data(chunk).encoded) }
                         case let .error(message):
                             failure = message
+                            failed = true
                         }
+                    }
+                    if dialect == .anthropic {
+                        data.append(event.encoded)
+                        if failed { failureForwarded = true }
                     }
                     if translating.finished { ended = true }
                     if let reported = translating.usage { usage = reported }
@@ -595,12 +689,18 @@ public final class GatewayEngine: @unchecked Sendable {
                     continue
                 }
                 guard let chunk = try? JSONParser.parse(event.data) else {
-                    data.append(SSEEvent(data: event.data).encoded)
+                    if dialect == .openAI { data.append(SSEEvent(data: event.data).encoded) }
                     continue
                 }
                 if let reported = GatewayOpenAI.usage(chunk["usage"]) { usage = reported }
                 if chunk["error"] != nil {
                     failure = chunk[path: "error", "message"]?.stringValue ?? "The provider stopped with an error"
+                    continue
+                }
+                if var translating = toAnthropic {
+                    for out in translating.translate(chunk) { data.append(out.encoded) }
+                    toAnthropic = translating
+                    outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
                     continue
                 }
                 // The usage-only chunk SkyDock asked for, which the client didn't.
@@ -654,14 +754,30 @@ public final class GatewayEngine: @unchecked Sendable {
             limiter.complete(ticket, tokens: 0, cost: nil)
             return .tryNext(failure == nil ? "empty" : "stream_error")
         }
-        var tail = Data()
-        if let failure {
-            tail.append(SSEEvent.data(GatewayOpenAI.error(failure, type: "upstream_error")).encoded)
-        } else if wantsUsage, let chunk = translator?.usageChunk() {
-            tail.append(SSEEvent.data(chunk).encoded)
+        if dialect == .anthropic, translator != nil, !ended, failure == nil {
+            // Claude's stream stopped before `message_stop`: say so, or the client can't tell.
+            failure = "The provider's stream ended early"
         }
-        tail.append(SSEEvent.done.encoded)
-        let delivered = await output.write(tail)
+        var tail = Data()
+        switch dialect {
+        case .openAI:
+            if let failure {
+                tail.append(SSEEvent.data(GatewayOpenAI.error(failure, type: "upstream_error")).encoded)
+            } else if wantsUsage, let chunk = translator?.usageChunk() {
+                tail.append(SSEEvent.data(chunk).encoded)
+            }
+            tail.append(SSEEvent.done.encoded)
+        case .anthropic:
+            if let failure {
+                if !failureForwarded {
+                    tail.append(SSEEvent(event: "error", data: GatewayAnthropic.error(failure, type: "api_error").compactText).encoded)
+                }
+            } else if var translating = toAnthropic {
+                let outputTokens = usage?.output ?? GatewayOpenAI.estimateTokens(characters: outputCharacters)
+                for event in translating.finish(outputTokens: outputTokens) { tail.append(event.encoded) }
+            }
+        }
+        let delivered = tail.isEmpty ? true : await output.write(tail)
         await output.finish()
         return finishStream(clientGone: !delivered, usage: usage, outputCharacters: outputCharacters,
                             provider: provider, model: model, ticket: ticket, context: &context, firstByteMs: firstByteMs,

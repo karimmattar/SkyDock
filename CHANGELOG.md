@@ -47,6 +47,10 @@ notch, and agents that work for you on a schedule.
   text arrives. Set requests, tokens and budgets per provider. Keys stay in your Keychain, one
   per provider; the log keeps token counts and costs, never what was said. Off until you turn
   it on in **Settings → LLM Gateway** or with `skydock gateway on`. [Guide](docs/gateway.md)
+- **Claude Code through the gateway.** The gateway also speaks Anthropic's Messages API
+  (`/v1/messages`), so Claude Code and other Anthropic apps can use it with
+  `ANTHROPIC_BASE_URL=http://127.0.0.1:4141`. Claude models get requests exactly as sent; other
+  providers get them translated, and their answers come back in Anthropic's format.
 - **Chats with a model, no folder needed.** The Agents window now opens on **What should we
   work on?**: one box where you ask a model through your gateway (`Auto`, a route or any
   provider's model) or give an agent a task in a folder. Chats with a model have no tools,

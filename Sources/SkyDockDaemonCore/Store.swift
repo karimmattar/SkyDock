@@ -607,6 +607,28 @@ public final class Store: @unchecked Sendable {
                                      .text(s.automationAuth.rawValue), time(Date())])
     }
 
+    // MARK: Projects (kept in kv as JSON: few, small, and no migration needed)
+
+    static let projectKeyPrefix = "project:"
+
+    public func project(path: String) throws -> ProjectSettings? {
+        decodeJSON(try value(Self.projectKeyPrefix + path), as: ProjectSettings.self)
+    }
+
+    public func saveProject(_ project: ProjectSettings) throws {
+        if project.isEmpty {
+            try setValue(nil, for: Self.projectKeyPrefix + project.path)
+            return
+        }
+        try setValue(try JSONValue(encoding: project).compactText, for: Self.projectKeyPrefix + project.path)
+    }
+
+    public func projects() throws -> [ProjectSettings] {
+        try db.query("SELECT value FROM kv WHERE substr(key, 1, 8) = ?", [.text(Self.projectKeyPrefix)])
+            .compactMap { decodeJSON($0.string("value"), as: ProjectSettings.self) }
+            .sorted { $0.path < $1.path }
+    }
+
     // MARK: Key-value
 
     public func value(_ key: String) throws -> String? {

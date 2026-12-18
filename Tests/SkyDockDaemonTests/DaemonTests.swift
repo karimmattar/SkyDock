@@ -131,6 +131,39 @@ struct DaemonTests {
         _ = try await test.wait(id)
     }
 
+    @Test func projectsGiveNewChatsTheirAgentModelPermissionsAndInstructions() async throws {
+        let test = try TestDaemon()
+        try await test.call(DaemonMethod.projectsSet, ["project": [
+            "path": .string(test.workspace), "instructions": "  Use pnpm. ", "provider": "gpt", "model": "mock-small",
+            "permissionMode": "acceptEdits",
+        ]])
+        let saved = try await test.call(DaemonMethod.projectsGet, ["path": .string(test.workspace + "/")])
+        #expect(saved[path: "project", "instructions"]?.stringValue == "Use pnpm.")
+        #expect(try (try await test.call(DaemonMethod.projectsList))["projects"]?.decode([ProjectSettings].self).count == 1)
+
+        // No agent named: the project's, with its model and permissions.
+        let created = try await test.call(DaemonMethod.sessionsCreate,
+                                          ["workspacePath": .string(test.workspace), "prompt": "hello there"])
+        let chat = try #require(try created["session"]?.decode(ChatSession.self))
+        #expect(chat.provider == .gpt && chat.model == "mock-small" && chat.permissionMode == "acceptEdits")
+        // The agent gets the instructions with the first message; the transcript shows the message as written.
+        let answer = try await test.wait(chat.id)["answer"]?.stringValue ?? ""
+        #expect(answer.contains("Use pnpm.") && answer.hasSuffix("hello there"))
+        #expect(try await test.events(chat.id).first?.payload["text"]?.stringValue == "hello there")
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": "again"])
+        #expect(try await test.wait(chat.id)["answer"]?.stringValue == "Echo: again")
+
+        // Another agent keeps its own model and permissions; the instructions still apply.
+        let claude = try await test.createChat("hi", provider: "claude")
+        let other = try (try await test.call(DaemonMethod.sessionsGet, ["id": .string(claude)]))["session"]!.decode(ChatSession.self)
+        #expect(other.provider == .claude && other.model == nil && other.permissionMode == "default")
+        #expect((try await test.wait(claude))["answer"]?.stringValue?.contains("Use pnpm.") == true)
+
+        // Empty settings remove the project.
+        try await test.call(DaemonMethod.projectsSet, ["project": ["path": .string(test.workspace)]])
+        #expect(try await test.call(DaemonMethod.projectsGet, ["path": .string(test.workspace)])["project"] == .null)
+    }
+
     @Test func asksForPermissionAndActsOnTheAnswer() async throws {
         let test = try TestDaemon()
         let id = try await test.createChat("please write a file")

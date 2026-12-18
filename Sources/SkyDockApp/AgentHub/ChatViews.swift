@@ -314,6 +314,9 @@ struct ChatDetailView: View {
                 Button("Show Folder in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)])
                 }
+                if chat.transport == .acp {
+                    Button("Project Settings…") { model.project = ProjectRef(path: chat.workspacePath) }
+                }
             }
             Button("Fork") { hub.fork(chat) { model.selectedChatID = $0.id } }
             Button("Resume") { hub.resume(chat) }.disabled(chat.status.isActive)
@@ -803,7 +806,11 @@ struct NewChatSheet: View {
         .onAppear(perform: setUp)
         .onChange(of: target) { _ in
             mode = defaultMode()
-            modelID = ""
+            modelID = defaultModel()
+        }
+        .onChange(of: folder) { _ in
+            mode = defaultMode()
+            modelID = defaultModel()
         }
         .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
             FileDrops.load(providers) { urls in add(urls) }
@@ -858,8 +865,13 @@ struct NewChatSheet: View {
     private func setUp() {
         attachments = draft.attachments
         if let folder = draft.folder { self.folder = folder } else if let recent = recentFolders.first { folder = recent }
-        if let last = hub.chats.first(where: { $0.origin == .user }) { target = .provider(last.provider) }
+        if let provider = hub.project(for: folder)?.provider {
+            target = .provider(provider)
+        } else if let last = hub.chats.first(where: { $0.origin == .user }) {
+            target = .provider(last.provider)
+        }
         mode = defaultMode()
+        modelID = defaultModel()
         hub.call(DaemonMethod.mcpProfilesList) { result in
             guard case let .success(value) = result else { return }
             profiles = (try? value["profiles"]?.decode([MCPProfile].self)) ?? []
@@ -871,9 +883,19 @@ struct NewChatSheet: View {
         }
     }
 
+    /// The folder's project mode for this agent, else the agent's default.
     private func defaultMode() -> String {
+        if !isRemote, let wanted = hub.project(for: folder)?.defaults(for: provider).permissionMode,
+           modes.contains(where: { $0.id == wanted }) {
+            return wanted
+        }
         let fallback = ProviderCatalog.defaultMode(for: provider)
         return modes.contains { $0.id == fallback } ? fallback : (modes.first?.id ?? fallback)
+    }
+
+    /// The folder's project model for this agent ("" for the default).
+    private func defaultModel() -> String {
+        isRemote ? "" : (hub.project(for: folder)?.defaults(for: provider).model ?? "")
     }
 
     private func add(_ urls: [URL]) {

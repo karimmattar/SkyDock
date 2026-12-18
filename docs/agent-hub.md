@@ -223,6 +223,24 @@ right, type, and press **↵**. The answer streams in under your question.
 - Change or switch off the shortcut in **Settings → Shortcuts → Quick Ask**. It needs Agents
   turned on.
 
+### Projects
+
+<p align="center"><img src="images/agents-project.png" width="460" alt="Project Settings for web-dashboard: instructions, and new chats start with Claude, Sonnet and Accept Edits"></p>
+
+A folder you work in can have **Project Settings**: open them from a chat's **⋯** menu, by
+right-clicking a chat, from **⌘K**, or from the folder chip on the start screen.
+
+- **Instructions**: every new chat in the folder sends them to the agent with its first
+  message, such as how to build and test or the style to follow. The chat shows your message as
+  you wrote it.
+- **New chats start with**: an agent, and that agent's model and permissions. Picking the folder
+  on the start screen switches to the project's agent unless you chose one yourself. Chats with
+  another agent use that agent's own defaults (each agent names its models and modes its own
+  way); the instructions apply to every agent.
+
+**Clear All**, then **Save**, removes a project's settings. They are kept by SkyDock's agent
+service on your Mac, not in the folder.
+
 ## Work across agents
 
 ### Hand off to another agent

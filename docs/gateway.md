@@ -1,7 +1,7 @@
 # LLM Gateway
 
 One address on your Mac, in front of your own AI provider accounts. Point any app, script or
-tool that speaks the OpenAI or Anthropic API at it, Claude Code included, and it can use every
+tool that speaks the OpenAI or Anthropic API at it, Claude Code and Codex included, and it can use every
 provider you added: when one is busy, at a limit you set, or down, the request goes to the
 next one.
 
@@ -43,7 +43,7 @@ curl http://127.0.0.1:4141/v1/chat/completions \
 
 The OpenAI SDKs work as they are: set the base URL and the API key.
 
-## Claude Code and other Anthropic apps
+## Claude Code, Codex and other apps
 
 The gateway also speaks Anthropic's Messages API (`POST /v1/messages`), so Claude Code, the
 Anthropic SDKs and other Anthropic apps can use it. For Claude Code, the base URL has no `/v1`:
@@ -75,7 +75,24 @@ What reaches each provider:
 
 `POST /v1/messages/count_tokens` answers with a rough count (about four characters a token).
 
-To run SkyDock's own Claude chats this way, set **Settings → Agent Hub → Agents → Claude →
+The gateway also speaks OpenAI's Responses API (`POST /v1/responses`), which Codex uses. OpenAI
+gets those requests exactly as they came; other providers get them as Chat Completions
+(reasoning and OpenAI's own tools, such as web search, are left out), and their answers come
+back as Responses. SkyDock keeps no answers, so send the whole conversation each time (Codex
+does) rather than `previous_response_id`. In Codex's `config.toml`:
+
+```toml
+model_provider = "skydock"
+model = "skydock/smart"
+
+[model_providers.skydock]
+name = "SkyDock gateway"
+base_url = "http://127.0.0.1:4141/v1"
+env_key = "SKYDOCK_KEY"           # the environment variable holding your gateway key
+wire_api = "responses"
+```
+
+To run SkyDock's own Claude Code or Codex chats this way, set **Settings → Agent Hub → Agents →
 Chats sign in with** to **SkyDock gateway** ([more](agent-hub.md#subscription-or-api-key)).
 
 ## Providers
@@ -151,8 +168,8 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 | `POST /v1/chat/completions` | OpenAI format. Streaming (`"stream": true`) or not, tools, images, `stream_options.include_usage` |
 | `POST /v1/messages` | Anthropic format. Streaming or not, tools, images; everything else for Claude models |
 | `POST /v1/messages/count_tokens` | A rough count of a Messages request |
+| `POST /v1/responses` | OpenAI's Responses format. Streaming or not, tools (function and custom), images; everything else for OpenAI models |
 | `GET /v1/models` | Routes and every `provider/model` |
 
 The key goes in `Authorization: Bearer …` or `x-api-key`. `skydock gateway help` lists the
-Terminal commands. Coming next: Codex through the gateway, tools in chats with a model, and a
-usage dashboard.
+Terminal commands. Coming next: tools in chats with a model, and a usage dashboard.

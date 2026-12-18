@@ -823,3 +823,154 @@ private func namedEvents(_ writer: RecordingWriter) -> [(name: String?, json: JS
         #expect(counted.json?["input_tokens"]?.intValue == 3)
     }
 }
+
+// MARK: - Responses format (`/v1/responses`)
+
+private let openAIHeaders = ["Authorization": "Bearer \(token)", "Content-Type": "application/json"]
+
+@Suite struct GatewayResponsesTests {
+    @Test func sendsOpenAITheRequestAsItCame() async throws {
+        let harness = Harness(twoProviders)
+        let answer = #"{"id":"resp_1","object":"response","status":"completed","model":"gpt-a","output":[{"type":"reasoning","id":"rs_1","encrypted_content":"xyz"},{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"Hi"}]}],"usage":{"input_tokens":30,"output_tokens":4,"total_tokens":34}}"#
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: [answer]))
+        let body = #"{"model":"openai/gpt-a","instructions":"Be brief.","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Hello"}]}],"store":false,"include":["reasoning.encrypted_content"],"reasoning":{"effort":"high"}}"#
+        let writer = await harness.call("POST", "/v1/responses", body: body, headers: openAIHeaders)
+        #expect(writer.response?.status == 200)
+        #expect(writer.json?["id"]?.stringValue == "resp_1" && writer.json?["output"]?.arrayValue?.count == 2)
+        let request = try #require(harness.transport.requests.first)
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/responses")
+        #expect(request.header("Authorization") == "Bearer sk-o")
+        let sent = try JSONParser.parse(String(decoding: request.body, as: UTF8.self))
+        #expect(sent == (try JSONParser.parse(body)).setting("model", to: "gpt-a"))
+        let record = try #require(harness.records.value.last)
+        #expect(record.inputTokens == 30 && record.outputTokens == 4 && !record.estimated)
+
+        // Streams come back as sent; one cut short ends with `response.failed`.
+        let events = [
+            "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_2\",\"status\":\"in_progress\"}}\n\n",
+            "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"m\",\"output_index\":0,\"content_index\":0,\"delta\":\"Hey\"}\n\n",
+            "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_2\",\"status\":\"completed\",\"usage\":{\"input_tokens\":9,\"output_tokens\":2}}}\n\n",
+        ]
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: events))
+        let streamed = #"{"model":"openai/gpt-a","stream":true,"input":"Hello"}"#
+        let stream = await harness.call("POST", "/v1/responses", body: streamed, headers: openAIHeaders)
+        #expect(stream.streamed == events.joined())
+        #expect(harness.records.value.last?.outputTokens == 2)
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: Array(events.prefix(2))))
+        let cut = await harness.call("POST", "/v1/responses", body: streamed, headers: openAIHeaders)
+        #expect(namedEvents(cut).last?.name == "response.failed")
+        #expect(!cut.streamed.contains("[DONE]"))
+    }
+
+    @Test func translatesForOtherProviders() async throws {
+        let harness = Harness(twoProviders)
+        let completion = #"{"id":"c","object":"chat.completion","model":"llama-x","choices":[{"index":0,"message":{"role":"assistant","content":"Patching.","tool_calls":[{"id":"call_9","type":"function","function":{"name":"apply_patch","arguments":"{\"input\":\"*** Begin Patch\"}"}},{"id":"call_10","type":"function","function":{"name":"shell","arguments":"{\"command\":[\"ls\"]}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":50,"completion_tokens":20}}"#
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completion]))
+        let body = #"""
+        {"model":"groq/llama-x","instructions":"You are Codex.","max_output_tokens":500,"parallel_tool_calls":false,
+         "tools":[{"type":"function","name":"shell","description":"Run","parameters":{"type":"object","properties":{"command":{"type":"array"}}}},
+                  {"type":"custom","name":"apply_patch","description":"Edit files"},{"type":"web_search"}],
+         "input":[{"type":"message","role":"developer","content":[{"type":"input_text","text":"Sandbox: on"}]},
+                  {"type":"message","role":"user","content":[{"type":"input_text","text":"List files"}]},
+                  {"type":"reasoning","id":"rs","summary":[]},
+                  {"type":"function_call","call_id":"call_1","name":"shell","arguments":"{\"command\":[\"pwd\"]}"},
+                  {"type":"function_call_output","call_id":"call_1","output":"/w"},
+                  {"type":"custom_tool_call","call_id":"call_2","name":"apply_patch","input":"*** Begin"},
+                  {"type":"custom_tool_call_output","call_id":"call_2","output":"Done"},
+                  {"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]},
+                  {"role":"user","content":"Now patch"}]}
+        """#
+        let writer = await harness.call("POST", "/v1/responses", body: body, headers: openAIHeaders)
+        #expect(writer.response?.status == 200)
+        let answer = try #require(writer.json)
+        #expect(answer["object"]?.stringValue == "response" && answer["status"]?.stringValue == "completed")
+        let output = answer["output"]?.arrayValue ?? []
+        #expect(output.map { $0["type"]?.stringValue ?? "" } == ["message", "custom_tool_call", "function_call"])
+        #expect(output[0][path: "content"]?.arrayValue?.first?["text"]?.stringValue == "Patching.")
+        #expect(output[1]["input"]?.stringValue == "*** Begin Patch" && output[1]["call_id"]?.stringValue == "call_9")
+        #expect(output[2]["arguments"]?.stringValue == #"{"command":["ls"]}"#)
+        #expect(answer[path: "usage", "input_tokens"]?.intValue == 50 && answer[path: "usage", "total_tokens"]?.intValue == 70)
+
+        let request = try #require(harness.transport.requests.first)
+        #expect(request.url.absoluteString == "https://api.groq.com/openai/v1/chat/completions")
+        let sent = try JSONParser.parse(String(decoding: request.body, as: UTF8.self))
+        #expect(sent["model"]?.stringValue == "llama-x" && sent["max_tokens"]?.intValue == 500)
+        #expect(sent["parallel_tool_calls"]?.boolValue == false)
+        let tools = sent["tools"]?.arrayValue ?? []
+        #expect(tools.compactMap { $0[path: "function", "name"]?.stringValue } == ["shell", "apply_patch"])
+        #expect(tools[1][path: "function", "parameters", "required"]?.arrayValue?.first?.stringValue == "input")
+        let messages = sent["messages"]?.arrayValue ?? []
+        #expect(messages.map { $0["role"]?.stringValue ?? "" } == ["system", "system", "user", "assistant", "tool", "assistant", "tool", "assistant", "user"])
+        #expect(messages[3][path: "tool_calls"]?.arrayValue?.first?["id"]?.stringValue == "call_1")
+        #expect(messages[5][path: "tool_calls"]?.arrayValue?.first?[path: "function", "arguments"]?.stringValue == #"{"input":"*** Begin"}"#)
+        #expect(messages[7]["content"]?.stringValue == "Done.")
+        #expect(messages[8]["content"]?.stringValue == "Now patch")
+    }
+
+    @Test func streamsOtherProvidersAsResponsesEvents() async throws {
+        let harness = Harness(twoProviders)
+        let stream = [
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Look\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ing.\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_3\",\"type\":\"function\",\"function\":{\"name\":\"shell\",\"arguments\":\"{\\\"command\\\":\"}}]}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"[\\\"ls\\\"]}\"}}]}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":11}}\n\n",
+            "data: [DONE]\n\n",
+        ]
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: stream))
+        let body = #"{"model":"groq/llama-x","stream":true,"input":"List","tools":[{"type":"function","name":"shell","parameters":{"type":"object"}}]}"#
+        let writer = await harness.call("POST", "/v1/responses", body: body, headers: openAIHeaders)
+        #expect(writer.streamStatus == 200 && !writer.streamed.contains("[DONE]"))
+        let events = namedEvents(writer)
+        #expect(events.map { $0.name ?? "" } == [
+            "response.created", "response.in_progress", "response.output_item.added", "response.content_part.added",
+            "response.output_text.delta", "response.output_text.delta", "response.output_text.done", "response.output_item.done",
+            "response.output_item.added", "response.function_call_arguments.delta", "response.function_call_arguments.delta",
+            "response.function_call_arguments.done", "response.output_item.done", "response.completed",
+        ])
+        #expect(events.allSatisfy { $0.json?["type"]?.stringValue == $0.name })
+        #expect(events.map { $0.json?["sequence_number"]?.intValue ?? -1 } == Array(0..<events.count))
+        #expect(events[7].json?[path: "item", "content"]?.arrayValue?.first?["text"]?.stringValue == "Looking.")
+        #expect(events[12].json?[path: "item", "arguments"]?.stringValue == #"{"command":["ls"]}"#)
+        #expect(events[12].json?["output_index"]?.intValue == 1)
+        let completed = try #require(events.last?.json?["response"])
+        #expect(completed["status"]?.stringValue == "completed" && completed["output"]?.arrayValue?.count == 2)
+        #expect(completed[path: "usage", "output_tokens"]?.intValue == 11)
+        #expect(harness.records.value.last?.inputTokens == 40)
+    }
+
+    @Test func streamsClaudeAsResponsesEvents() async throws {
+        let harness = Harness(twoProviders)
+        let events = [
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"model\":\"claude-x\",\"usage\":{\"input_tokens\":11,\"output_tokens\":1}}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ]
+        harness.transport.enqueue("api.anthropic.com", .answer(status: 200, chunks: events))
+        let writer = await harness.call("POST", "/v1/responses", body: #"{"model":"skydock/smart","stream":true,"input":"Hi"}"#,
+                                        headers: openAIHeaders)
+        let request = try #require(harness.transport.requests.first)
+        #expect(request.url.absoluteString == "https://api.anthropic.com/v1/messages")
+        let sent = try JSONParser.parse(String(decoding: request.body, as: UTF8.self))
+        #expect(sent["messages"]?.arrayValue?.first?["role"]?.stringValue == "user")
+        let named = namedEvents(writer)
+        #expect(named.compactMap { $0.name == "response.output_text.delta" ? $0.json?["delta"]?.stringValue : nil }.joined() == "Hi")
+        #expect(named.last?.name == "response.completed")
+        #expect(named.last?.json?[path: "response", "usage", "output_tokens"]?.intValue == 4)
+    }
+
+    @Test func refusesWhatItCantDo() async {
+        let harness = Harness(twoProviders)
+        let previous = await harness.call("POST", "/v1/responses", body: #"{"model":"openai/gpt-a","input":"Hi","previous_response_id":"resp_1"}"#,
+                                          headers: openAIHeaders)
+        #expect(previous.response?.status == 400 && previous.json?[path: "error", "type"]?.stringValue == "invalid_request_error")
+        #expect(await harness.call("POST", "/v1/responses", body: #"{"model":"openai/gpt-a"}"#, headers: openAIHeaders).response?.status == 400)
+        let file = await harness.call("POST", "/v1/responses", body: #"{"model":"groq/llama-x","input":[{"role":"user","content":[{"type":"input_file","file_id":"f"}]}]}"#,
+                                      headers: openAIHeaders)
+        #expect(file.response?.status == 400 && file.json?[path: "error", "message"]?.stringValue?.contains("OpenAI") == true)
+        #expect(harness.transport.requests.isEmpty)
+    }
+}

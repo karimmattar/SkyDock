@@ -72,6 +72,14 @@ public enum GatewayChat {
     /// The exchanges in a chat's events, oldest first. Turns without an answer (stopped or
     /// failed) are left out, so every user message has its answer. A message sent again for a
     /// new answer (`regenerate`) replaces the answer before it.
+    /// The turns before the message being answered now (the last prompt). That prompt still
+    /// counts: a new answer drops the answer it replaces.
+    public static func history(beforeLastPrompt events: [SessionEvent]) -> [Turn] {
+        guard let last = events.lastIndex(where: { $0.kind == .userPrompt }) else { return history(events) }
+        // An open prompt adds no turn of its own.
+        return history(Array(events[...last]))
+    }
+
     public static func history(_ events: [SessionEvent]) -> [Turn] {
         var turns: [Turn] = []
         var user: String?

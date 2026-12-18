@@ -208,6 +208,12 @@ private func sse(_ json: String) -> String { "data: \(json)\n\n" }
         #expect(GatewayChat.history(retried) == [GatewayChat.Turn(user: "One", assistant: "First"),
                                                   GatewayChat.Turn(user: "Two", assistant: "Answer")])
 
+        // While the new answer is asked for, the model is sent the turns before the one it replaces.
+        let asking = Array(events.prefix(5))
+        #expect(GatewayChat.history(beforeLastPrompt: asking) == [GatewayChat.Turn(user: "One", assistant: "First")])
+        #expect(GatewayChat.history(beforeLastPrompt: Array(retried.prefix(5))) == [GatewayChat.Turn(user: "One", assistant: "First")])
+        #expect(GatewayChat.history(beforeLastPrompt: Array(events.prefix(3))) == [GatewayChat.Turn(user: "One", assistant: "First")])
+
         var builder = TranscriptBuilder()
         builder.reset(events: events, liveText: "", liveThought: "")
         let contents = builder.items.map(\.content)

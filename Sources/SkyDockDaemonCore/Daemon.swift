@@ -1129,7 +1129,7 @@ public final class Daemon: @unchecked Sendable {
             }
             let given = params["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = given.flatMap { $0.isEmpty ? nil : Format.summarize($0, limit: 80) }
-            let model = params["model"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).flatMap { $0.isEmpty ? nil : $0 }
+            let model = (params["model"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
             let chat: ChatSession
             if transport == .llm {
                 // A chat with a model through the gateway: no folder, agent, permissions or tools.

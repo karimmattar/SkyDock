@@ -54,6 +54,10 @@ final class TemporaryFolder {
         try store.saveSession(chat)
         chat = try #require(try store.session(id: chat.id))
         #expect(chat.provider == .antigravity && chat.model == "sonnet" && chat.customTitle)
+        // Version 6: chats through the gateway, with no folder.
+        try store.saveSession(ChatSession(id: "llm", title: "Ask", provider: .gpt, transport: .llm, workspacePath: "", model: "skydock/auto"))
+        #expect(try store.session(id: "llm")?.transport == .llm)
+        #expect(try store.db.query("SELECT name FROM sqlite_master WHERE name='sessions_task'").count == 1)
         try store.saveProviderSettings(ProviderSettings(provider: .gpt, defaultModel: "gpt-small"))
         #expect(try store.providerSettings(.gpt).defaultModel == "gpt-small")
         let automation = Automation(name: "Nightly", provider: .antigravity, workspacePath: "/w", promptTemplate: "Go", model: "haiku")

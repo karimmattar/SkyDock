@@ -234,17 +234,22 @@ public final class GatewayEngine: @unchecked Sendable {
             guard let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)), body.objectValue != nil else {
                 return await output.send(GatewayOpenAI.errorResponse(400, "The body isn't a JSON object", type: "invalid_request_error"))
             }
-            guard let model = body["model"]?.stringValue, !model.isEmpty else {
-                return await output.send(GatewayOpenAI.errorResponse(400, "model is required", type: "invalid_request_error"))
-            }
-            guard let messages = body["messages"]?.arrayValue, !messages.isEmpty else {
-                return await output.send(GatewayOpenAI.errorResponse(400, "messages is required", type: "invalid_request_error"))
-            }
-            await chat(body: body, model: model, output: output)
+            await respondLocally(body: body, output: output)
         default:
             await output.send(GatewayOpenAI.errorResponse(404, "SkyDock's gateway has no \(request.method) \(path)",
                                                           type: "invalid_request_error", code: "not_found"))
         }
+    }
+
+    /// A Chat Completions request that has passed the checks (or comes from SkyDock itself).
+    func respondLocally(body: JSONValue, output: GatewayOutput) async {
+        guard let model = body["model"]?.stringValue, !model.isEmpty else {
+            return await output.send(GatewayOpenAI.errorResponse(400, "model is required", type: "invalid_request_error"))
+        }
+        guard let messages = body["messages"]?.arrayValue, !messages.isEmpty else {
+            return await output.send(GatewayOpenAI.errorResponse(400, "messages is required", type: "invalid_request_error"))
+        }
+        await chat(body: body, model: model, output: output)
     }
 
     private func methodNotAllowed() -> HTTPResponse {

@@ -18,6 +18,10 @@ struct ChatComposer: View {
     var lastMessage: () -> String? = { nil }
     /// Bumped to put the cursor in the box (a chat opened, a message reused).
     var focusToken = 0
+    /// Controls beside the attach button (the start screen's model and folder), in place of the hint.
+    var chips: AnyView?
+    /// The box's least height for its text (the start screen's is taller).
+    var minTextHeight: CGFloat = 0
     @State private var dropTargeted = false
     @State private var focused = false
     @State private var height: CGFloat = ComposerTextView.lineHeight + 8
@@ -49,7 +53,7 @@ struct ChatComposer: View {
                                      text = last
                                      return true
                                  })
-                    .frame(height: height)
+                    .frame(height: max(height, minTextHeight))
             }
             .padding(.horizontal, 10)
             .padding(.top, attachments.isEmpty ? 10 : 0)
@@ -58,10 +62,14 @@ struct ChatComposer: View {
                     .buttonStyle(.borderless)
                     .help("Attach files, screenshots or folders")
                     .accessibilityLabel("Attach files")
-                Text(running ? "You can send when it's done, or stop it." : "↵ to send · ⇧↵ for a new line")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                if let chips {
+                    chips
+                } else {
+                    Text(running ? "You can send when it's done, or stop it." : "↵ to send · ⇧↵ for a new line")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 6)
                 if running {
                     Button(action: stop) {

@@ -292,7 +292,7 @@ final class MCPService: SkyDockMCPBackend, @unchecked Sendable {
             return try self.store.sessions(query: query, provider: provider, limit: 500)
                 .filter { self.context.isRelated($0, to: callerChat) }.prefix(limit).map { $0 }
         }
-        let lines = chats.map { "\($0.id)  \($0.provider.displayName) · \($0.projectName) · \($0.status.rawValue) — \($0.title)" }
+        let lines = chats.map { "\($0.id)  \($0.agentName) · \($0.projectName) · \($0.status.rawValue) — \($0.title)" }
         return MCPToolOutput(text: lines.isEmpty ? "No chats." : lines.joined(separator: "\n"),
                              structured: ["chats": .array(chats.map(Self.chatSummary))])
     }
@@ -309,7 +309,7 @@ final class MCPService: SkyDockMCPBackend, @unchecked Sendable {
         }
         // The same answer for chats that don't exist and ones this chat can't see.
         guard let chat else { return .failure("No chat with id \(id) that you can read") }
-        var lines = ["\(chat.title) — \(chat.provider.displayName) in \(chat.workspacePath) (\(chat.status.rawValue))"]
+        var lines = ["\(chat.title) — \(chat.agentName) in \(chat.workspacePath) (\(chat.status.rawValue))"]
         for event in events {
             switch event.kind {
             case .userPrompt: lines.append("User: " + (event.text ?? ""))

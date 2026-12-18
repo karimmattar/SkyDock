@@ -402,12 +402,12 @@ struct HubChatRow: View {
             return true
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(chat.provider.displayName), \(chat.title), \(chat.projectName)\(waiting ? ", needs you" : "")")
+        .accessibilityLabel("\(chat.agentName), \(chat.title), \(chat.projectName)\(waiting ? ", needs you" : "")")
         .accessibilityAction(named: "Open") { hub.openChat(chat.id) }
     }
 
     private var subtitle: String {
-        var parts = [chat.provider.displayName, chat.projectName]
+        var parts = [chat.agentName, chat.projectName]
         if let error = chat.lastError, chat.status == .error { parts.append(error) }
         else if let message = chat.lastMessage, !message.isEmpty { parts.append(message) }
         return parts.joined(separator: " · ")
@@ -431,7 +431,7 @@ struct ChatStatusIcon: View {
             } else if chat.status == .error {
                 Circle().strokeBorder(Color.failure.opacity(0.8), lineWidth: 1.5)
             }
-            AgentIcon(kind: chat.provider.agentKind, size: size * 0.64)
+            ChatIcon(chat: chat, size: size * 0.64)
         }
         .frame(width: size, height: size)
         .overlay(alignment: .topTrailing) {

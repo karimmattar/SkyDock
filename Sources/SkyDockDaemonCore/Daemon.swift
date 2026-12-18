@@ -102,9 +102,11 @@ public final class Daemon: @unchecked Sendable {
                                   manifestsDirectory: options.adapterManifests)
         gateway = GatewayService(store: store, secrets: secrets, bus: bus)
 
+        let llm = LLMDriver(store: store, gateway: gateway)
         acp.sink = sessions
         a2a.sink = sessions
-        sessions.drivers = [.acp: acp, .a2a: a2a]
+        llm.sink = sessions
+        sessions.drivers = [.acp: acp, .a2a: a2a, .llm: llm]
         // Weak: these outlive the daemon in tests that start and stop several.
         acp.mcpServers = { [weak self] chat, agent in self?.mcp.servers(for: chat, agent: agent) ?? [] }
         pool.launchSpec = { [weak self] provider, purpose in
@@ -1125,21 +1127,30 @@ public final class Daemon: @unchecked Sendable {
                 provider = agent.provider
                 if workspace.isEmpty { workspace = self.options.home }
             }
-            guard let provider else { throw AgentError.invalid("provider must be claude, gpt, gemini or antigravity") }
-            guard workspace.hasPrefix("/") else { throw AgentError.invalid("Choose the folder to work in.") }
-            let settings = try? self.store.providerSettings(provider)
-            let defaultMode = settings?.defaultMode ?? ProviderCatalog.defaultMode(for: provider)
-            let profileID = params["mcpProfileId"]?.stringValue ?? (try? self.store.defaultMCPProfile())?.id
             let given = params["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = given.flatMap { $0.isEmpty ? nil : Format.summarize($0, limit: 80) }
-            let model = params["model"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let chat = ChatSession(title: title ?? (prompt.isEmpty ? "New chat" : ChatSession.title(fromPrompt: prompt)),
+            let model = (params["model"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            let chat: ChatSession
+            if transport == .llm {
+                // A chat with a model through the gateway: no folder, agent, permissions or tools.
+                let wanted = model ?? GatewayChat.defaultModel
+                chat = ChatSession(title: title ?? (prompt.isEmpty ? "New chat" : ChatSession.title(fromPrompt: prompt)),
+                                   provider: GatewayChat.family(forModel: wanted, in: self.gateway.config), transport: .llm,
+                                   workspacePath: "", model: wanted, origin: origin, customTitle: title != nil)
+            } else {
+                guard let provider else { throw AgentError.invalid("provider must be claude, gpt, gemini or antigravity") }
+                guard workspace.hasPrefix("/") else { throw AgentError.invalid("Choose the folder to work in.") }
+                let settings = try? self.store.providerSettings(provider)
+                let defaultMode = settings?.defaultMode ?? ProviderCatalog.defaultMode(for: provider)
+                let profileID = params["mcpProfileId"]?.stringValue ?? (try? self.store.defaultMCPProfile())?.id
+                chat = ChatSession(title: title ?? (prompt.isEmpty ? "New chat" : ChatSession.title(fromPrompt: prompt)),
                                    provider: provider, transport: transport,
                                    workspacePath: WorkspacePolicy.resolved(workspace),
                                    permissionMode: transport == .a2a ? nil : (params["permissionMode"]?.stringValue ?? defaultMode),
-                                   model: transport == .a2a ? nil : (model.flatMap { $0.isEmpty ? nil : $0 } ?? settings?.defaultModel),
+                                   model: transport == .a2a ? nil : (model ?? settings?.defaultModel),
                                    mcpProfileID: profileID, origin: origin, a2aAgentID: a2aAgentID,
                                    customTitle: title != nil)
+            }
             let created = try self.sessions.create(chat)
             if !prompt.isEmpty || !attachments.isEmpty {
                 try self.sessions.startTurn(chatID: created.id, text: prompt, attachments: attachments)

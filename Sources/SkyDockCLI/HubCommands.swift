@@ -13,6 +13,7 @@ let hubUsage = """
 AGENT HUB (Claude, GPT, Gemini and Antigravity through SkyDock's agent service)
   skydock chat new <claude|gpt|gemini|antigravity> [prompt…] [--folder PATH] [--mode MODE] [--model MODEL]
                    [--title TEXT] [--attach FILE]… [--wait]
+  skydock chat new gateway [prompt…] [--model skydock/auto|PROVIDER/MODEL]   (a chat with no folder, through the LLM gateway)
   skydock chat send <chat> <prompt…> [--attach FILE]… [--wait]
   skydock chat list [--provider P] [--query TEXT] [--all] [--json]
   skydock chat show <chat> [--limit N] [--json]
@@ -128,8 +129,25 @@ func cmdChat(_ rest: [String]) {
         cmdHandoff(a)
 
     case "new", "start":
+        if let first = a.positional.first?.lowercased(), first == "gateway" || first == "llm" {
+            // A chat with a model through the LLM gateway: no folder, agent or tools.
+            var prompt = a.positional.dropFirst().joined(separator: " ")
+            if prompt.isEmpty { prompt = readStdinIfPiped() }
+            let params = JSONValue.object(dropNils: [
+                ("transport", "llm"), ("prompt", .string(prompt)), ("attachments", .array(files)), ("origin", "cli"),
+                ("title", a.options["title"].map(JSONValue.string)), ("model", a.options["model"].map(JSONValue.string)),
+            ])
+            let session = hubCall(DaemonMethod.sessionsCreate, params)["session"] ?? [:]
+            let id = session["id"]?.stringValue ?? ""
+            if a.flags.contains("wait"), !prompt.isEmpty || !files.isEmpty { waitAndPrint(id) }
+            if a.flags.contains("json") { printJSON(session) } else {
+                printOut("\(id)  \(GatewayChat.label(forModel: session["model"]?.stringValue)) through the gateway"
+                         + (prompt.isEmpty ? "" : " — working"))
+            }
+            return
+        }
         guard let providerName = a.positional.first, let provider = AgentProvider(loose: providerName) else {
-            fail("usage: skydock chat new <claude|gpt|gemini|antigravity> [prompt…]", code: 64)
+            fail("usage: skydock chat new <claude|gpt|gemini|antigravity|gateway> [prompt…]", code: 64)
         }
         var prompt = a.positional.dropFirst().joined(separator: " ")
         if prompt.isEmpty { prompt = readStdinIfPiped() }
@@ -167,10 +185,12 @@ func cmdChat(_ rest: [String]) {
         if a.flags.contains("json") { printJSON(.array(sessions)); return }
         if sessions.isEmpty { printOut("No chats yet. Start one with: skydock chat new claude \"…\""); return }
         for s in sessions {
-            let provider = AgentProvider(rawValue: s["provider"]?.stringValue ?? "")?.displayName ?? "?"
+            let provider = s["transport"]?.stringValue == "llm" ? GatewayChat.label(forModel: s["model"]?.stringValue)
+                : AgentProvider(rawValue: s["provider"]?.stringValue ?? "")?.displayName ?? "?"
             let status = s["status"]?.stringValue ?? ""
             let marker = status == "running" ? "●" : status == "awaiting_approval" ? "◐" : status == "error" ? "✕" : " "
-            let project = ((s["workspacePath"]?.stringValue ?? "") as NSString).lastPathComponent
+            let folder = s["workspacePath"]?.stringValue ?? ""
+            let project = folder.isEmpty ? ChatSession.noFolder : (folder as NSString).lastPathComponent
             printOut("\(marker) \(shortID(s["id"]?.stringValue ?? ""))  \(provider.padding(toLength: 6, withPad: " ", startingAt: 0)) "
                 + "\(project.padding(toLength: 16, withPad: " ", startingAt: 0)) \(s["title"]?.stringValue ?? "")  "
                 + relativeTime(s["updatedAt"]?.doubleValue))

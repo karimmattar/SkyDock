@@ -114,6 +114,8 @@ WINDOW_IMAGES = {
     "93-hub-new-chat": "agents-new-chat",
     "94-hub-chat-notes": "agents-window-notes",
     "95-hub-handoff": "agents-handoff",
+    "96-hub-start-dark": "agents-start",
+    "97-hub-gateway-chat": "agents-gateway-chat",
 }
 
 

@@ -193,7 +193,7 @@ struct ChatDetailView: View {
     private var waiting: Bool { chat.status == .awaitingApproval || hub.hasPending(chat.id) }
 
     private var placeholder: String {
-        let name = chat.provider.displayName
+        let name = chat.agentName
         if waiting { return "\(name) is waiting for your answer above" }
         return chat.status.isActive ? "\(name) is working…" : "Message \(name)"
     }
@@ -209,7 +209,7 @@ struct ChatDetailView: View {
             .frame(minWidth: 380)
             .sidePanel(isPresented: contextShown) { ChatContextInspector(chat: chat, hub: hub) }
             .detailChrome(title: chat.title, subtitle: subtitle) {
-                AgentIcon(kind: chat.provider.agentKind, size: 28)
+                ChatIcon(chat: chat, size: 28)
             } actions: {
                 actions
             }
@@ -260,7 +260,7 @@ struct ChatDetailView: View {
 
     /// Under the title: the agent, the folder, what it's doing and what it has used.
     private var subtitle: String {
-        var parts = [chat.provider.displayName, (chat.workspacePath as NSString).lastPathComponent]
+        var parts = [chat.agentName, chat.hasFolder ? (chat.workspacePath as NSString).lastPathComponent : "Gateway"]
         if waiting {
             parts.append("Needs you")
         } else if chat.status == .running {
@@ -284,6 +284,8 @@ struct ChatDetailView: View {
         if chat.transport == .acp {
             modelPicker
             modePicker
+        } else if chat.transport == .llm {
+            modelPicker
         }
         if chat.status.isActive {
             Button { hub.cancel(chat) } label: { Label("Stop", systemImage: "stop.fill") }
@@ -291,7 +293,7 @@ struct ChatDetailView: View {
                 .keyboardShortcut(".", modifiers: .command)
         }
         Button { showHandoff = true } label: { Label("Hand Off", systemImage: "arrowshape.turn.up.right") }
-            .help(chat.status.isActive ? "Hand off once \(chat.provider.displayName) has finished"
+            .help(chat.status.isActive ? "Hand off once \(chat.agentName) has finished"
                                        : "Hand this work to another agent")
             .disabled(chat.transport != .acp || chat.status.isActive)
         Toggle(isOn: contextShown) {
@@ -305,8 +307,10 @@ struct ChatDetailView: View {
     private var moreMenu: some View {
         Menu {
             Button("Rename…", action: startRename)
-            Button("Show Folder in Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)])
+            if chat.hasFolder {
+                Button("Show Folder in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)])
+                }
             }
             Button("Fork") { hub.fork(chat) { model.selectedChatID = $0.id } }
             Button("Resume") { hub.resume(chat) }.disabled(chat.status.isActive)
@@ -367,7 +371,7 @@ struct ChatDetailView: View {
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
-            .help("The model \(chat.provider.agentName) uses in this chat")
+            .help(chat.transport == .llm ? "The model that answers in this chat" : "The model \(chat.provider.agentName) uses in this chat")
         }
     }
 
@@ -621,7 +625,7 @@ struct LiveOutputView: View {
         let working = chat.status == .running && !waiting
         VStack(alignment: .leading, spacing: 8) {
             if showsHeader && (working || !live.text.isEmpty || !live.thought.isEmpty) {
-                AgentTurnHeader(provider: chat.provider, date: nil)
+                AgentTurnHeader(chat: chat, date: nil)
             }
             if !live.thought.isEmpty {
                 ThoughtView(text: live.thought, live: true)
@@ -630,7 +634,7 @@ struct LiveOutputView: View {
                 LiveMarkdown(text: live.text)
             }
             if working && live.text.isEmpty {
-                WorkingIndicator(text: "\(chat.provider.displayName) is working…")
+                WorkingIndicator(text: "\(chat.agentName) is working…")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -654,9 +658,12 @@ struct EmptyChatView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            AgentIcon(kind: chat.provider.agentKind, size: 44)
-            Text("Start working with \(chat.provider.displayName)").font(.title3.weight(.semibold))
-            Text("It works in \((chat.workspacePath as NSString).lastPathComponent). Describe what you want, attach files or screenshots, and approve what it asks to do.")
+            ChatIcon(chat: chat, size: 44)
+            Text(chat.hasFolder ? "Start working with \(chat.agentName)" : "Ask \(chat.agentName) anything")
+                .font(.title3.weight(.semibold))
+            Text(chat.hasFolder
+                 ? "It works in \((chat.workspacePath as NSString).lastPathComponent). Describe what you want, attach files or screenshots, and approve what it asks to do."
+                 : "It answers through your gateway, with no folder and no tools. Attach images or text files to ask about them.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

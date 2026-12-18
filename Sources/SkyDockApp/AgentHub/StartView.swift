@@ -1,0 +1,330 @@
+import AppKit
+import SwiftUI
+import SkyDockKit
+
+// The Agents window's start screen: one box to ask a model anything (through the LLM gateway,
+// no folder needed) or to give an agent a task in a folder.
+
+/// A chat's icon: its agent's, or the gateway's mark for chats with a model.
+struct ChatIcon: View {
+    let chat: ChatSession
+    var size: CGFloat = 20
+
+    var body: some View {
+        if chat.transport == .llm {
+            GatewayChatMark(size: size)
+        } else {
+            AgentIcon(kind: chat.provider.agentKind, size: size)
+        }
+    }
+}
+
+/// The mark of chats that go through the gateway: SkyDock's sky blue, never a provider's color.
+struct GatewayChatMark: View {
+    var size: CGFloat = 20
+
+    var body: some View {
+        Image(systemName: "sparkles")
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(LinearGradient(colors: [.brandSky, .brandDeepSky], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Who answers a message sent from the start screen.
+enum StartTarget: Hashable {
+    /// A model through the gateway (`skydock/auto`, a route or `provider/model`).
+    case gateway(String)
+    /// An agent working in a folder.
+    case agent(AgentProvider)
+}
+
+/// One starter under the box.
+private struct Starter: Identifiable {
+    let id: String
+    let title: String
+    let detail: String
+    let prompt: String
+    let needsFolder: Bool
+}
+
+struct HubStartView: View {
+    @ObservedObject var hub: AgentHub
+    @ObservedObject var model: HubWindowModel
+    @EnvironmentObject var services: AppServices
+    @State private var draft = ""
+    @State private var attachments: [URL] = []
+    @State private var target: StartTarget = .gateway(GatewayChat.defaultModel)
+    @State private var folder = ""
+    @State private var gateway: GatewayStatusInfo?
+    @State private var sending = false
+    @State private var error: String?
+    @State private var chosen = false
+
+    private static let starters = [
+        Starter(id: "explain", title: "Explain something", detail: "Any model · no folder",
+                prompt: "Explain how HTTP/3 differs from HTTP/2, in two short paragraphs.", needsFolder: false),
+        Starter(id: "write", title: "Help me write", detail: "Any model · no folder",
+                prompt: "Rewrite this so it's clear and friendly:\n\n", needsFolder: false),
+        Starter(id: "fix", title: "Fix the failing tests", detail: "An agent in your project",
+                prompt: "Run the tests, find out why any fail, and fix them.", needsFolder: true),
+    ]
+
+    /// The models the gateway can answer with: routes, Auto, Local, then each provider's.
+    private var gatewayModels: [AgentModelInfo] { gateway.map { GatewayChat.models($0.config) } ?? [] }
+
+    /// Folders of recent chats, newest first.
+    private var recentFolders: [String] {
+        var seen = Set<String>()
+        return hub.chats.filter(\.hasFolder).sorted { $0.updatedAt > $1.updatedAt }.map(\.workspacePath)
+            .filter { seen.insert($0).inserted }.prefix(8).map { $0 }
+    }
+
+    private var isGateway: Bool { if case .gateway = target { return true } else { return false } }
+
+    private var targetName: String {
+        switch target {
+        case let .gateway(id): return AgentModelInfo.name(of: id, in: gatewayModels) ?? GatewayChat.label(forModel: id)
+        case let .agent(provider): return provider.displayName
+        }
+    }
+
+    /// Under the box: who answers, where, and what they may do.
+    private var summary: String {
+        switch target {
+        case let .gateway(id):
+            if gateway != nil, gatewayModels.isEmpty {
+                return "Add a provider in Settings → LLM Gateway to chat with a model."
+            }
+            let first = gateway.flatMap { GatewayChat.firstProvider(forModel: id, in: $0.config)?.name }
+            return "\(targetName) answers through your gateway\(first.map { " (\($0) first)" } ?? ""). No folder, no tools."
+        case let .agent(provider):
+            guard !folder.isEmpty else { return "Choose the folder \(provider.displayName) works in." }
+            let mode = ProviderCatalog.profile(for: provider).knownModes
+                .first { $0.id == ProviderCatalog.defaultMode(for: provider) }
+            let asks = mode?.isUnrestricted == true ? "works without asking" : "asks before it edits files or runs commands"
+            return "\(provider.displayName) works in \((folder as NSString).lastPathComponent) and \(asks)."
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: DS.Space.l) {
+                Spacer(minLength: 60)
+                HStack(spacing: DS.Space.m) {
+                    GatewayChatMark(size: 30)
+                    Text("What should we work on?")
+                        .font(.system(size: 26, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    ChatComposer(text: $draft, attachments: $attachments, running: false, sending: sending,
+                                 placeholder: "Ask anything, or describe a task for an agent…", send: send, stop: {},
+                                 focusToken: model.startFocus, chips: AnyView(chips), minTextHeight: 52)
+                    Text(summary).font(.caption).foregroundStyle(.secondary).padding(.horizontal, DS.Space.xs)
+                    if let error {
+                        StatusNote(text: error, kind: .error).font(.callout).padding(.horizontal, DS.Space.xs)
+                    }
+                }
+                starterCards
+                Spacer(minLength: 40)
+            }
+            .frame(maxWidth: 640)
+            .padding(.horizontal, DS.Space.xxl)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("New Chat")
+        .onAppear(perform: setUp)
+        .onChange(of: hub.isConnected) { connected in if connected { loadGateway() } }
+    }
+
+    // MARK: Pieces
+
+    private var chips: some View {
+        HStack(spacing: 6) {
+            targetMenu
+            if !isGateway { folderMenu }
+        }
+    }
+
+    private var targetMenu: some View {
+        Menu {
+            Section("Models through your gateway") {
+                if gatewayModels.isEmpty {
+                    Button("Set Up the Gateway…") { services.openSettings(.gateway) }
+                } else {
+                    ForEach(gatewayModels) { option in
+                        Button { choose(.gateway(option.id)) } label: {
+                            menuItem(option.detail.map { "\(option.name) · \($0)" } ?? option.name, selected: target == .gateway(option.id))
+                        }
+                    }
+                }
+            }
+            Section("Agents in a folder") {
+                ForEach(AgentProvider.allCases) { provider in
+                    Button { choose(.agent(provider)) } label: {
+                        menuItem("\(provider.displayName) · \(provider.agentName)", selected: target == .agent(provider))
+                    }
+                }
+            }
+            Divider()
+            Button("More Options…") { model.newChat = NewChatDraft(folder: folder.isEmpty ? nil : folder, attachments: attachments) }
+        } label: {
+            HStack(spacing: 5) {
+                switch target {
+                case .gateway: GatewayChatMark(size: 14)
+                case let .agent(provider): AgentIcon(kind: provider.agentKind, size: 14)
+                }
+                Text(targetName).lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .modifier(StartChip())
+        .help(isGateway ? "The model that answers" : "The agent that does the work")
+        .accessibilityLabel("Answered by \(targetName)")
+    }
+
+    private var folderMenu: some View {
+        Menu {
+            ForEach(recentFolders, id: \.self) { path in
+                Button { folder = path } label: {
+                    menuItem((path as NSString).abbreviatingWithTildeInPath, selected: folder == path)
+                }
+            }
+            if !recentFolders.isEmpty { Divider() }
+            Button("Choose…", action: chooseFolder)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "folder")
+                Text(folder.isEmpty ? "Choose a folder" : (folder as NSString).lastPathComponent).lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .modifier(StartChip())
+        .help(folder.isEmpty ? "The project folder the agent works in" : folder)
+    }
+
+    @ViewBuilder
+    private func menuItem(_ title: String, selected: Bool) -> some View {
+        if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+
+    private var starterCards: some View {
+        HStack(alignment: .top, spacing: DS.Space.s) {
+            ForEach(Self.starters) { starter in
+                Button { use(starter) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(starter.title).font(.callout.weight(.medium)).foregroundStyle(.primary)
+                        Text(starter.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(DS.Space.m)
+                    .background(RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
+                        .fill(Color.primary.opacity(0.04)))
+                    .overlay(RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(starter.prompt)
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func setUp() {
+        if folder.isEmpty, let recent = recentFolders.first { folder = recent }
+        if !chosen, let last = hub.chats.filter({ $0.origin == .user }).max(by: { $0.updatedAt < $1.updatedAt }) {
+            target = last.transport == .llm ? .gateway(last.model ?? GatewayChat.defaultModel) : .agent(last.provider)
+        }
+        loadGateway()
+    }
+
+    private func loadGateway() {
+        hub.call(DaemonMethod.gatewayStatus) { result in
+            guard case let .success(value) = result, let status = GatewayStatusInfo(value) else { return }
+            gateway = status
+            // A model the gateway no longer offers falls back to Auto.
+            if case let .gateway(id) = target, !GatewayChat.models(status.config).contains(where: { $0.id == id }) {
+                target = .gateway(GatewayChat.defaultModel)
+            }
+        }
+    }
+
+    private func choose(_ next: StartTarget) {
+        chosen = true
+        target = next
+        error = nil
+        if case .agent = next, folder.isEmpty, let recent = recentFolders.first { folder = recent }
+    }
+
+    private func use(_ starter: Starter) {
+        draft = starter.prompt
+        if starter.needsFolder {
+            if isGateway { choose(.agent(.claude)) }
+        } else if !isGateway {
+            choose(.gateway(GatewayChat.defaultModel))
+        }
+        model.startFocus += 1
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        folder = url.path
+    }
+
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !attachments.isEmpty, !sending else { return }
+        var params: [(String, JSONValue?)] = [
+            ("prompt", .string(text)),
+            ("attachments", attachments.isEmpty ? nil : ChatComposer.json(for: attachments)),
+        ]
+        switch target {
+        case let .gateway(id):
+            params += [("transport", "llm"), ("model", .string(id))]
+        case let .agent(provider):
+            guard !folder.isEmpty else {
+                error = "Choose the folder \(provider.displayName) works in."
+                return
+            }
+            params += [("provider", .string(provider.rawValue)), ("workspacePath", .string((folder as NSString).expandingTildeInPath))]
+        }
+        error = nil
+        sending = true
+        hub.call(DaemonMethod.sessionsCreate, .object(dropNils: params), timeout: 60) { result in
+            sending = false
+            switch result {
+            case let .success(value):
+                draft = ""
+                attachments = []
+                if let chat = try? value["session"]?.decode(ChatSession.self) { model.selectedChatID = chat.id }
+            case let .failure(failure):
+                error = AgentHub.message(for: failure)
+            }
+        }
+    }
+}
+
+/// A rounded chip in the start screen's box.
+private struct StartChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.callout)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color.primary.opacity(0.06)))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+    }
+}

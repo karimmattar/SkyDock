@@ -47,6 +47,11 @@ notch, and agents that work for you on a schedule.
   text arrives. Set requests, tokens and budgets per provider. Keys stay in your Keychain, one
   per provider; the log keeps token counts and costs, never what was said. Off until you turn
   it on in **Settings → LLM Gateway** or with `skydock gateway on`. [Guide](docs/gateway.md)
+- **Chats with a model, no folder needed.** The Agents window now opens on **What should we
+  work on?**: one box where you ask a model through your gateway (`Auto`, a route or any
+  provider's model) or give an agent a task in a folder. Chats with a model have no tools,
+  send the conversation and any attached images or text files to the gateway, show what they
+  cost, and are listed under **No folder**. Also `skydock chat new gateway "…"`.
 - **Chats keep running when SkyDock restarts.** Agents run in SkyDock's agent service, which
   starts at login once you allow it in Login Items. It keeps your Mac awake only while agents
   work.

@@ -386,7 +386,7 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
     func requester(of chat: ChatSession) -> String? {
         guard chat.origin == .mcp else { return nil }
         guard let parentID = chat.parentID, let parent = try? store.session(id: parentID) else { return "Another agent" }
-        return "\(parent.provider.displayName) (\(parent.projectName))"
+        return "\(parent.agentName) (\(parent.projectName))"
     }
 
     @discardableResult
@@ -548,9 +548,9 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             let title: String
             let style: String
-            if cancelled { title = "\(chat.provider.displayName) stopped"; style = "info" }
-            else if failure != nil { title = "\(chat.provider.displayName) hit an error"; style = "error" }
-            else { title = "\(chat.provider.displayName) finished"; style = "success" }
+            if cancelled { title = "\(chat.agentName) stopped"; style = "info" }
+            else if failure != nil { title = "\(chat.agentName) hit an error"; style = "error" }
+            else { title = "\(chat.agentName) finished"; style = "success" }
             bus.publish(DaemonEventType.toast, ["sessionID": .string(chatID), "title": .string(title), "body": .string(body),
                                                 "style": .string(style), "origin": .string(chat.origin.rawValue)])
         }
@@ -685,7 +685,7 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
             guard let chat = try self.store.session(id: chatID) else { throw AgentError.notFound("That chat") }
             return chat
         }
-        guard chat.transport == .acp else { throw AgentError.invalid("Remote agents choose their own model.") }
+        guard chat.transport != .a2a else { throw AgentError.invalid("Remote agents choose their own model.") }
         let driver = try await DaemonQueue.run { try self.driver(for: chat) }
         if driver.hasLiveSession(chatID) {
             try await driver.setModel(chat, model: wanted)

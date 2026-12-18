@@ -176,23 +176,32 @@ final class GatewayService: @unchecked Sendable {
             return
         }
         // Bodies may carry images; answers stream, so a request may take a while to read.
-        let server = HTTPServer(host: "127.0.0.1", port: UInt16(clamping: config.port), maxBodyBytes: 32 * 1_048_576,
-                                readTimeout: 30, maxConnections: 32, streamingHandler: { [weak self] request, writer in
-            guard let self else {
-                writer.send(.text(503, "Stopping"))
-                return
-            }
-            self.engine.handle(request, writer)
-        })
-        do {
-            try server.start()
-            lock.locked {
-                self.server = server
-                startError = nil
-            }
-        } catch {
-            lock.locked { startError = "Port \(config.port) is in use or can't be opened. Pick another port." }
+        func makeServer() -> HTTPServer {
+            HTTPServer(host: "127.0.0.1", port: UInt16(clamping: config.port), maxBodyBytes: 32 * 1_048_576, readTimeout: 30,
+                       maxConnections: 32, streamingHandler: { [weak self] request, writer in
+                guard let self else {
+                    writer.send(.text(503, "Stopping"))
+                    return
+                }
+                self.engine.handle(request, writer)
+            })
         }
+        // A server that just stopped on this port closes its socket a moment later: try a few
+        // times before calling the port taken.
+        for attempt in 0..<10 {
+            let server = makeServer()
+            do {
+                try server.start()
+                lock.locked {
+                    self.server = server
+                    startError = nil
+                }
+                return
+            } catch {
+                if attempt < 9 { usleep(50_000) }
+            }
+        }
+        lock.locked { startError = "Port \(config.port) is in use or can't be opened. Pick another port." }
     }
 
     // MARK: Log (state queue, except `save`)

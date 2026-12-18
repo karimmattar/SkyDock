@@ -179,7 +179,7 @@ enum SnapshotRenderer {
         services.uninstaller.loadDemo()
         // Pages keep the numbers the User Guide's pictures were named with; pages added later
         // take free numbers after them.
-        let laterPages: [SettingsSection: Int] = [.gateway: 58]
+        let laterPages: [SettingsSection: Int] = [.gateway: 59]
         let numberedPages = SettingsSection.allCases.filter { laterPages[$0] == nil }
         for section in SettingsSection.allCases {
             let navigation = SettingsNavigation()

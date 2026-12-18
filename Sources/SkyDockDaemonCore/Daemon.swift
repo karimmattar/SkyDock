@@ -61,6 +61,7 @@ public final class Daemon: @unchecked Sendable {
     let automations: AutomationEngine
     let a2aServer: A2AServer
     let adapters: AdapterManager
+    let gateway: GatewayService
     let startedAt = Date()
 
     private var socketServer: JSONRPCSocketServer?
@@ -99,6 +100,7 @@ public final class Daemon: @unchecked Sendable {
         a2aServer = A2AServer(store: store, secrets: secrets, automations: automations, sessions: sessions)
         adapters = AdapterManager(home: options.home, environment: env, resolver: environment,
                                   manifestsDirectory: options.adapterManifests)
+        gateway = GatewayService(store: store, secrets: secrets, bus: bus)
 
         acp.sink = sessions
         a2a.sink = sessions
@@ -167,6 +169,10 @@ public final class Daemon: @unchecked Sendable {
                 do { try a2aServer.start() } catch {
                     FileHandle.standardError.write(Data("skydockd: the A2A server didn't start: \(error)\n".utf8))
                 }
+                gateway.start()
+                if let problem = gateway.lastError {
+                    FileHandle.standardError.write(Data("skydockd: the LLM gateway didn't start: \(problem)\n".utf8))
+                }
             }
             automations.start()
         }
@@ -205,6 +211,7 @@ public final class Daemon: @unchecked Sendable {
         }
         mcp.stop()
         a2aServer.stop()
+        gateway.stop()
         if lockFD >= 0 {
             flock(lockFD, LOCK_UN)
             close(lockFD)
@@ -512,7 +519,7 @@ public final class Daemon: @unchecked Sendable {
                             pid: getpid(), startedAt: startedAt, runningChats: chats.filter { $0.status == .running }.count,
                             waitingChats: chats.filter { $0.status == .awaitingApproval }.count, agentProcesses: pool.count,
                             preventingSleep: sleep.isPreventingSleep, mcpURL: mcp.url, a2aServerURL: a2aServer.url,
-                            databasePath: store.path)
+                            databasePath: store.path, gatewayURL: gateway.url)
     }
 
     // MARK: Socket API
@@ -563,6 +570,20 @@ public final class Daemon: @unchecked Sendable {
     }
 
     private func encode<T: Encodable>(_ value: T) throws -> JSONValue { try JSONValue(encoding: value) }
+
+    /// Agents read their key when they start: restart idle ones that use `secretName` (Gemini
+    /// and Antigravity share one; the gateway shares agents' keys too).
+    private func providerKeyChanged(_ secretName: String) async {
+        let users = AgentProvider.allCases.filter { ProviderCatalog.profile(for: $0).apiKeySecret == secretName }
+        guard !users.isEmpty else { return }
+        await DaemonQueue.run {
+            for provider in users {
+                self.checked[provider] = nil
+                self.pool.restartIdle(provider: provider)
+            }
+            self.bus.publish(DaemonEventType.providersUpdated, [:])
+        }
+    }
 
     private func chat(_ id: String) throws -> ChatSession {
         guard let chat = try store.session(id: id) else { throw AgentError.notFound("That chat") }
@@ -813,18 +834,56 @@ public final class Daemon: @unchecked Sendable {
                 throw AgentError.invalid("SkyDock only stores provider API keys and secrets named user.<name> here.")
             }
             try secrets.setSecret(value?.isEmpty == true ? nil : value, for: name)
-            // Agents read the key when they start: restart idle ones (Gemini and Antigravity share one).
-            let users = AgentProvider.allCases.filter { ProviderCatalog.profile(for: $0).apiKeySecret == name }
-            if !users.isEmpty {
-                await DaemonQueue.run {
-                    for provider in users {
-                        self.checked[provider] = nil
-                        self.pool.restartIdle(provider: provider)
-                    }
-                    self.bus.publish(DaemonEventType.providersUpdated, [:])
-                }
-            }
+            await providerKeyChanged(name)
             return ["ok": true]
+
+        // MARK: Gateway
+        case DaemonMethod.gatewayStatus:
+            return await DaemonQueue.run { self.gateway.statusJSON() }
+
+        case DaemonMethod.gatewaySetConfig:
+            guard let json = params["config"] else { throw AgentError.invalid("config is required") }
+            let config: GatewayConfig
+            do { config = try json.decode(GatewayConfig.self) } catch { throw AgentError.invalid("That isn't a gateway configuration.") }
+            return try await DaemonQueue.run {
+                do { try self.gateway.apply(config) } catch let error as GatewayConfigError { throw AgentError.invalid(error.description) }
+                return self.gateway.statusJSON()
+            }
+
+        case DaemonMethod.gatewayToken:
+            if params["rotate"]?.boolValue == true { gateway.rotateToken() }
+            return .object(dropNils: [("token", .string(gateway.token)), ("url", gateway.url.map(JSONValue.string))])
+
+        case DaemonMethod.gatewaySetKey:
+            let id = try params.requiredString("provider")
+            guard let provider = gateway.config.provider(id) else { throw AgentError.notFound("The provider “\(id)”") }
+            let value = params["value"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard value.map({ $0.count <= 4096 && !$0.contains(where: \.isNewline) }) ?? true else {
+                throw AgentError.invalid("That doesn't look like an API key.")
+            }
+            try secrets.setSecret(value?.isEmpty == true ? nil : value, for: provider.keySecret)
+            await providerKeyChanged(provider.keySecret)
+            await DaemonQueue.run { self.bus.publish(DaemonEventType.configUpdated, ["area": "gateway"]) }
+            return ["ok": true]
+
+        case DaemonMethod.gatewayRefreshModels:
+            let id = try params.requiredString("provider")
+            do {
+                return ["models": .array(try await gateway.refreshModels(providerID: id).map(JSONValue.string))]
+            } catch let error as GatewayConfigError {
+                throw AgentError.invalid(error.description)
+            } catch let error as URLError {
+                throw AgentError.invalid("Couldn't reach the provider: \(error.localizedDescription)")
+            } catch is GatewayTimeout {
+                throw AgentError.invalid("The provider didn't answer in time.")
+            }
+
+        case DaemonMethod.gatewayRequests:
+            let limit = min(1000, max(1, params["limit"]?.intValue ?? 100))
+            let since = params["since"]?.doubleValue.map { Date(timeIntervalSince1970: $0) }
+            return try await DaemonQueue.run {
+                ["requests": try self.encode(try self.store.gatewayRequests(since: since, limit: limit))]
+            }
 
         // MARK: MCP
         case DaemonMethod.mcpServersList:

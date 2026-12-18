@@ -166,7 +166,24 @@ public final class GatewayEngine: @unchecked Sendable {
         Task { await self.respond(to: request, output: output) }
     }
 
+    /// A `Host` naming this Mac (any port). A page that renames itself to reach 127.0.0.1 (DNS
+    /// rebinding) sends its own name instead.
+    public static func isLoopbackHost(_ value: String) -> Bool {
+        var host = value.trimmingCharacters(in: .whitespaces).lowercased()
+        if host.hasPrefix("[") {
+            guard let end = host.firstIndex(of: "]") else { return false }
+            host = String(host[...end])
+        } else if let colon = host.lastIndex(of: ":") {
+            host = String(host[..<colon])
+        }
+        return ["127.0.0.1", "localhost", "[::1]"].contains(host)
+    }
+
     public func respond(to request: HTTPRequest, output: GatewayOutput) async {
+        if let host = request.header("host"), !Self.isLoopbackHost(host) {
+            await output.send(GatewayOpenAI.errorResponse(403, "Host not allowed", type: "permission_error"))
+            return
+        }
         if let origin = request.header("origin"), !MCPHTTPEndpoint.isLocalOrigin(origin, port: environment.port()) {
             await output.send(GatewayOpenAI.errorResponse(403, "Origin not allowed", type: "permission_error"))
             return
@@ -275,14 +292,12 @@ public final class GatewayEngine: @unchecked Sendable {
 
         for target in targets {
             guard let provider = config.provider(target.provider), provider.enabled else { continue }
-            var key: String?
-            if provider.needsKey {
-                guard let stored = environment.key(provider), !stored.isEmpty else {
-                    context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "no_key"))
-                    limitNotes.append("\(provider.name): no API key")
-                    continue
-                }
-                key = stored
+            // Local servers need no key, but get one when it's saved (a local proxy may want it).
+            let key = environment.key(provider).flatMap { $0.isEmpty ? nil : $0 }
+            if provider.needsKey, key == nil {
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "no_key"))
+                limitNotes.append("\(provider.name): no API key")
+                continue
             }
             let ticket: GatewayLimiter.Ticket
             switch limiter.admit(provider: provider.id, limits: provider.limits, estimatedTokens: estimate) {

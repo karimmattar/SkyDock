@@ -169,6 +169,20 @@ public enum DaemonMethod {
     /// `{id, to, instruction, model?, mode?, preview?}` → `{session, capsule, markdown}` (with
     /// `preview`, nothing is created: only the capsule and its text).
     public static let sessionsHandoff = "sessions.handoff"
+
+    // The local LLM gateway.
+    /// `{}` → `{enabled, running, port, url?, error?, providers, routes, models, presets, …}`.
+    public static let gatewayStatus = "gateway.status"
+    /// `{config}` (a whole `GatewayConfig`) → the status.
+    public static let gatewaySetConfig = "gateway.setConfig"
+    /// `{rotate?}` → `{token, url?}`.
+    public static let gatewayToken = "gateway.token"
+    /// `{provider, value}` (empty value removes it) → `{ok}`.
+    public static let gatewaySetKey = "gateway.setKey"
+    /// `{provider}` → `{models}`, also saved as the provider's models.
+    public static let gatewayRefreshModels = "gateway.refreshModels"
+    /// `{limit?, since?}` → `{requests}` (metadata only).
+    public static let gatewayRequests = "gateway.requests"
 }
 
 /// `type` of the daemon's `event` notifications.
@@ -191,6 +205,8 @@ public enum DaemonEventType {
     public static let contextUpdated = "context.updated"
     /// An agent reported usage for a chat: `{sessionID, usage}`.
     public static let sessionUsage = "session.usage"
+    /// The gateway answered (or refused) a request: `{provider?, status}`.
+    public static let gatewayRequest = "gateway.request"
 }
 
 // MARK: - Socket server

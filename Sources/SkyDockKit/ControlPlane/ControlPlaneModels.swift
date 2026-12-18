@@ -940,10 +940,12 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
     public var mcpURL: String?
     public var a2aServerURL: String?
     public var databasePath: String
+    /// The LLM gateway's base URL while it runs.
+    public var gatewayURL: String?
 
     public init(version: String, build: String, protocolVersion: Int, pid: Int32, startedAt: Date,
                 runningChats: Int, waitingChats: Int, agentProcesses: Int, preventingSleep: Bool,
-                mcpURL: String?, a2aServerURL: String?, databasePath: String) {
+                mcpURL: String?, a2aServerURL: String?, databasePath: String, gatewayURL: String? = nil) {
         self.version = version
         self.build = build
         self.protocolVersion = protocolVersion
@@ -956,6 +958,7 @@ public struct DaemonStatus: Codable, Equatable, Sendable {
         self.mcpURL = mcpURL
         self.a2aServerURL = a2aServerURL
         self.databasePath = databasePath
+        self.gatewayURL = gatewayURL
     }
 }
 

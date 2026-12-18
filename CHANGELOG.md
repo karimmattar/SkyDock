@@ -40,6 +40,13 @@ notch, and agents that work for you on a schedule.
   other apps can use them through `skydock mcp`.
 - **Remote agents (A2A).** Chat with agents on other machines, and let them start the
   automations you choose.
+- **LLM Gateway.** One OpenAI-compatible address on your Mac (`http://127.0.0.1:4141/v1`) in
+  front of your own OpenAI, Anthropic, Gemini, Groq, OpenRouter, Mistral, Cerebras, DeepSeek,
+  Ollama, LM Studio or other OpenAI-compatible accounts. Named routes such as `skydock/fast`
+  try several providers in order and move on when one is busy, at a limit or down, before any
+  text arrives. Set requests, tokens and budgets per provider. Keys stay in your Keychain, one
+  per provider; the log keeps token counts and costs, never what was said. Off until you turn
+  it on in **Settings → LLM Gateway** or with `skydock gateway on`. [Guide](docs/gateway.md)
 - **Chats keep running when SkyDock restarts.** Agents run in SkyDock's agent service, which
   starts at login once you allow it in Login Items. It keeps your Mac awake only while agents
   work.

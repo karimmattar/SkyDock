@@ -10,7 +10,9 @@ SkyDock is built to keep your information on your Mac.
   their own providers, as they do in Terminal, and a remote agent you add sees the chats you start
   with it. To install Claude Code, Codex and Gemini CLI, SkyDock downloads them from npm, and
   Node.js from nodejs.org if your Mac needs it. Those downloads send no personal information.
-  [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli)
+  [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli) The [LLM Gateway](gateway.md),
+  when you turn it on, sends the requests your apps give it to the providers you added, and
+  keeps only their token counts and costs, never what was said.
 - **Other accounts can't read your data.** Clipboard history, the Shelf and Notes are stored in
   your Library folder with permissions that keep other user accounts on the Mac out. Like any
   file in your Library, apps you run yourself can read them.

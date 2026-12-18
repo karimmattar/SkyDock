@@ -11,10 +11,13 @@ import SkyDockKit
 public final class Store: @unchecked Sendable {
     let db: SQLiteDatabase
     public let path: String
-    public static let schemaVersion = 5
+    public static let schemaVersion = 6
     /// Version 1's list of providers, taken out in version 3: the service checks provider names
     /// itself, so a new agent needs no migration.
     static let providerCheck = "CHECK(provider IN ('claude','gpt','gemini'))"
+    /// Version 1's list of chat transports, taken out of `sessions` in version 6 (chats through
+    /// the gateway are `llm`); the service checks transports itself.
+    static let transportCheck = "CHECK(transport IN ('acp','a2a'))"
 
     public init(path: String) throws {
         self.path = path
@@ -110,7 +113,7 @@ public final class Store: @unchecked Sendable {
         guard version < Self.schemaVersion else { return }
         // Rebuilding a table (version 3) with foreign keys on would cascade its DROP to the rows
         // that point at it (a chat's events). The switch only works outside a transaction.
-        let rebuilding = version < 3
+        let rebuilding = version < 6
         if rebuilding { try db.execute("PRAGMA foreign_keys=OFF") }
         defer { if rebuilding { try? db.execute("PRAGMA foreign_keys=ON") } }
         try db.transaction {
@@ -152,8 +155,35 @@ public final class Store: @unchecked Sendable {
             if version < 5 {
                 try db.execute(Self.version5Schema)
             }
+            if version < 6 {
+                try rebuild("sessions", removing: Self.transportCheck)
+                try db.execute("""
+                CREATE INDEX IF NOT EXISTS sessions_updated ON sessions(updated_at DESC);
+                CREATE INDEX IF NOT EXISTS sessions_task ON sessions(task_id);
+                """)
+                if !(try db.query("PRAGMA foreign_key_check")).isEmpty {
+                    throw SQLiteDatabase.Error(code: 1, message: "The upgraded database has broken references")
+                }
+            }
             try db.execute("PRAGMA user_version=\(Self.schemaVersion)")
         }
+    }
+
+    /// Copies a table into one without `check` (SQLite can't drop a CHECK in place). Foreign keys
+    /// must be off, or dropping the old table would cascade to the rows that point at it.
+    private func rebuild(_ table: String, removing check: String) throws {
+        guard let sql = try db.query("SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                                     [.text(table)]).first?.string("sql"),
+              sql.contains(check) else { return }
+        var rebuilt = sql.replacingOccurrences(of: " " + check, with: "")
+        // A table renamed before (version 3) is stored as CREATE TABLE "name"(.
+        guard let header = rebuilt.range(of: #"^CREATE TABLE\s+["`]?\#(table)["`]?\s*\("#, options: .regularExpression) else {
+            throw SQLiteDatabase.Error(code: 1, message: "Unexpected schema for \(table)")
+        }
+        rebuilt.replaceSubrange(header, with: "CREATE TABLE \(table)_rebuilt(")
+        try db.execute(rebuilt)
+        try db.execute("INSERT INTO \(table)_rebuilt SELECT * FROM \(table); DROP TABLE \(table); "
+                       + "ALTER TABLE \(table)_rebuilt RENAME TO \(table);")
     }
 
     /// Version 4: shared context (tasks, memory, artifacts, handoffs), which sign-in each provider

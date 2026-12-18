@@ -108,7 +108,7 @@ public struct GatewayModelPrice: Codable, Equatable, Sendable {
 }
 
 /// One provider account the person added.
-public struct GatewayProvider: Codable, Equatable, Sendable {
+public struct GatewayProvider: Codable, Equatable, Sendable, Identifiable {
     /// Lower-case letters, digits and dashes; also the prefix in `provider/model` names.
     public var id: String
     /// The preset it came from, or "custom".
@@ -193,9 +193,11 @@ public struct GatewayTarget: Codable, Equatable, Sendable {
 }
 
 /// A named model (`skydock/<name>`): its targets are tried in order.
-public struct GatewayRoute: Codable, Equatable, Sendable {
+public struct GatewayRoute: Codable, Equatable, Sendable, Identifiable {
     public var name: String
     public var targets: [GatewayTarget]
+
+    public var id: String { name }
 
     public init(name: String, targets: [GatewayTarget]) {
         self.name = name

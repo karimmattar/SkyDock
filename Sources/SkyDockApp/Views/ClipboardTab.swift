@@ -10,8 +10,6 @@ struct ClipboardTab: View {
     @EnvironmentObject var dock: DockController
     @State private var query = ""
     @State private var selectedID: UUID?
-    /// A clear chosen from the menu, waiting for its confirmation (nil: none). true keeps pinned items.
-    @State private var pendingClear: Bool?
 
     private var results: [ClipboardItem] { clipboard.search(query) }
 
@@ -37,8 +35,8 @@ struct ClipboardTab: View {
                             clipboard.isPaused.toggle()
                         }
                         Menu {
-                            Button("Clear History (Keep Pinned)…") { pendingClear = true }
-                            Button("Clear Everything…") { pendingClear = false }
+                            Button("Clear History (Keep Pinned)") { clipboard.clear(keepPinned: true) }
+                            Button("Clear Everything") { clipboard.clear(keepPinned: false) }
                         } label: {
                             Image(systemName: "ellipsis.circle").font(.body.weight(.semibold))
                         }
@@ -49,7 +47,6 @@ struct ClipboardTab: View {
                         .help("More")
                         .accessibilityLabel("Clipboard options")
                     }
-                    if let keepPinned = pendingClear { clearConfirmation(keepPinned: keepPinned) }
                     list
                 }
                 .frame(maxWidth: .infinity)
@@ -57,30 +54,6 @@ struct ClipboardTab: View {
                     .frame(width: 250)
             }
         }
-    }
-
-    /// Asks in place before clearing: sheets and alerts don't suit the island.
-    private func clearConfirmation(keepPinned: Bool) -> some View {
-        let count = keepPinned ? clipboard.items.filter { !$0.pinned }.count : clipboard.items.count
-        return HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
-                .accessibilityHidden(true)
-            Text(count == 1 ? "Delete 1 item\(keepPinned ? " (pinned stay)" : "")?"
-                 : "Delete \(count) items\(keepPinned ? " (pinned stay)" : "")?")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.islandPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            PillButton(title: "Cancel") { pendingClear = nil }
-            PillButton(title: "Delete", tint: .failure, prominent: true) {
-                clipboard.clear(keepPinned: keepPinned)
-                pendingClear = nil
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(RoundedRectangle.continuous(DS.Radius.control).fill(Color.islandFill))
-        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder

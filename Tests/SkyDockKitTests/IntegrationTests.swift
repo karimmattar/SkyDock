@@ -338,12 +338,12 @@ import Glibc
         #expect(req("skydock://awake/2h")?.params["mode"] == "on")
         #expect(req("skydock://awake/2h")?.params["minutes"] == "120")
         #expect(req("skydock://awake/90s")?.params["minutes"] == "2")
-        // A page can't overflow the minutes or keep the Mac awake for more than a day.
-        #expect(req("skydock://awake?minutes=9223372036854775807")?.params["minutes"] == "1440")
-        #expect(req("skydock://awake?minutes=1e300")?.params["minutes"] == "1440")
-        #expect(req("skydock://awake?minutes=-5")?.params["minutes"] == nil)
-        #expect(req("skydock://awake?minutes=nan")?.params["minutes"] == nil)
-        #expect(req("skydock://awake?minutes=2.5")?.params["minutes"] == "3")
+        // A page can't overflow the minutes or keep the Mac awake for more than a day: such links are refused.
+        #expect(req("skydock://awake?minutes=9223372036854775807") == nil)
+        #expect(req("skydock://awake?minutes=1e300") == nil)
+        #expect(req("skydock://awake?minutes=-5") == nil)
+        #expect(req("skydock://awake?minutes=nan") == nil)
+        #expect(req("skydock://awake?minutes=2.5") == nil)
         #expect(req("skydock://open/clipboard")?.params["tab"] == "clipboard")
         #expect(req("skydock://toggle")?.command == IPCCommand.toggle)
         #expect(req("skydock://activity/end?id=x")?.command == IPCCommand.activityEnd)

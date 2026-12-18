@@ -200,9 +200,6 @@ final class KeepAwakeService: ObservableObject {
 
     deinit {
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-    }
-
-    deinit {
         expiryTimer?.invalidate()
         if assertion != 0 { IOPMAssertionRelease(assertion) }
     }

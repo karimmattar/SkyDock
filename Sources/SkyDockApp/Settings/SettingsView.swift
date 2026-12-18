@@ -239,19 +239,6 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// The title of the settings row a control sits in, so a control whose label is hidden still
-/// has a name for VoiceOver.
-private struct SettingRowTitleKey: EnvironmentKey {
-    static let defaultValue = ""
-}
-
-extension EnvironmentValues {
-    var settingRowTitle: String {
-        get { self[SettingRowTitleKey.self] }
-        set { self[SettingRowTitleKey.self] = newValue }
-    }
-}
-
 struct SettingRow<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil

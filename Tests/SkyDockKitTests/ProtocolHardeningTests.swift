@@ -259,14 +259,10 @@ struct SplitMix64: RandomNumberGenerator {
         #expect(URLCommand.request(from: URL(string: "skydock://timer/25m")!)?.params["seconds"] == "1500")
     }
 
-    @Test func linkAgentSessionsCarryNoFolderAndStayApart() throws {
-        let request = try #require(URLCommand.request(from: URL(string:
-            "skydock://agent?agent=claude&state=waiting&session=abc&cwd=/Applications/Calculator.app")!))
-        #expect(request.params["cwd"] == nil)
-        #expect(request.params["session"] == "url:abc")
-        let event = try #require(AgentEvent(ipcParams: request.params))
-        #expect(event.cwd == nil && event.sessionID == "url:abc")
-        #expect(URLCommand.request(from: URL(string: "skydock://agent?state=done")!)?.params["session"] == "url:link")
+    @Test func linksCantReportAgentStatus() {
+        // Agent events come only from hooks on this Mac, never from a link a web page opens.
+        #expect(URLCommand.request(from: URL(string:
+            "skydock://agent?agent=claude&state=waiting&session=abc&cwd=/Applications/Calculator.app")!) == nil)
     }
 
     @Test func linkActivitiesCantReachOtherActivities() {

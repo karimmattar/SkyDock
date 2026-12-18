@@ -643,3 +643,183 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         #expect(whole.0 == 200 && whole.1.contains("hi there"))
     }
 }
+
+// MARK: - Anthropic format (`/v1/messages`)
+
+private let anthropicHeaders = ["x-api-key": token, "Content-Type": "application/json", "anthropic-version": "2023-06-01",
+                                "anthropic-beta": "interleaved-thinking-2025-05-14,context-1m"]
+
+/// The events of a streamed body, with their names.
+private func namedEvents(_ writer: RecordingWriter) -> [(name: String?, json: JSONValue?)] {
+    var parser = SSEStreamParser()
+    let all = ((try? parser.feed(Data(writer.streamed.utf8))) ?? []) + parser.finish()
+    return all.map { ($0.event, try? JSONParser.parse($0.data)) }
+}
+
+@Suite struct GatewayMessagesTests {
+    @Test func sendsClaudeTheRequestAsItCame() async throws {
+        let harness = Harness(twoProviders)
+        let message = #"{"id":"msg_1","type":"message","role":"assistant","model":"claude-x","content":[{"type":"thinking","thinking":"hmm","signature":"s"},{"type":"text","text":"Hi"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":5,"cache_read_input_tokens":100}}"#
+        harness.transport.enqueue("api.anthropic.com", .answer(status: 200, chunks: [message]))
+        let body = #"{"model":"skydock/smart","max_tokens":1024,"system":[{"type":"text","text":"Be brief.","cache_control":{"type":"ephemeral"}}],"thinking":{"type":"enabled","budget_tokens":512},"context_management":{"edits":[]},"messages":[{"role":"user","content":"Hello"}]}"#
+        let writer = await harness.call("POST", "/v1/messages", body: body, headers: anthropicHeaders)
+        #expect(writer.response?.status == 200)
+        #expect(writer.header("X-SkyDock-Provider") == "anthropic")
+        // Claude's answer, untouched (thinking included).
+        #expect(writer.json?["content"]?.arrayValue?.first?["type"]?.stringValue == "thinking")
+        #expect(writer.json?["id"]?.stringValue == "msg_1")
+
+        let request = try #require(harness.transport.requests.first)
+        #expect(request.url.absoluteString == "https://api.anthropic.com/v1/messages")
+        #expect(request.header("x-api-key") == "sk-ant")
+        #expect(request.header("anthropic-beta") == "interleaved-thinking-2025-05-14,context-1m")
+        #expect(request.headers.filter { $0.0.lowercased() == "anthropic-version" }.count == 1)
+        let sent = try JSONParser.parse(String(decoding: request.body, as: UTF8.self))
+        let original = try JSONParser.parse(body)
+        #expect(sent == original.setting("model", to: "claude-x"))
+
+        let record = try #require(harness.records.value.last)
+        #expect(record.inputTokens == 120 && record.outputTokens == 5 && !record.estimated)
+    }
+
+    @Test func translatesForOtherProviders() async throws {
+        let harness = Harness(twoProviders)
+        let completion = #"{"id":"c9","object":"chat.completion","model":"gpt-a","choices":[{"index":0,"message":{"role":"assistant","content":"Reading it.","tool_calls":[{"id":"call_2","type":"function","function":{"name":"read","arguments":"{\"path\":\"b.txt\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":40,"completion_tokens":9}}"#
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: [completion]))
+        let body = #"""
+        {"model":"openai/gpt-a","max_tokens":256,"system":"Be brief.","stop_sequences":["END"],
+         "tools":[{"name":"read","description":"Read a file","input_schema":{"type":"object","properties":{"path":{"type":"string"}}}},
+                  {"type":"web_search_20250305","name":"web_search"}],
+         "tool_choice":{"type":"auto","disable_parallel_tool_use":true},
+         "messages":[{"role":"user","content":"Read a.txt"},
+                     {"role":"assistant","content":[{"type":"thinking","thinking":"x","signature":"s"},{"type":"tool_use","id":"call_1","name":"read","input":{"path":"a.txt"}}]},
+                     {"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":[{"type":"text","text":"alpha"}]},{"type":"text","text":"Now b.txt"}]}]}
+        """#
+        let writer = await harness.call("POST", "/v1/messages", body: body, headers: anthropicHeaders)
+        #expect(writer.response?.status == 200)
+        let answer = try #require(writer.json)
+        #expect(answer["type"]?.stringValue == "message" && answer["role"]?.stringValue == "assistant")
+        #expect(answer["stop_reason"]?.stringValue == "tool_use")
+        let content = answer["content"]?.arrayValue ?? []
+        #expect(content.first?["text"]?.stringValue == "Reading it.")
+        #expect(content.last?["type"]?.stringValue == "tool_use" && content.last?["id"]?.stringValue == "call_2")
+        #expect(content.last?[path: "input", "path"]?.stringValue == "b.txt")
+        #expect(answer[path: "usage", "input_tokens"]?.intValue == 40 && answer[path: "usage", "output_tokens"]?.intValue == 9)
+
+        let request = try #require(harness.transport.requests.first)
+        #expect(request.url.absoluteString == "https://api.openai.com/v1/chat/completions")
+        #expect(request.header("anthropic-beta") == nil)
+        let sent = try JSONParser.parse(String(decoding: request.body, as: UTF8.self))
+        #expect(sent["model"]?.stringValue == "gpt-a")
+        #expect(sent["max_completion_tokens"]?.intValue == 256 && sent["max_tokens"] == nil)
+        #expect(sent["stop"]?.arrayValue?.first?.stringValue == "END")
+        #expect(sent["parallel_tool_calls"]?.boolValue == false && sent["tool_choice"] == nil)
+        #expect(sent["tools"]?.arrayValue?.count == 1)
+        #expect(sent["tools"]?.arrayValue?.first?[path: "function", "parameters", "type"]?.stringValue == "object")
+        let messages = sent["messages"]?.arrayValue ?? []
+        #expect(messages.map { $0["role"]?.stringValue ?? "" } == ["system", "user", "assistant", "tool", "user"])
+        #expect(messages[2][path: "tool_calls"]?.arrayValue?.first?[path: "function", "arguments"]?.stringValue == #"{"path":"a.txt"}"#)
+        #expect(messages[2]["content"] == .null)
+        #expect(messages[3]["tool_call_id"]?.stringValue == "call_1" && messages[3]["content"]?.stringValue == "alpha")
+        #expect(messages[4]["content"]?.stringValue == "Now b.txt")
+    }
+
+    @Test func streamsOtherProvidersAsAnthropicEvents() async throws {
+        let harness = Harness(twoProviders)
+        let stream = [
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Let me \"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"look.\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_7\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"\"}}]}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"a\\\"}\"}}]}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[],\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":12}}\n\n",
+            "data: [DONE]\n\n",
+        ]
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: stream))
+        let body = #"{"model":"groq/llama-x","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"Read a"}]}"#
+        let writer = await harness.call("POST", "/v1/messages", body: body, headers: anthropicHeaders)
+        #expect(writer.streamStatus == 200 && writer.finished)
+        #expect(!writer.streamed.contains("[DONE]"))
+        let events = namedEvents(writer)
+        #expect(events.map { $0.name ?? "" } == [
+            "message_start", "content_block_start", "content_block_delta", "content_block_delta", "content_block_stop",
+            "content_block_start", "content_block_delta", "content_block_delta", "content_block_stop", "message_delta", "message_stop",
+        ])
+        #expect(events.allSatisfy { $0.json?["type"]?.stringValue == $0.name })
+        #expect(events[0].json?[path: "message", "model"]?.stringValue == "llama-x")
+        #expect(events[1].json?[path: "content_block", "type"]?.stringValue == "text")
+        #expect(events[5].json?[path: "content_block", "id"]?.stringValue == "call_7" && events[5].json?["index"]?.intValue == 1)
+        let arguments = events[6...7].compactMap { $0.json?[path: "delta", "partial_json"]?.stringValue }.joined()
+        #expect(arguments == #"{"path":"a"}"#)
+        #expect(events[9].json?[path: "delta", "stop_reason"]?.stringValue == "tool_use")
+        #expect(events[9].json?[path: "usage", "output_tokens"]?.intValue == 12)
+        let sent = try JSONParser.parse(String(decoding: try #require(harness.transport.requests.first).body, as: UTF8.self))
+        #expect(sent["max_tokens"]?.intValue == 100 && sent[path: "stream_options", "include_usage"]?.boolValue == true)
+        #expect(harness.records.value.last?.inputTokens == 30)
+    }
+
+    @Test func streamsClaudeAsSent() async throws {
+        let harness = Harness(twoProviders)
+        let events = [
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"model\":\"claude-x\",\"usage\":{\"input_tokens\":11,\"output_tokens\":1}}}\n\n",
+            "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+            "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hm\"}}\n\n",
+            "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ]
+        harness.transport.enqueue("api.anthropic.com", .answer(status: 200, chunks: events))
+        let body = #"{"model":"anthropic/claude-x","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"Hi"}]}"#
+        let writer = await harness.call("POST", "/v1/messages", body: body, headers: anthropicHeaders)
+        #expect(writer.streamed == events.joined())
+        let record = try #require(harness.records.value.last)
+        #expect(record.inputTokens == 11 && record.outputTokens == 4 && record.attempts.map(\.outcome) == ["ok"])
+
+        // A stream that stops before `message_stop` ends with an error event.
+        harness.transport.enqueue("api.anthropic.com", .answer(status: 200, chunks: Array(events.prefix(4))))
+        let cut = await harness.call("POST", "/v1/messages", body: body, headers: anthropicHeaders)
+        #expect(namedEvents(cut).last?.name == "error")
+        #expect(namedEvents(cut).last?.json?[path: "error", "type"]?.stringValue == "api_error")
+    }
+
+    @Test func answersErrorsInAnthropicFormat() async throws {
+        let harness = Harness(twoProviders)
+        let unauthorized = await harness.call("POST", "/v1/messages", body: "{}", headers: ["anthropic-version": "2023-06-01"])
+        #expect(unauthorized.response?.status == 401)
+        #expect(unauthorized.json?["type"]?.stringValue == "error")
+        #expect(unauthorized.json?[path: "error", "type"]?.stringValue == "authentication_error")
+
+        let missing = await harness.call("POST", "/v1/messages", body: #"{"model":"skydock/nope","max_tokens":5,"messages":[{"role":"user","content":"x"}]}"#,
+                                         headers: anthropicHeaders)
+        #expect(missing.response?.status == 404 && missing.json?[path: "error", "type"]?.stringValue == "not_found_error")
+        #expect(await harness.call("POST", "/v1/messages", body: #"{"model":"skydock/smart"}"#, headers: anthropicHeaders)
+            .json?[path: "error", "type"]?.stringValue == "invalid_request_error")
+
+        // Claude's own refusal comes back word for word.
+        let refusal = #"{"type":"error","error":{"type":"invalid_request_error","message":"context_management: Extra inputs are not permitted"}}"#
+        harness.transport.enqueue("api.anthropic.com", .answer(status: 400, chunks: [refusal]))
+        let refused = await harness.call("POST", "/v1/messages", body: #"{"model":"skydock/smart","max_tokens":5,"messages":[{"role":"user","content":"x"}]}"#,
+                                         headers: anthropicHeaders)
+        #expect(refused.response?.status == 400)
+        #expect(refused.response.map { String(decoding: $0.body, as: UTF8.self) } == refusal)
+
+        // Every provider limited: a 429 Claude Code can wait out.
+        var config = twoProviders
+        config.providers[2].limits = GatewayLimits(requestsPerMinute: 1)
+        let limited = Harness(config)
+        limited.transport.enqueue("api.anthropic.com", .answer(status: 200, chunks: [#"{"type":"message","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#]))
+        let request = #"{"model":"anthropic/claude-x","max_tokens":5,"messages":[{"role":"user","content":"x"}]}"#
+        #expect(await limited.call("POST", "/v1/messages", body: request, headers: anthropicHeaders).response?.status == 200)
+        let second = await limited.call("POST", "/v1/messages", body: request, headers: anthropicHeaders)
+        #expect(second.response?.status == 429 && second.json?[path: "error", "type"]?.stringValue == "rate_limit_error")
+        #expect(second.header("Retry-After") != nil)
+
+        let counted = await harness.call("POST", "/v1/messages/count_tokens",
+                                         body: #"{"model":"skydock/smart","system":"abcd","messages":[{"role":"user","content":"efghijkl"}]}"#,
+                                         headers: anthropicHeaders)
+        #expect(counted.json?["input_tokens"]?.intValue == 3)
+    }
+}

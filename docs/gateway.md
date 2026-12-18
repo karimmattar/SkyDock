@@ -1,8 +1,9 @@
 # LLM Gateway
 
-One OpenAI-compatible address on your Mac, in front of your own AI provider accounts. Point
-any app, script or tool that speaks the OpenAI API at it, and it can use every provider you
-added: when one is busy, at a limit you set, or down, the request goes to the next one.
+One address on your Mac, in front of your own AI provider accounts. Point any app, script or
+tool that speaks the OpenAI or Anthropic API at it, Claude Code included, and it can use every
+provider you added: when one is busy, at a limit you set, or down, the request goes to the
+next one.
 
 **Why you'll love it**
 - One base URL and one key for every provider, instead of a key in every app.
@@ -41,6 +42,38 @@ curl http://127.0.0.1:4141/v1/chat/completions \
 ```
 
 The OpenAI SDKs work as they are: set the base URL and the API key.
+
+## Claude Code and other Anthropic apps
+
+The gateway also speaks Anthropic's Messages API (`POST /v1/messages`), so Claude Code, the
+Anthropic SDKs and other Anthropic apps can use it. For Claude Code, the base URL has no `/v1`:
+
+```sh
+export ANTHROPIC_BASE_URL=http://127.0.0.1:4141
+export ANTHROPIC_AUTH_TOKEN=$SKYDOCK_KEY        # your gateway key
+claude
+```
+
+Claude Code then asks for its own model names, such as `claude-sonnet-4-6`, which go to every
+provider that lists that model (your Anthropic provider, after **Refresh Models**). To use a
+route or another provider instead, name it, and name one for Claude Code's background tasks
+(session titles and the like) too:
+
+```sh
+export ANTHROPIC_MODEL=skydock/smart
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=skydock/fast
+```
+
+What reaches each provider:
+
+- **Claude models** get the request exactly as it came, with its `anthropic-*` headers, so
+  thinking, prompt caching, PDFs and Claude's own tools work. Claude's errors come back word for
+  word, so Claude Code can recover from them on its own.
+- **Other providers** get the request as Chat Completions: text, images and your tools. SkyDock
+  turns the answer, streamed or not, back into Anthropic's format. Thinking and Claude's own
+  tools (such as web search) are left out, and PDFs need a Claude model.
+
+`POST /v1/messages/count_tokens` answers with a rough count (about four characters a token).
 
 ## Providers
 
@@ -112,8 +145,11 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 
 | Endpoint | |
 |---|---|
-| `POST /v1/chat/completions` | Streaming (`"stream": true`) or not, tools, images, `stream_options.include_usage` |
+| `POST /v1/chat/completions` | OpenAI format. Streaming (`"stream": true`) or not, tools, images, `stream_options.include_usage` |
+| `POST /v1/messages` | Anthropic format. Streaming or not, tools, images; everything else for Claude models |
+| `POST /v1/messages/count_tokens` | A rough count of a Messages request |
 | `GET /v1/models` | Routes and every `provider/model` |
 
-`skydock gateway help` lists the Terminal commands. Coming next: an Anthropic-compatible
-`/v1/messages`, general chats in the Agents window through the gateway, and a usage dashboard.
+The key goes in `Authorization: Bearer …` or `x-api-key`. `skydock gateway help` lists the
+Terminal commands. Coming next: Codex and Claude Code agents through the gateway from the Agent
+Hub, tools in chats with a model, and a usage dashboard.

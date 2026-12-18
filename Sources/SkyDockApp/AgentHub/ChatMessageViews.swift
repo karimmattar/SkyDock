@@ -456,12 +456,18 @@ enum DiffCache {
     }
 }
 
+private struct DiffWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// What an agent changed in a file: removed lines on red, added ones on green, line numbers on
 /// the left, and long unchanged stretches folded.
 struct DiffView: View {
     let diff: FileDiff
     var showsPath = false
     @State private var expanded = false
+    @State private var width: CGFloat = 0
 
     private static let shownLines = 300
 
@@ -486,8 +492,14 @@ struct DiffView: View {
                         row(line)
                     }
                 }
+                // Red and green rows reach the card's edge even when every line is short.
+                .frame(minWidth: width, alignment: .leading)
                 .padding(.vertical, 4)
             }
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: DiffWidthKey.self, value: proxy.size.width)
+            })
+            .onPreferenceChange(DiffWidthKey.self) { width = $0 }
             if lines.count > Self.shownLines {
                 Button(expanded ? "Show less" : "Show all \(lines.count) lines") { expanded.toggle() }
                     .buttonStyle(.link)

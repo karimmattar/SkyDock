@@ -298,6 +298,19 @@ enum SnapshotRenderer {
             }
             capture(view, size: size, to: directory.appendingPathComponent("\(bar.name).png"), appearance: bar.dark ? .darkAqua : .aqua)
         }
+        // Quick Ask: a question about code selected in Xcode, answered.
+        let quickAsk = QuickAskModel(services: services)
+        quickAsk.loadDemo(answered: true)
+        let quickAskHeight = QuickAskView.height(for: quickAsk)
+        let quickAskView = ZStack {
+            LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            QuickAskView(model: quickAsk, blending: .withinWindow)
+                .frame(height: quickAskHeight)
+                .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+        }
+        capture(quickAskView, size: CGSize(width: QuickAskView.width + 120, height: quickAskHeight + 100),
+                to: directory.appendingPathComponent("98-quick-ask-dark.png"), appearance: .darkAqua)
         // For the demo video: the bar where it opens, under the notch, in the same 16:9 desktop
         // frame as the island renders.
         var desktopBars = 0
@@ -332,7 +345,7 @@ enum SnapshotRenderer {
         // too long to type-check, and the build fails.
         var rendered: Int = scenarios.count + sheets.count + tourCount
         rendered += SettingsSection.allCases.count + 1
-        rendered += bars.count + desktopBars + hubWindows.count + 1
+        rendered += bars.count + desktopBars + hubWindows.count + 2
         print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 

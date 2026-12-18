@@ -70,14 +70,18 @@ public enum GatewayChat {
     }
 
     /// The exchanges in a chat's events, oldest first. Turns without an answer (stopped or
-    /// failed) are left out, so every user message has its answer.
+    /// failed) are left out, so every user message has its answer. A message sent again for a
+    /// new answer (`regenerate`) replaces the answer before it.
     public static func history(_ events: [SessionEvent]) -> [Turn] {
         var turns: [Turn] = []
         var user: String?
         var answer = ""
+        var lastClosedAnswered = false
         func close() {
+            if user != nil { lastClosedAnswered = false }
             if let user, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 turns.append(Turn(user: user, assistant: answer))
+                lastClosedAnswered = true
             }
             user = nil
             answer = ""
@@ -86,6 +90,10 @@ public enum GatewayChat {
             switch event.kind {
             case .userPrompt:
                 close()
+                if event.payload["regenerate"]?.boolValue == true, lastClosedAnswered {
+                    turns.removeLast()
+                    lastClosedAnswered = false
+                }
                 var text = event.payload["text"]?.stringValue ?? ""
                 let names = (event.payload["attachments"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
                 if !names.isEmpty { text += "\n\n(Attached: " + names.joined(separator: ", ") + ")" }

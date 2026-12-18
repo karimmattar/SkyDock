@@ -203,7 +203,10 @@ struct ChatDetailView: View {
                        actions: TranscriptActions(openChat: open, reuse: { text in
                            draft = text
                            focusToken += 1
-                       }),
+                       }, regenerate: chat.transport == .llm ? {
+                           scrollToken += 1
+                           hub.regenerate(chat)
+                       } : nil),
                        scrollToken: scrollToken,
                        accessory: AnyView(composer))
             .frame(minWidth: 380)

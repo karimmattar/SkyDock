@@ -183,3 +183,67 @@ private func sse(_ json: String) -> String { "data: \(json)\n\n" }
         #expect(count == 2)
     }
 }
+
+@Suite struct GatewayChatRegenerateTests {
+    @Test func aNewAnswerReplacesTheOneBefore() {
+        let events = [
+            event(0, .userPrompt, ["text": "One"]),
+            event(1, .textChunk, ["text": "First"]),
+            event(2, .userPrompt, ["text": "Two"]),
+            event(3, .textChunk, ["text": "Weak answer"]),
+            event(4, .userPrompt, ["text": "Two", "regenerate": true]),
+            event(5, .textChunk, ["text": "Better answer"]),
+        ]
+        #expect(GatewayChat.history(events) == [GatewayChat.Turn(user: "One", assistant: "First"),
+                                                 GatewayChat.Turn(user: "Two", assistant: "Better answer")])
+        // Trying again after a failure keeps the answer before it.
+        let retried = [
+            event(0, .userPrompt, ["text": "One"]),
+            event(1, .textChunk, ["text": "First"]),
+            event(2, .userPrompt, ["text": "Two"]),
+            event(3, .error, ["message": "busy"]),
+            event(4, .userPrompt, ["text": "Two", "regenerate": true]),
+            event(5, .textChunk, ["text": "Answer"]),
+        ]
+        #expect(GatewayChat.history(retried) == [GatewayChat.Turn(user: "One", assistant: "First"),
+                                                  GatewayChat.Turn(user: "Two", assistant: "Answer")])
+
+        var builder = TranscriptBuilder()
+        builder.reset(events: events, liveText: "", liveThought: "")
+        let contents = builder.items.map(\.content)
+        #expect(contents.filter { if case .user = $0 { return true } else { return false } }.count == 2)
+        #expect(contents.contains(.info(TranscriptBuilder.regeneratedNote)))
+    }
+}
+
+@Suite struct QuickAskTests {
+    @Test func buildsThePromptAroundTheSelection() {
+        #expect(QuickAsk.Selection(raw: "  \n ", appName: "Xcode") == nil)
+        let selection = QuickAsk.Selection(raw: "let a = 1\nlet b = ```x```\n", appName: "Xcode")!
+        #expect(selection.summary == "Selected text from Xcode · 2 lines")
+        let prompt = QuickAsk.prompt(question: " Why? ", selection: selection)
+        #expect(prompt == "I selected this in Xcode:\n\n````\nlet a = 1\nlet b = ```x```\n````\n\nWhy?")
+        #expect(QuickAsk.prompt(question: "Hi", selection: nil) == "Hi")
+        #expect(QuickAsk.title(question: "Why does this view controller never deinit?\nMore") == "Why does this view controller never deinit?")
+        let long = QuickAsk.Selection(raw: String(repeating: "x", count: QuickAsk.maxSelection + 10), appName: nil)!
+        #expect(long.text.count == QuickAsk.maxSelection + 2)
+        #expect(long.summary == "Selected text · 2 lines")
+        #expect(Preferences().quickAskModel == GatewayChat.defaultModel)
+    }
+
+    @Test func followsTheAnswerToTheLastQuestion() {
+        let items = [
+            TranscriptItem(id: "1", content: .user(text: "First", attachments: [])),
+            TranscriptItem(id: "2", content: .assistant("Old answer.")),
+            TranscriptItem(id: "3", content: .user(text: "Second", attachments: [])),
+            TranscriptItem(id: "4", content: .thought("Thinking")),
+            TranscriptItem(id: "5", content: .assistant("Part one."))
+        ]
+        #expect(QuickAsk.answer(items: items, liveText: "") == QuickAsk.Answer(text: "Part one."))
+        #expect(QuickAsk.answer(items: items, liveText: "Part two") == QuickAsk.Answer(text: "Part one.\n\nPart two"))
+        #expect(QuickAsk.answer(items: Array(items.prefix(3)), liveText: "  ") == QuickAsk.Answer())
+        let failed = items + [TranscriptItem(id: "6", content: .error("No provider answered."))]
+        #expect(QuickAsk.answer(items: failed, liveText: "").problem == "No provider answered.")
+    }
+}
+

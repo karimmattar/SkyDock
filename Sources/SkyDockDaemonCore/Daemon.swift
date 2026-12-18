@@ -666,6 +666,22 @@ public final class Daemon: @unchecked Sendable {
             try await DaemonQueue.run { try self.sessions.startTurn(chatID: id, text: text, attachments: attachments) }
             return ["ok": true]
 
+        case DaemonMethod.sessionsRegenerate:
+            let id = try params.requiredString("id")
+            try await DaemonQueue.run {
+                let chat = try self.chat(id)
+                guard chat.transport == .llm else {
+                    throw AgentError.invalid("Only chats with a model can answer again. Send your message again instead.")
+                }
+                guard let last = try self.store.recentEvents(sessionID: id, limit: LLMDriver.historyEvents)
+                    .last(where: { $0.kind == .userPrompt }) else {
+                    throw AgentError.invalid("This chat has no message to answer yet.")
+                }
+                try self.sessions.startTurn(chatID: id, text: last.payload["text"]?.stringValue ?? "",
+                                            attachments: Self.attachments(last.payload), meta: ["regenerate": true])
+            }
+            return ["ok": true]
+
         case DaemonMethod.sessionsCancel:
             let id = try params.requiredString("id")
             try await DaemonQueue.run { try self.sessions.cancel(chatID: id) }

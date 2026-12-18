@@ -165,6 +165,9 @@ what the chat has cost so far. You type in the message box at the bottom of the 
 |---|---|
 | Send a message | Type, then **↵** (also **⌘↵**). **⇧↵** starts a new line. |
 | Bring back your last message | **↑** in an empty message box, or right-click a message → **Edit and Send Again** |
+| Get a different answer (chats with a model) | **New Answer** under the last answer, or right-click it. The new answer replaces the old one in what the model remembers; the old one stays in the transcript. |
+| Copy an answer | Hover over it and click the copy button, or **Copy** under the last answer |
+| Try again after an error | **Try Again** on the error |
 | Attach files | Drop them on the message box, paste them, or click the paper clip. A pasted screenshot is attached as an image. |
 | Stop the agent | **Stop**, or **⌘.** |
 | Change what it may do | The permissions menu in the toolbar |
@@ -178,12 +181,35 @@ what the chat has cost so far. You type in the message box at the bottom of the 
 
 Scrolled up to read? New output doesn't pull you down; **Jump to latest** takes you back.
 
-Search, at the top of the list, finds chats by title, project, agent or last message. The
+Search, at the top of the list, finds chats by title, project, agent or last message, and
+by words in your messages and the answers (from two letters, archived chats included). The
 list groups chats by project or by date; switch with the button beside **Chats** and
 **Automations**. **⌘N** starts a new chat, or a new automation while you're in Automations.
 
 **Deleting a chat** removes its transcript from your Mac, and asks the agent to delete its own
 copy where the agent supports that.
+
+### Quick Ask from any app
+
+<p align="center"><img src="images/quick-ask.png" width="600" alt="Quick Ask under the notch: a question about 14 lines selected in Xcode, and the answer with code"></p>
+
+Press <kbd>⌃⌥A</kbd> in any app to ask a model through your [LLM Gateway](gateway.md). Quick
+Ask opens under the notch with the text you selected in that app (**Selected text from Xcode ·
+14 lines**); click the **×** on it to ask without it. Pick the model from the chip on the
+right, type, and press **↵**. The answer streams in under your question.
+
+| To… | Do this |
+|---|---|
+| Copy the answer | **Copy**, or **⌘C** |
+| Keep going in a full chat | **Continue in Agents**, or **⌘↵** |
+| Close | **Esc**, or click anywhere else. The chat stays in the Agents window under **No folder**. |
+
+- Reading the selection needs **Accessibility**. Without it, Quick Ask still works, without the
+  selected text. Nothing is read from password fields.
+- The selection is sent to the model only when you ask, and only if its chip is showing
+  (up to 20,000 characters).
+- Change or switch off the shortcut in **Settings → Shortcuts → Quick Ask**. It needs Agents
+  turned on.
 
 ## Work across agents
 

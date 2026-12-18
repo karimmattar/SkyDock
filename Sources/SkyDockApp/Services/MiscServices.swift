@@ -249,7 +249,8 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .accessibility:
             return [("System HUD replacement", prefs.replaceSystemHUD),
                     ("Paste clipboard items", prefs.clipboardPasteOnSelect),
-                    ("Paste as plain text", prefs.plainPasteHotkeyEnabled)]
+                    ("Paste as plain text", prefs.plainPasteHotkeyEnabled),
+                    ("Selected text in Quick Ask", prefs.agentHubEnabled && prefs.quickAskHotkeyEnabled)]
         case .calendar:
             return [("Meetings on Home", tabs.contains(.home) || prefs.isActivityEnabled(.meeting))]
         case .reminders:
@@ -452,6 +453,7 @@ final class HotkeyManager {
         case allowOnce = 5
         case allowSession = 6
         case deny = 7
+        case quickAsk = 8
     }
 
     var handler: ((Action) -> Void)?

@@ -116,6 +116,7 @@ WINDOW_IMAGES = {
     "95-hub-handoff": "agents-handoff",
     "96-hub-start-dark": "agents-start",
     "97-hub-gateway-chat": "agents-gateway-chat",
+    "98-quick-ask-dark": "quick-ask",
 }
 
 

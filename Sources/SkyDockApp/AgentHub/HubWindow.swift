@@ -315,6 +315,9 @@ struct HubSidebar: View {
     @State private var renaming: ChatSession?
     @State private var renameText = ""
     @State private var deleting: ChatSession?
+    /// Chats whose conversation (not just title) has the search words, from the agent service.
+    @State private var contentMatches: Set<String> = []
+    @State private var contentSearch: DispatchWorkItem?
 
     enum Grouping: String, CaseIterable, Identifiable {
         case project = "Project", recent = "Recent"
@@ -360,6 +363,7 @@ struct HubSidebar: View {
             }
         }
         .modifier(SidebarChrome(query: $query, prompt: searchPrompt) { newButton })
+        .onChange(of: query) { searchConversations($0) }
         .alert("Rename Chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
             Button("Rename") {
@@ -407,7 +411,27 @@ struct HubSidebar: View {
     // MARK: Chats
 
     private var filteredChats: [ChatSession] {
-        hub.chats.filter { (model.showArchived || !$0.archived) && ChatGrouping.matches($0, query: query) }
+        hub.chats.filter {
+            (model.showArchived || !$0.archived) && (ChatGrouping.matches($0, query: query) || contentMatches.contains($0.id))
+        }
+    }
+
+    /// Looks for the words in every chat's messages and answers too, a moment after typing stops.
+    private func searchConversations(_ text: String) {
+        contentSearch?.cancel()
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard words.count >= 2 else {
+            contentMatches = []
+            return
+        }
+        let work = DispatchWorkItem {
+            hub.call(DaemonMethod.sessionsList, ["query": .string(words), "includeArchived": true, "limit": 300]) { result in
+                guard query.trimmingCharacters(in: .whitespacesAndNewlines) == words, case let .success(value) = result else { return }
+                contentMatches = Set(((try? value["sessions"]?.decode([ChatSession].self)) ?? []).map(\.id))
+            }
+        }
+        contentSearch = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private var chatList: some View {

@@ -68,6 +68,22 @@ final class TemporaryFolder {
         #expect(try store.events(sessionID: "old").isEmpty)
     }
 
+    @Test func searchFindsWordsInTheConversation() throws {
+        let folder = TemporaryFolder()
+        let store = try Store(path: folder.path + "/search.db")
+        let chat = ChatSession(title: "Untitled", provider: .gpt, transport: .llm, workspacePath: "")
+        try store.saveSession(chat)
+        _ = try store.appendEvent(SessionEvent(sessionID: chat.id, seq: 0, kind: .userPrompt, payload: ["text": "How does QUIC work?"]))
+        _ = try store.appendEvent(SessionEvent(sessionID: chat.id, seq: 1, kind: .textChunk, payload: ["text": "It runs on \"UDP\" 100%."]))
+        _ = try store.appendEvent(SessionEvent(sessionID: chat.id, seq: 2, kind: .toolCall, payload: ["title": "hidden-word"]))
+        try store.saveSession(ChatSession(title: "Other", provider: .claude, workspacePath: "/w"))
+        #expect(try store.sessions(query: "quic").map(\.id) == [chat.id])
+        #expect(try store.sessions(query: "\"UDP\"").map(\.id) == [chat.id])
+        #expect(try store.sessions(query: "100%").map(\.id) == [chat.id])
+        #expect(try store.sessions(query: "hidden-word").isEmpty)
+        #expect(try store.sessions(query: "Other").count == 1)
+    }
+
     @Test func savingAChatKeepsItsEvents() throws {
         let folder = TemporaryFolder()
         let store = try Store(path: folder.path + "/t.db")

@@ -12,6 +12,8 @@ struct TranscriptActions {
     var openChat: (String) -> Void = { _ in }
     /// Puts text back in the message box (Edit and Send Again).
     var reuse: (String) -> Void = { _ in }
+    /// A chat with a model answers its last message again (nil: the chat can't).
+    var regenerate: (() -> Void)?
 }
 
 struct TranscriptRowView: View {
@@ -35,6 +37,9 @@ struct TranscriptRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The last row once the chat has stopped: its answer can be made again.
+    private var lastIdleRow: Bool { isLive && !chat.status.isActive }
+
     private var firstDate: Date? {
         switch row {
         case let .item(item): return item.date
@@ -54,7 +59,7 @@ struct TranscriptRowView: View {
             case let .handoff(note, text):
                 HandoffCard(note: note, capsule: text, openChat: actions.openChat)
             case let .assistant(text):
-                AssistantMessage(text: text)
+                AssistantMessage(text: text, regenerate: lastIdleRow ? actions.regenerate : nil)
             case let .thought(text):
                 ThoughtView(text: text, live: false)
             case let .tool(entry):
@@ -65,7 +70,8 @@ struct TranscriptRowView: View {
                 ChatPermissionRow(request: request, decision: decision, decidedBy: decidedBy, hub: hub)
             case let .error(message):
                 // Gateway chats sign in with keys in Settings, not an agent's own sign-in.
-                ErrorCard(message: message, provider: chat.transport == .llm ? nil : chat.provider, hub: hub)
+                ErrorCard(message: message, provider: chat.transport == .llm ? nil : chat.provider, hub: hub,
+                          tryAgain: lastIdleRow ? actions.regenerate : nil)
             case let .info(message):
                 Text(message)
                     .font(.caption)
@@ -190,21 +196,37 @@ struct UserBubble: View {
 
 struct AssistantMessage: View {
     let text: String
+    /// Asks for a new answer (the last answer of a chat with a model).
+    var regenerate: (() -> Void)?
     @State private var hovering = false
 
     var body: some View {
-        MarkdownView(text: text)
-            .padding(.trailing, 28)
-            .overlay(alignment: .topTrailing) {
-                CopyButton(text: { text }, label: "Copy answer")
-                    .opacity(hovering ? 1 : 0)
-                    .accessibilityHidden(!hovering)
+        VStack(alignment: .leading, spacing: 6) {
+            MarkdownView(text: text)
+                .padding(.trailing, 28)
+                .overlay(alignment: .topTrailing) {
+                    CopyButton(text: { text }, label: "Copy answer")
+                        .opacity(hovering ? 1 : 0)
+                        .accessibilityHidden(!hovering)
+                }
+            if let regenerate {
+                // Under the last answer, as in the prototype: copy it or ask for another.
+                HStack(spacing: 12) {
+                    CopyButton(text: { text }, label: "Copy answer", showsTitle: true)
+                    Button(action: regenerate) { Label("New Answer", systemImage: "arrow.clockwise") }
+                        .buttonStyle(.borderless)
+                        .help("Answer the last message again; the new answer replaces this one in what the model remembers")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            .onHover { hovering = $0 }
-            .contextMenu {
-                Button("Copy") { HubPasteboard.copy(text) }
-            }
-            .accessibilityAction(named: "Copy") { HubPasteboard.copy(text) }
+        }
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Copy") { HubPasteboard.copy(text) }
+            if let regenerate { Button("New Answer", action: regenerate) }
+        }
+        .accessibilityAction(named: "Copy") { HubPasteboard.copy(text) }
     }
 }
 
@@ -681,6 +703,8 @@ struct ErrorCard: View {
     let message: String
     let provider: AgentProvider?
     @ObservedObject var hub: AgentHub
+    /// Sends the message again (a chat with a model, after its last turn failed).
+    var tryAgain: (() -> Void)?
 
     private var offersSignIn: Bool {
         guard let provider else { return false }
@@ -696,6 +720,9 @@ struct ErrorCard: View {
             if offersSignIn, let provider {
                 Button("Sign In…") { hub.signIn(provider) }
                     .help("Opens \(provider.agentName)'s sign-in in Terminal")
+            }
+            if let tryAgain {
+                Button("Try Again", action: tryAgain).help("Send your last message again")
             }
             CopyButton(text: { message }, label: "Copy error")
         }

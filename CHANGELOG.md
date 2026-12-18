@@ -52,6 +52,15 @@ notch, and agents that work for you on a schedule.
   provider's model) or give an agent a task in a folder. Chats with a model have no tools,
   send the conversation and any attached images or text files to the gateway, show what they
   cost, and are listed under **No folder**. Also `skydock chat new gateway "…"`.
+- **Quick Ask.** Press **⌃⌥A** in any app to ask a model through your gateway, with the text
+  you selected there. The answer streams in under the notch; copy it (**⌘C**) or continue in
+  the Agents window (**⌘↵**). Reading the selection needs Accessibility; nothing is read from
+  password fields. Change the shortcut in **Settings → Shortcuts**.
+- **New Answer and Try Again.** Under the last answer of a chat with a model: ask for a
+  different answer (it replaces the old one in what the model remembers), or try again after an
+  error. Copy any answer from its hover button.
+- **Search inside conversations.** The chat list's search also finds words in your messages and
+  in the answers.
 - **Chats keep running when SkyDock restarts.** Agents run in SkyDock's agent service, which
   starts at login once you allow it in Login Items. It keeps your Mac awake only while agents
   work.

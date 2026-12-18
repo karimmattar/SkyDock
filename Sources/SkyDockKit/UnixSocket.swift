@@ -164,12 +164,12 @@ public enum UnixSocket {
     ///
     /// A busy server answers and closes without reading the request (see `reject`), and it can
     /// close before the request is fully written. The write then fails with EPIPE or
-    /// ECONNRESET, but the server's answer is already waiting in this socket, so read it
-    /// instead of reporting a broken pipe.
+    /// ECONNRESET (on macOS also ENOTCONN, once the server's side is gone), but the server's
+    /// answer is already waiting in this socket, so read it instead of reporting a broken pipe.
     static func exchange(_ request: IPCRequest, over fd: Int32) throws -> IPCResponse {
         do {
             try writeAll(fd, try request.encodedLine())
-        } catch UnixSocketError.writeFailed(let code) where code == EPIPE || code == ECONNRESET {
+        } catch UnixSocketError.writeFailed(let code) where code == EPIPE || code == ECONNRESET || code == ENOTCONN {
             guard let line = try? readLine(fd), !line.isEmpty else { throw UnixSocketError.writeFailed(code) }
             return try IPCResponse.decode(line: line)
         }

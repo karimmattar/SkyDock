@@ -61,6 +61,10 @@ notch, and agents that work for you on a schedule.
   error. Copy any answer from its hover button.
 - **Search inside conversations.** The chat list's search also finds words in your messages and
   in the answers.
+- **⌘K in the Agents window.** Search every chat, including the words in it, and run commands
+  (New Chat, New Automation, Quick Ask, Gateway settings) from the keyboard.
+- **Coloured code and diffs.** Code blocks in answers are coloured for the languages agents write most, and a file an
+  agent edits shows the lines it added and removed, as a diff with line numbers.
 - **Chats keep running when SkyDock restarts.** Agents run in SkyDock's agent service, which
   starts at login once you allow it in Login Items. It keeps your Mac awake only while agents
   work.

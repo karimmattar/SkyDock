@@ -693,7 +693,7 @@ final class AgentHub: ObservableObject {
                                  "output": "src/checkout/cart.ts:42\nsrc/checkout/checkout.test.ts:18"]),
             event(6, .textChunk, ["text": .string(answer)]),
             event(7, .toolCall, ["toolCallId": "t3", "title": "Edit checkout.test.ts", "kind": "edit", "status": "completed",
-                                 "locations": ["src/checkout/checkout.test.ts"]]),
+                                 "locations": ["src/checkout/checkout.test.ts"], "diffs": [demoDiff.json]]),
             event(8, .permissionRequest, (try? JSONValue(encoding: request)) ?? [:]),
         ]
         let runs: [AutomationRun] = [
@@ -748,6 +748,58 @@ final class AgentHub: ObservableObject {
             }
         }
     }
+
+    /// A code block for snapshots: Swift with a comment, strings, numbers and types.
+    static let demoCode = """
+        // Retries a request with a growing delay.
+        func fetch(_ url: URL, attempts: Int = 3) async throws -> Data {
+            for attempt in 1...attempts {
+                do {
+                    let (data, _) = try await URLSession.shared.data(from: url)
+                    return data
+                } catch where attempt < attempts {
+                    try await Task.sleep(for: .seconds(0.5 * Double(attempt)))
+                }
+            }
+            throw URLError(.timedOut, userInfo: ["url": url.absoluteString])
+        }
+        """
+
+    /// The demo chat's edit: each test gets its own cart store.
+    static let demoDiff = FileDiff(path: "src/checkout/checkout.test.ts", oldText: """
+        import { createCartStore } from "./cart"
+        import { checkout } from "./checkout"
+
+        const store = createCartStore()
+
+        describe("checkout", () => {
+          it("charges the cart total", async () => {
+            store.add({ sku: "tea", price: 4.5 })
+            const receipt = await checkout(store)
+            expect(receipt.total).toBe(4.5)
+          })
+        })
+
+        """, newText: """
+        import { createCartStore, type CartStore } from "./cart"
+        import { checkout } from "./checkout"
+
+        let store: CartStore
+
+        // Each test gets its own store: cart.test.ts runs in parallel.
+        beforeEach(() => {
+          store = createCartStore()
+        })
+
+        describe("checkout", () => {
+          it("charges the cart total", async () => {
+            store.add({ sku: "tea", price: 4.5 })
+            const receipt = await checkout(store)
+            expect(receipt.total).toBe(4.5)
+          })
+        })
+
+        """)
 
     private static func demoGatewayChatEvents(now: Date) -> [SessionEvent] {
         func event(_ seq: Int, _ kind: SessionEventKind, _ payload: JSONValue) -> SessionEvent {

@@ -238,6 +238,23 @@ enum SnapshotRenderer {
                     appearance: window.dark ? .darkAqua : .aqua)
         }
         hubDefaults.removePersistentDomain(forName: "app.skydock.snapshots.hub")
+        // ⌘K: recent chats and commands.
+        let search = HubSearchSheet(model: HubWindowModel(), hub: services.hub, services: services)
+            .environmentObject(services.settings)
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(search, size: CGSize(width: 620, height: 460), to: directory.appendingPathComponent("81-hub-search.png"))
+        // An answer's code block with its colours, and an edit as a diff, in Dark Mode.
+        let codeAndDiff = VStack(alignment: .leading, spacing: 14) {
+            CodeBlockView(code: AgentHub.demoCode, language: "swift")
+            ToolRow(entry: ToolEntry(json: ["toolCallId": "d1", "title": "Edit checkout.test.ts", "kind": "edit",
+                                            "status": "completed", "diffs": [AgentHub.demoDiff.json]]),
+                    expandedAtStart: true)
+        }
+        .padding(20)
+        .frame(width: 680)
+        .background(Color(nsColor: .windowBackgroundColor))
+        capture(codeAndDiff, size: fittingSize(of: codeAndDiff, width: 680),
+                to: directory.appendingPathComponent("99-hub-code-diff-dark.png"), appearance: .darkAqua)
         if let chat = services.hub.chats.first(where: { !$0.status.isActive && $0.origin == .user }) {
             let handoff = HandoffSheet(chat: chat, hub: services.hub) { _ in }
                 .background(Color(nsColor: .windowBackgroundColor))
@@ -345,7 +362,7 @@ enum SnapshotRenderer {
         // too long to type-check, and the build fails.
         var rendered: Int = scenarios.count + sheets.count + tourCount
         rendered += SettingsSection.allCases.count + 1
-        rendered += bars.count + desktopBars + hubWindows.count + 2
+        rendered += bars.count + desktopBars + hubWindows.count + 4
         print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 

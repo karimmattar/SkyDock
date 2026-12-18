@@ -308,6 +308,8 @@ public enum ACP {
         public var output: String?
         /// Files changed by diff blocks.
         public var diffPaths: [String]
+        /// The changes themselves, when the agent sent their text.
+        public var diffs: [FileDiff] = []
 
         public var json: JSONValue {
             .object(dropNils: [
@@ -319,6 +321,7 @@ public enum ACP {
                 ("input", rawInput),
                 ("output", output.map(JSONValue.string)),
                 ("diffPaths", diffPaths.isEmpty ? nil : .array(diffPaths.map(JSONValue.string))),
+                ("diffs", diffs.isEmpty ? nil : .array(diffs.map(\.json))),
             ])
         }
     }
@@ -363,12 +366,14 @@ public enum ACP {
         guard let id = u["toolCallId"]?.stringValue else { return nil }
         var output: [String] = []
         var diffs: [String] = []
+        var changes: [FileDiff] = []
         for item in u["content"]?.arrayValue ?? [] {
             switch item["type"]?.stringValue {
             case "content":
                 if let text = text(ofContent: item["content"]) { output.append(text) }
             case "diff":
                 if let path = item["path"]?.stringValue { diffs.append(path) }
+                if let change = FileDiff(json: item) { changes.append(change) }
             default:
                 break
             }
@@ -380,7 +385,7 @@ public enum ACP {
         }
         return ToolCall(id: id, title: u["title"]?.stringValue, kind: u["kind"]?.stringValue,
                         status: u["status"]?.stringValue, locations: locations, rawInput: u["rawInput"],
-                        output: output.isEmpty ? nil : output.joined(separator: "\n"), diffPaths: diffs)
+                        output: output.isEmpty ? nil : output.joined(separator: "\n"), diffPaths: diffs, diffs: changes)
     }
 
     /// Reads one `session/update` notification's `update` object.

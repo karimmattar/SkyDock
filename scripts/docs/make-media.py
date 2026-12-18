@@ -109,6 +109,7 @@ WINDOW_IMAGES = {
     "65-command-bar": "command-bar",
     "66-command-bar-search": "command-bar-search",
     "67-command-bar-convert-dark": "command-bar-convert",
+    "81-hub-search": "agents-search",
     "91-hub-chat-dark": "agents-window-chat",
     "92-hub-automation": "agents-window-automation",
     "93-hub-new-chat": "agents-new-chat",
@@ -117,6 +118,7 @@ WINDOW_IMAGES = {
     "96-hub-start-dark": "agents-start",
     "97-hub-gateway-chat": "agents-gateway-chat",
     "98-quick-ask-dark": "quick-ask",
+    "99-hub-code-diff-dark": "agents-code-diff",
 }
 
 

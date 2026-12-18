@@ -314,9 +314,21 @@ struct StepsRow: View {
 struct ToolRow: View {
     let entry: ToolEntry
     var nested = false
-    @State private var expanded = false
+    @State private var expanded: Bool
 
-    private var hasDetail: Bool { (entry.output?.isEmpty == false) || !entry.locations.isEmpty }
+    init(entry: ToolEntry, nested: Bool = false, expandedAtStart: Bool = false) {
+        self.entry = entry
+        self.nested = nested
+        _expanded = State(initialValue: expandedAtStart)
+    }
+
+    private var hasDetail: Bool { (entry.output?.isEmpty == false) || !entry.locations.isEmpty || !changes.isEmpty }
+    private var changes: [FileDiff] { entry.diffs.filter(\.hasText) }
+    /// Lines added and removed across the call's file changes.
+    private var counts: (added: Int, removed: Int)? {
+        guard !changes.isEmpty else { return nil }
+        return changes.map { LineDiff.counts(DiffCache.lines(for: $0)) }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -329,6 +341,9 @@ struct ToolRow: View {
                         .accessibilityHidden(true)
                     Text(entry.title).font(.callout).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
+                    if let counts {
+                        DiffCounts(added: counts.added, removed: counts.removed)
+                    }
                     if hasDetail {
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
@@ -340,7 +355,7 @@ struct ToolRow: View {
             }
             .buttonStyle(.plain)
             .help(entry.title)
-            .accessibilityLabel("\(entry.title), \(statusText)")
+            .accessibilityLabel("\(entry.title), \(statusText)" + (counts.map { ", \($0.added) lines added, \($0.removed) removed" } ?? ""))
             if expanded {
                 ForEach(entry.locations, id: \.self) { path in
                     HStack(spacing: 4) {
@@ -355,6 +370,9 @@ struct ToolRow: View {
                         }
                     }
                     .padding(.leading, 21)
+                }
+                ForEach(changes, id: \.path) { change in
+                    DiffView(diff: change, showsPath: changes.count > 1)
                 }
                 if let output = entry.output, !output.isEmpty {
                     OutputBox(text: output)
@@ -395,6 +413,153 @@ struct ToolRow: View {
         case "think": return "brain"
         default: return "wrench.and.screwdriver"
         }
+    }
+}
+
+/// "+12 −3": lines an edit added and removed.
+struct DiffCounts: View {
+    let added: Int
+    let removed: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if added > 0 { Text("+\(added)").foregroundStyle(CodeTheme.added) }
+            if removed > 0 { Text("−\(removed)").foregroundStyle(CodeTheme.removed) }
+        }
+        .font(.caption.monospacedDigit().weight(.medium))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Diffs are compared once, not on every redraw of the transcript.
+enum DiffCache {
+    private final class Entry {
+        let lines: [LineDiff.Line]
+        init(_ lines: [LineDiff.Line]) { self.lines = lines }
+    }
+
+    private static let cache: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 200
+        return cache
+    }()
+
+    static func lines(for diff: FileDiff) -> [LineDiff.Line] {
+        var hasher = Hasher()
+        hasher.combine(diff.oldText)
+        hasher.combine(diff.newText)
+        let key = "\(diff.path)\u{0}\(hasher.finalize())" as NSString
+        if let hit = cache.object(forKey: key) { return hit.lines }
+        let lines = diff.lines()
+        cache.setObject(Entry(lines), forKey: key)
+        return lines
+    }
+}
+
+private struct DiffWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// What an agent changed in a file: removed lines on red, added ones on green, line numbers on
+/// the left, and long unchanged stretches folded.
+struct DiffView: View {
+    let diff: FileDiff
+    var showsPath = false
+    @State private var expanded = false
+    @State private var width: CGFloat = 0
+
+    private static let shownLines = 300
+
+    var body: some View {
+        let lines = DiffCache.lines(for: diff)
+        let shown = expanded ? lines : Array(lines.prefix(Self.shownLines))
+        VStack(alignment: .leading, spacing: 0) {
+            if showsPath || diff.isNewFile {
+                HStack(spacing: 6) {
+                    Text((diff.path as NSString).lastPathComponent).font(.caption.weight(.medium))
+                    if diff.isNewFile { Text("New file").font(.caption).foregroundStyle(.secondary) }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.07))
+                .help(diff.path)
+            }
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
+                        row(line)
+                    }
+                }
+                // Red and green rows reach the card's edge even when every line is short.
+                .frame(minWidth: width, alignment: .leading)
+                .padding(.vertical, 4)
+            }
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: DiffWidthKey.self, value: proxy.size.width)
+            })
+            .onPreferenceChange(DiffWidthKey.self) { width = $0 }
+            if lines.count > Self.shownLines {
+                Button(expanded ? "Show less" : "Show all \(lines.count) lines") { expanded.toggle() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
+            }
+        }
+        .contentCard(radius: DS.Radius.group, padding: 0)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText(lines))
+    }
+
+    @ViewBuilder
+    private func row(_ line: LineDiff.Line) -> some View {
+        if line.kind == .gap {
+            Text(line.text)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(.leading, 78)
+                .padding(.vertical, 3)
+        } else {
+            HStack(spacing: 0) {
+                Text(number(line.kind == .added ? nil : line.oldNumber)).frame(width: 34, alignment: .trailing)
+                Text(number(line.kind == .removed ? nil : line.newNumber)).frame(width: 34, alignment: .trailing)
+                Text(sign(line.kind)).frame(width: 18)
+                    .foregroundStyle(line.kind == .added ? CodeTheme.added : CodeTheme.removed)
+                Text(line.text.isEmpty ? " " : line.text)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, 10)
+            }
+            .font(.system(.caption, design: .monospaced))
+            .foregroundStyle(line.kind == .same ? Color.secondary : Color.primary)
+            .padding(.vertical, 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(background(line.kind))
+        }
+    }
+
+    private func number(_ value: Int?) -> String { value.map(String.init) ?? "" }
+
+    private func sign(_ kind: LineDiff.Kind) -> String {
+        switch kind {
+        case .added: return "+"
+        case .removed: return "−"
+        default: return ""
+        }
+    }
+
+    private func background(_ kind: LineDiff.Kind) -> Color {
+        switch kind {
+        case .added: return CodeTheme.added.opacity(0.14)
+        case .removed: return CodeTheme.removed.opacity(0.14)
+        default: return .clear
+        }
+    }
+
+    private func accessibilityText(_ lines: [LineDiff.Line]) -> String {
+        let counts = LineDiff.counts(lines)
+        return "Changes to \((diff.path as NSString).lastPathComponent): \(counts.added) lines added, \(counts.removed) removed"
     }
 }
 
@@ -911,7 +1076,7 @@ struct CodeBlockView: View {
             .padding(.vertical, 5)
             .background(Color.secondary.opacity(0.07))
             ScrollView(.horizontal) {
-                Text(shown)
+                Text(CodeTheme.highlighted(shown, language: language))
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: true)
@@ -933,6 +1098,64 @@ struct CodeBlockView: View {
     private var shown: String {
         guard isLong, !expanded else { return code }
         return code.split(separator: "\n", omittingEmptySubsequences: false).prefix(Self.foldLines).joined(separator: "\n")
+    }
+}
+
+/// Colours for code: SkyDock's sky for type names, and four more that keep 4.5:1 against the
+/// code block in Light and Dark Mode.
+enum CodeTheme {
+    private final class Entry {
+        let text: AttributedString
+        init(_ text: AttributedString) { self.text = text }
+    }
+
+    private static let cache: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 200
+        return cache
+    }()
+
+    static func highlighted(_ code: String, language: String) -> AttributedString {
+        let key = (language + "\u{0}" + code) as NSString
+        if let hit = cache.object(forKey: key) { return hit.text }
+        guard let segments = SyntaxHighlighter.segments(code, language: language) else { return AttributedString(code) }
+        var text = AttributedString()
+        for segment in segments {
+            var piece = AttributedString(segment.text)
+            if let kind = segment.kind { piece.foregroundColor = color(for: kind) }
+            text += piece
+        }
+        cache.setObject(Entry(text), forKey: key)
+        return text
+    }
+
+    static func color(for kind: SyntaxHighlighter.Kind) -> Color {
+        switch kind {
+        case .keyword: return keyword
+        case .string: return string
+        case .comment: return comment
+        case .number: return number
+        case .type: return type
+        }
+    }
+
+    private static let keyword = dynamic(dark: 0xC79BFF, light: 0x7A35C8)
+    private static let string = dynamic(dark: 0x8FD694, light: 0x2B7A31)
+    private static let comment = dynamic(dark: 0x8E96A3, light: 0x5F6673)
+    private static let number = dynamic(dark: 0xF2B279, light: 0xA65200)
+    private static let type = dynamic(dark: 0x6FB8FF, light: 0x1C64C2)
+    /// Added and removed lines in a diff.
+    static let added = dynamic(dark: 0x5FD37A, light: 0x1F7A35)
+    static let removed = dynamic(dark: 0xFF7B72, light: 0xC2271D)
+
+    private static func dynamic(dark: UInt32, light: UInt32) -> Color {
+        func rgb(_ hex: UInt32) -> NSColor {
+            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            rgb(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        })
     }
 }
 

@@ -200,7 +200,8 @@ final class QuickAskModel: ObservableObject {
             Capture `self` weakly and keep the token to remove it:
 
             ```swift
-            token = center.addObserver(forName: .didSync, object: nil, queue: .main) { [weak self] _ in
+            token = center.addObserver(forName: .didSync, object: nil,
+                                       queue: .main) { [weak self] _ in
                 self?.reload()
             }
             ```

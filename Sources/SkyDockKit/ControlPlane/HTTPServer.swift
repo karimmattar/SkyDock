@@ -86,6 +86,45 @@ public struct HTTPResponse: Sendable {
     }
 }
 
+/// Answers one request: either one whole response, or a streamed one (Server-Sent Events,
+/// chunked). Exactly one of `send` or `startStream` takes effect; `finish` ends a stream.
+public protocol HTTPResponseWriter: AnyObject {
+    /// Sends a complete response and closes the connection.
+    func send(_ response: HTTPResponse)
+    /// Sends the status line and headers of a chunked response. False if the client is gone or
+    /// an answer was already sent.
+    @discardableResult func startStream(status: Int, headers: [(String, String)]) -> Bool
+    /// Sends one chunk. False once the client has gone away: stop producing.
+    @discardableResult func write(_ data: Data) -> Bool
+    /// Ends the stream (or, before any answer, sends an empty 500) and closes the connection.
+    func finish()
+}
+
+extension HTTPResponse {
+    /// The head of a chunked response: no `Content-Length`; the body ends with a zero chunk.
+    static func streamHead(status: Int, headers: [(String, String)]) -> Data {
+        var head = "HTTP/1.1 \(status) \(reason(status))\r\n"
+        for (name, value) in headers {
+            let clean = value.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+            head += "\(name): \(clean)\r\n"
+        }
+        head += "Transfer-Encoding: chunked\r\n"
+        head += "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+        return Data(head.utf8)
+    }
+
+    /// One chunk of a chunked body.
+    static func chunk(_ data: Data) -> Data {
+        var out = Data(String(data.count, radix: 16).utf8)
+        out.append(contentsOf: [13, 10])
+        out.append(data)
+        out.append(contentsOf: [13, 10])
+        return out
+    }
+
+    static let lastChunk = Data("0\r\n\r\n".utf8)
+}
+
 public enum HTTPParseError: Error, Equatable {
     case malformed
     case headersTooLarge
@@ -140,25 +179,33 @@ public enum HTTPRequestParser {
 /// it's given; the MCP endpoint always uses 127.0.0.1.
 public final class HTTPServer: @unchecked Sendable {
     public typealias Handler = (HTTPRequest, @escaping (HTTPResponse) -> Void) -> Void
+    /// A handler that may stream its answer.
+    public typealias StreamingHandler = (HTTPRequest, HTTPResponseWriter) -> Void
 
     public let host: String
     public private(set) var port: UInt16
     public let maxBodyBytes: Int
     public let readTimeout: Double
-    private let handler: Handler
+    private let handler: StreamingHandler
     private let slots: DispatchSemaphore
     private let lock = NSLock()
     private var source: DispatchSourceRead?
     private let acceptQueue = DispatchQueue(label: "app.skydock.http.accept")
     private let clientQueue = DispatchQueue(label: "app.skydock.http.client", attributes: .concurrent)
 
+    public convenience init(host: String = "127.0.0.1", port: UInt16, maxBodyBytes: Int = 4 * 1_048_576, readTimeout: Double = 10,
+                            maxConnections: Int = 32, handler: @escaping Handler) {
+        self.init(host: host, port: port, maxBodyBytes: maxBodyBytes, readTimeout: readTimeout, maxConnections: maxConnections,
+                  streamingHandler: { request, writer in handler(request) { writer.send($0) } })
+    }
+
     public init(host: String = "127.0.0.1", port: UInt16, maxBodyBytes: Int = 4 * 1_048_576, readTimeout: Double = 10,
-                maxConnections: Int = 32, handler: @escaping Handler) {
+                maxConnections: Int = 32, streamingHandler: @escaping StreamingHandler) {
         self.host = host
         self.port = port
         self.maxBodyBytes = maxBodyBytes
         self.readTimeout = readTimeout
-        self.handler = handler
+        self.handler = streamingHandler
         self.slots = DispatchSemaphore(value: max(1, maxConnections))
     }
 
@@ -263,16 +310,11 @@ public final class HTTPServer: @unchecked Sendable {
     private func serve(_ fd: Int32) {
         // The response is written, the socket closed and the slot given back exactly once,
         // whatever the handler does.
-        let once = ResponseOnce()
-        let finish: (HTTPResponse) -> Void = { [slots] response in
-            guard once.claim() else { return }
-            _ = JSONRPCPeer.writeAll(fd, response.serialized())
-            close(fd)
-            slots.signal()
-        }
+        let writer = SocketResponseWriter(fd: fd, slots: slots)
+        let finish: (HTTPResponse) -> Void = { writer.send($0) }
         do {
             let request = try readRequest(fd, deadline: Date().addingTimeInterval(readTimeout))
-            handler(request, finish)
+            handler(request, writer)
         } catch let error as HTTPParseError {
             let status: Int
             switch error {
@@ -285,10 +327,7 @@ public final class HTTPServer: @unchecked Sendable {
             }
             finish(.text(status, HTTPResponse.reason(status)))
         } catch {
-            if once.claim() {
-                close(fd)
-                slots.signal()
-            }
+            writer.abandon()
         }
     }
 
@@ -347,16 +386,83 @@ public final class HTTPServer: @unchecked Sendable {
     }
 }
 
-/// Lets exactly one caller through.
-final class ResponseOnce: @unchecked Sendable {
+/// Writes one connection's answer: a whole response, or a chunked stream. The socket is closed
+/// and the connection slot given back exactly once, however the handler ends.
+final class SocketResponseWriter: HTTPResponseWriter, @unchecked Sendable {
+    private let fd: Int32
+    private let slots: DispatchSemaphore
     private let lock = NSLock()
-    private var used = false
+    private enum State { case waiting, streaming, closed }
+    private var state = State.waiting
 
-    func claim() -> Bool {
+    init(fd: Int32, slots: DispatchSemaphore) {
+        self.fd = fd
+        self.slots = slots
+    }
+
+    // A handler that drops the writer without answering still frees the connection.
+    deinit { finish() }
+
+    func send(_ response: HTTPResponse) {
         lock.lock()
         defer { lock.unlock() }
-        if used { return false }
-        used = true
+        guard state == .waiting else { return }
+        _ = JSONRPCPeer.writeAll(fd, response.serialized())
+        closeLocked()
+    }
+
+    func startStream(status: Int, headers: [(String, String)]) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard state == .waiting else { return false }
+        state = .streaming
+        // A slow reader gets longer than a whole answer would, but not forever.
+        HTTPServer.setSendTimeout(fd, seconds: 30)
+        guard JSONRPCPeer.writeAll(fd, HTTPResponse.streamHead(status: status, headers: headers)) else {
+            closeLocked()
+            return false
+        }
         return true
+    }
+
+    func write(_ data: Data) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard state == .streaming else { return false }
+        guard !data.isEmpty else { return true }
+        guard JSONRPCPeer.writeAll(fd, HTTPResponse.chunk(data)) else {
+            closeLocked()
+            return false
+        }
+        return true
+    }
+
+    func finish() {
+        lock.lock()
+        defer { lock.unlock() }
+        switch state {
+        case .waiting:
+            _ = JSONRPCPeer.writeAll(fd, HTTPResponse.text(500, "No answer").serialized())
+            closeLocked()
+        case .streaming:
+            _ = JSONRPCPeer.writeAll(fd, HTTPResponse.lastChunk)
+            closeLocked()
+        case .closed:
+            break
+        }
+    }
+
+    /// Closes without answering (the request couldn't be read).
+    func abandon() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard state != .closed else { return }
+        closeLocked()
+    }
+
+    private func closeLocked() {
+        state = .closed
+        close(fd)
+        slots.signal()
     }
 }

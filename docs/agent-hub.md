@@ -86,7 +86,7 @@ beside it. Terminal opens with the agent's own sign-in (`claude /login`, `codex 
 ### Subscription or API key
 
 Have both a plan (your Claude, ChatGPT or Google sign-in) and an API key? Once a key is saved,
-two menus appear under that agent:
+two menus appear under that agent (Claude always has them, for the gateway):
 
 | Menu | Choose |
 |---|---|

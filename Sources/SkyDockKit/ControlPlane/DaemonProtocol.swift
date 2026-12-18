@@ -95,6 +95,9 @@ public enum DaemonMethod {
     public static let sessionsGet = "sessions.get"
     public static let sessionsCreate = "sessions.create"
     public static let sessionsPrompt = "sessions.prompt"
+    /// A chat with a model answers its last message again (the new answer replaces the old one
+    /// in what it remembers).
+    public static let sessionsRegenerate = "sessions.regenerate"
     public static let sessionsCancel = "sessions.cancel"
     public static let sessionsDelete = "sessions.delete"
     public static let sessionsArchive = "sessions.archive"

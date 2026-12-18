@@ -317,10 +317,18 @@ public final class Store: @unchecked Sendable {
         var values: [SQLiteDatabase.Value] = []
         if !includeArchived { sql += " AND archived = 0" }
         if let query, !query.isEmpty {
-            sql += " AND (title LIKE ? ESCAPE '\\' OR workspace_path LIKE ? ESCAPE '\\' OR last_message LIKE ? ESCAPE '\\')"
+            // The conversation too: your messages and the answers.
+            sql += " AND (title LIKE ? ESCAPE '\\' OR workspace_path LIKE ? ESCAPE '\\' OR last_message LIKE ? ESCAPE '\\'"
+                + " OR id IN (SELECT session_id FROM session_events WHERE kind IN ('user_prompt','text_chunk')"
+                + " AND payload_json LIKE ? ESCAPE '\\'))"
             let escaped = query.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
                 .replacingOccurrences(of: "_", with: "\\_")
             values += Array(repeating: .text("%\(escaped)%"), count: 3)
+            // Stored as JSON: quotes, backslashes and line breaks in the query are escaped there too.
+            let jsonText = String(JSONValue.string(query).compactText.dropFirst().dropLast())
+            let escapedJSON = jsonText.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_")
+            values.append(.text("%\(escapedJSON)%"))
         }
         if let provider {
             sql += " AND provider = ?"

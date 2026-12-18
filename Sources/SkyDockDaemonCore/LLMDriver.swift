@@ -43,11 +43,9 @@ final class LLMDriver: AgentDriver {
         let model = chat.model.flatMap { $0.isEmpty ? nil : $0 } ?? GatewayChat.defaultModel
         // The prompt was recorded before the turn started: the history is everything before it.
         let events: [SessionEvent] = await DaemonQueue.run {
-            var events = (try? self.store.recentEvents(sessionID: chatID, limit: Self.historyEvents)) ?? []
-            if let last = events.lastIndex(where: { $0.kind == .userPrompt }) { events.removeSubrange(last...) }
-            return events
+            (try? self.store.recentEvents(sessionID: chatID, limit: Self.historyEvents)) ?? []
         }
-        let history = GatewayChat.history(events)
+        let history = GatewayChat.history(beforeLastPrompt: events)
         let files = attachments.map(GatewayChat.read)
         // A fork that couldn't copy its history sends the conversation along instead.
         let messages = GatewayChat.messages(system: GatewayChat.systemPrompt(), history: history,

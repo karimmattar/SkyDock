@@ -39,6 +39,7 @@ final class AppServices: ObservableObject {
     lazy var router = CommandRouter(services: self)
     lazy var commandBar = CommandBarController(services: self)
     lazy var hubWindow = HubWindowController(services: self)
+    lazy var quickAsk = QuickAskController(services: self)
     private(set) var coordinator: ScreenCoordinator?
     private var ipcServer: UnixSocketServer?
     private var cancellables = Set<AnyCancellable>()
@@ -128,6 +129,7 @@ final class AppServices: ObservableObject {
             case .allowOnce: self.hub.respondToFront(.allowOnce)
             case .allowSession: self.hub.respondToFront(.allowSession)
             case .deny: self.hub.respondToFront(.deny)
+            case .quickAsk: self.showQuickAsk()
             }
         }
         hotkeys.automationHandler = { [weak self] id in
@@ -206,7 +208,9 @@ final class AppServices: ObservableObject {
         if old.toggleHotkey != new.toggleHotkey || old.toggleHotkeyEnabled != new.toggleHotkeyEnabled
             || old.clipboardHotkey != new.clipboardHotkey || old.clipboardHotkeyEnabled != new.clipboardHotkeyEnabled
             || old.commandBarHotkey != new.commandBarHotkey || old.commandBarHotkeyEnabled != new.commandBarHotkeyEnabled
-            || old.plainPasteHotkey != new.plainPasteHotkey || old.plainPasteHotkeyEnabled != new.plainPasteHotkeyEnabled {
+            || old.plainPasteHotkey != new.plainPasteHotkey || old.plainPasteHotkeyEnabled != new.plainPasteHotkeyEnabled
+            || old.quickAskHotkey != new.quickAskHotkey || old.quickAskHotkeyEnabled != new.quickAskHotkeyEnabled
+            || old.agentHubEnabled != new.agentHubEnabled {
             registerHotkeys(new)
         }
         if old.replaceSystemHUD != new.replaceSystemHUD || old.showVolumeHUD != new.showVolumeHUD
@@ -264,6 +268,8 @@ final class AppServices: ObservableObject {
         hotkeys.register(.clipboard, combo: prefs.clipboardHotkeyEnabled ? prefs.clipboardHotkey : nil)
         hotkeys.register(.commandBar, combo: prefs.commandBarHotkeyEnabled ? prefs.commandBarHotkey : nil)
         hotkeys.register(.plainPaste, combo: prefs.plainPasteHotkeyEnabled ? prefs.plainPasteHotkey : nil)
+        // Quick Ask answers through the agent service's gateway: only while Agents is on.
+        hotkeys.register(.quickAsk, combo: prefs.agentHubEnabled && prefs.quickAskHotkeyEnabled ? prefs.quickAskHotkey : nil)
     }
 
     private func updateApprovalHotkeys() {
@@ -300,6 +306,18 @@ final class AppServices: ObservableObject {
         }
         dock.collapse()
         commandBar.show(query: query, fromLink: fromLink)
+    }
+
+    /// Opens Quick Ask under the notch; pressing the shortcut again closes it.
+    func showQuickAsk() {
+        guard settings.prefs.agentHubEnabled else { return }
+        if quickAsk.isVisible {
+            quickAsk.hide()
+            return
+        }
+        if commandBar.isVisible { commandBar.hide() }
+        dock.collapse()
+        quickAsk.show()
     }
 
     private func observeMenus() {

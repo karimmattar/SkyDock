@@ -883,6 +883,12 @@ final class AgentHub: ObservableObject {
         call(DaemonMethod.sessionsCancel, ["id": .string(chat.id)], completion: reportFailure("Couldn't stop the chat"))
     }
 
+    /// A chat with a model answers its last message again.
+    func regenerate(_ chat: ChatSession) {
+        call(DaemonMethod.sessionsRegenerate, ["id": .string(chat.id)], timeout: 60,
+             completion: reportFailure("Couldn't make a new answer"))
+    }
+
     func delete(_ chat: ChatSession) {
         chats.removeAll { $0.id == chat.id }
         updateIsland()

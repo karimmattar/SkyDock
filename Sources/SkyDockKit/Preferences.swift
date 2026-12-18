@@ -271,6 +271,11 @@ public struct Preferences: Codable, Equatable {
     /// Pastes the clipboard as plain text into the front app (needs Accessibility).
     public var plainPasteHotkey = KeyCombo(keyCode: 9, modifiers: KeyCombo.control | KeyCombo.option | KeyCombo.shift)
     public var plainPasteHotkeyEnabled = false
+    /// Quick Ask: a question to a model through the gateway from any app (with the Agent Hub on).
+    public var quickAskHotkey = KeyCombo(keyCode: 0, modifiers: KeyCombo.control | KeyCombo.option)
+    public var quickAskHotkeyEnabled = true
+    /// The gateway model Quick Ask uses: `skydock/auto`, a route, or `provider/model`.
+    public var quickAskModel = "skydock/auto"
 
     // Keep awake
     public var awakeKeepsDisplayOn = true

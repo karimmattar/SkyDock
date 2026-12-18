@@ -112,6 +112,8 @@ public struct TranscriptBuilder: Equatable, Sendable {
     public private(set) var liveThought = ""
     /// The last event applied; older or repeated events are ignored.
     public private(set) var lastSeq = -1
+    /// Where a chat with a model answered the same message again.
+    public static let regeneratedNote = "↻ New answer"
 
     public init() {}
 
@@ -149,6 +151,9 @@ public struct TranscriptBuilder: Equatable, Sendable {
             let text = payload["text"]?.stringValue ?? ""
             if let meta = payload["handoff"], meta.objectValue != nil {
                 items.append(TranscriptItem(id: id, content: .handoff(HandoffNote(json: meta), text: text), date: event.ts))
+            } else if payload["regenerate"]?.boolValue == true {
+                // The same message sent again for a new answer: a note, not a second bubble.
+                items.append(TranscriptItem(id: id, content: .info(Self.regeneratedNote), date: event.ts))
             } else {
                 items.append(TranscriptItem(id: id, content: .user(text: text, attachments: names), date: event.ts))
             }

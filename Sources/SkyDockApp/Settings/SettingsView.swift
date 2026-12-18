@@ -1013,6 +1013,13 @@ struct ShortcutSettings: View {
                         Toggle("Open the Command Bar", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
                     }
                 }
+                SettingRow(title: "Quick Ask", subtitle: "Ask a model through your Gateway from any app, with the text you selected. Needs Agents turned on; reading the selection needs Accessibility.") {
+                    HStack {
+                        KeyRecorder(combo: $settings.prefs.quickAskHotkey)
+                        Toggle("Quick Ask", isOn: $settings.prefs.quickAskHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                    }
+                }
+                .disabled(!settings.prefs.agentHubEnabled)
                 SettingRow(title: "Paste as plain text", subtitle: "Pastes without formatting and keeps the original on the clipboard. Needs Accessibility.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.plainPasteHotkey)

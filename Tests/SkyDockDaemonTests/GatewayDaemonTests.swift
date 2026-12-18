@@ -163,6 +163,17 @@ struct GatewayDaemonTests {
         #expect(details["usage"]?["contextTokens"]?.intValue == 24)
         #expect((details["usage"]?["costAmount"]?.doubleValue ?? 0) > 47)
 
+        // A new answer to the last message replaces the old one in what the model is sent.
+        try await test.call(DaemonMethod.sessionsRegenerate, ["id": .string(chat.id)])
+        #expect(try await test.eventually {
+            (try await test.wait(chat.id))["answer"]?.stringValue == "Answer 3."
+        })
+        let again = seen.value.last?["messages"]?.arrayValue ?? []
+        #expect(again.map { $0["role"]?.stringValue ?? "" } == ["system", "user", "assistant", "user"])
+        #expect(again.last?["content"]?.stringValue == "Second question")
+        let prompts = try await test.events(chat.id).filter { $0.kind == .userPrompt }
+        #expect(prompts.last?.payload["regenerate"]?.boolValue == true)
+
         // Switching models needs no live session; permission modes don't apply.
         try await test.call(DaemonMethod.sessionsSetModel, ["id": .string(chat.id), "model": "fake/fake-1"])
         let switched = try (try await test.call(DaemonMethod.sessionsGet, ["id": .string(chat.id)]))["session"]!.decode(ChatSession.self)

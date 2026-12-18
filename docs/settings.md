@@ -148,6 +148,7 @@ Add, edit, reorder and remove actions. [More about Quick Actions →](quick-acti
 | Open clipboard history | <kbd>⌃⌥V</kbd> |
 | Open the [Command Bar](command-bar.md) | <kbd>⌃⌥K</kbd> |
 | Paste as plain text | <kbd>⌃⌥⇧V</kbd>, off until you switch it on |
+| [Quick Ask](agent-hub.md#quick-ask-from-any-app) | <kbd>⌃⌥A</kbd>, while Agents is on |
 
 To change one:
 1. Click it.
@@ -155,7 +156,8 @@ To change one:
    <kbd>⇧</kbd> is optional. Press <kbd>Esc</kbd> to cancel.
 
 Each shortcut has its own on/off switch. Only **Paste as plain text** needs a permission
-(Accessibility), because it presses <kbd>⌘V</kbd> for you.
+(Accessibility), because it presses <kbd>⌘V</kbd> for you. **Quick Ask** uses Accessibility,
+when you allow it, to read the text you selected.
 
 ## Permissions
 

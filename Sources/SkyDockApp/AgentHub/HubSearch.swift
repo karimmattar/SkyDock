@@ -38,7 +38,7 @@ struct HubSearchSheet: View {
     }
 
     private var commands: [Item] {
-        let all: [Item] = [
+        var all: [Item] = [
             Item(id: "new-chat", title: "New Chat", detail: "Ask a model or give an agent a task", symbol: "square.and.pencil",
                  shortcut: "⌘N") {
                 model.section = .chats
@@ -66,6 +66,12 @@ struct HubSearchSheet: View {
                 services.openSettings(.agentHub)
             },
         ]
+        if let chat = hub.chats.first(where: { $0.id == model.selectedChatID }), chat.hasFolder, chat.transport == .acp {
+            all.insert(Item(id: "project", title: "Project Settings…", detail: "Instructions and defaults for \(chat.projectName)",
+                            symbol: "folder.badge.gearshape") {
+                model.project = ProjectRef(path: chat.workspacePath)
+            }, at: 2)
+        }
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return all }
         return all.filter { $0.title.range(of: words, options: [.caseInsensitive, .diacriticInsensitive]) != nil }

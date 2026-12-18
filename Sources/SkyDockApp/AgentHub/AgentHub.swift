@@ -71,6 +71,8 @@ final class AgentHub: ObservableObject {
     /// SkyDock installs and updates the agents' adapters by itself (Settings → Agent Hub).
     @Published private(set) var autoInstallAdapters = true
     @Published private(set) var automations: [HubAutomation] = []
+    /// Project settings by folder (see `ProjectSettings`).
+    @Published private(set) var projects: [String: ProjectSettings] = [:]
     /// Bumped when MCP servers, profiles or remote agents change, so settings reload them.
     @Published private(set) var configVersion = 0
     /// Goes up with each request the LLM gateway answers, for its Settings page.
@@ -250,6 +252,7 @@ final class AgentHub: ObservableObject {
             self.reloadChats()
             self.reloadProviders()
             self.reloadAutomations()
+            self.reloadProjects()
             self.configVersion += 1
             self.frontChanged()
             self.updateIsland()
@@ -347,6 +350,36 @@ final class AgentHub: ObservableObject {
             guard let self, case let .success(value) = result else { return }
             self.automations = (value["automations"]?.arrayValue ?? []).compactMap(HubAutomation.init(json:))
             self.onAutomationsChanged?(self.automations)
+        }
+    }
+
+    func reloadProjects() {
+        call(DaemonMethod.projectsList) { [weak self] result in
+            guard let self, case let .success(value) = result else { return }
+            let list = (try? value["projects"]?.decode([ProjectSettings].self)) ?? []
+            self.projects = Dictionary(list.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
+        }
+    }
+
+    func project(for path: String) -> ProjectSettings? {
+        guard path.hasPrefix("/") else { return nil }
+        return projects[WorkspacePolicy.resolved(path)]
+    }
+
+    /// Saves a folder's project settings; the completion gets an error message, or nil.
+    func saveProject(_ project: ProjectSettings, completion: @escaping (String?) -> Void) {
+        guard let json = try? JSONValue(encoding: project) else {
+            completion("SkyDock couldn't save the project settings.")
+            return
+        }
+        call(DaemonMethod.projectsSet, ["project": json]) { [weak self] result in
+            switch result {
+            case .success:
+                self?.reloadProjects()
+                completion(nil)
+            case let .failure(error):
+                completion(AgentHub.message(for: error))
+            }
         }
     }
 
@@ -644,6 +677,7 @@ final class AgentHub: ObservableObject {
                                   models: $0 == .claude ? Self.demoModels : [], adapter: adapter,
                                   installHint: ProviderCatalog.profile(for: $0).installHint)
         }
+        projects = [Self.demoProject.path: Self.demoProject]
         demoResponder = Self.demoResponses(chats: chats, request: pending.first ?? Self.demoRequest(chats[0].id), now: now)
         updateIsland()
         if finished {
@@ -653,6 +687,11 @@ final class AgentHub: ObservableObject {
     }
 
     static let demoGatewayChatID = "demo-gateway-chat"
+
+    static let demoProject = ProjectSettings(
+        path: "/Users/dev/web-dashboard",
+        instructions: "Use pnpm, not npm. Run `pnpm test` before you say you're done.\nKeep components in src/components, one per file, with a story next to each.\nAsk before adding a dependency.",
+        provider: .claude, model: "sonnet", permissionMode: "acceptEdits")
 
     private static func demoRequest(_ sessionID: String) -> PermissionRequest {
         PermissionRequest(id: "demo-request", sessionID: sessionID, provider: .claude, project: "web-dashboard",

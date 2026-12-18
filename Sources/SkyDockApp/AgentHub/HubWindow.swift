@@ -23,6 +23,8 @@ final class HubWindowModel: ObservableObject {
     @Published var startFocus = 0
     /// The ⌘K search is open.
     @Published var searching = false
+    /// A folder's project settings, when open.
+    @Published var project: ProjectRef?
 }
 
 struct NewChatDraft: Identifiable {
@@ -150,6 +152,9 @@ struct HubWindowView: View {
         }
         .sheet(isPresented: $model.searching) {
             HubSearchSheet(model: model, hub: hub, services: services)
+        }
+        .sheet(item: $model.project) { ref in
+            ProjectSettingsSheet(path: ref.path, hub: hub) { model.project = nil }
         }
         .sheet(item: $model.newChat) { draft in
             NewChatSheet(draft: draft, hub: hub) { created in
@@ -486,6 +491,9 @@ struct HubSidebar: View {
         Divider()
         if chat.hasFolder {
             Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)]) }
+            if chat.transport == .acp {
+                Button("Project Settings…") { model.project = ProjectRef(path: chat.workspacePath) }
+            }
         }
         Button("Copy Chat ID") {
             NSPasteboard.general.clearContents()

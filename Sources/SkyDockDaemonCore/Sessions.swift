@@ -431,6 +431,12 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !attachments.isEmpty else { throw AgentError.invalid("Write a prompt first.") }
         let driver = try driver(for: chat)
+        // A chat's first message in a project folder carries the project's instructions (the
+        // agent gets them; the transcript shows the message as written).
+        var firstTurn = false
+        update(chatID) { r in firstTurn = r.nextSeq == 0 }
+        let preamble = firstTurn && chat.hasFolder ? (try? store.project(path: chat.workspacePath))?.promptPreamble : nil
+        let sent = preamble.map { trimmed.isEmpty ? $0 : $0 + "\n\n" + trimmed } ?? trimmed
         update(chatID) { r in
             r.turnActive = true
             r.cancelRequested = false
@@ -474,7 +480,7 @@ public final class SessionManager: ChatEventSink, @unchecked Sendable {
                 }
                 let cancelled = await DaemonQueue.run { self?.runtimes[chatID]?.cancelRequested ?? true }
                 if !cancelled {
-                    stopReason = try await driver.prompt(prepared, text: trimmed, attachments: attachments, context: context)
+                    stopReason = try await driver.prompt(prepared, text: sent, attachments: attachments, context: context)
                 }
             } catch {
                 failure = (error as? AgentError)?.description ?? "\(error)"

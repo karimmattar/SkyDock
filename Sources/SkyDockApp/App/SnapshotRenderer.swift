@@ -238,6 +238,11 @@ enum SnapshotRenderer {
                     appearance: window.dark ? .darkAqua : .aqua)
         }
         hubDefaults.removePersistentDomain(forName: "app.skydock.snapshots.hub")
+        // A folder's project settings.
+        let projectSheet = ProjectSettingsSheet(path: AgentHub.demoProject.path, hub: services.hub) {}
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(projectSheet, size: fittingSize(of: projectSheet, width: 520),
+                to: directory.appendingPathComponent("82-hub-project.png"))
         // ⌘K: recent chats and commands.
         let search = HubSearchSheet(model: HubWindowModel(), hub: services.hub, services: services)
             .environmentObject(services.settings)
@@ -362,7 +367,7 @@ enum SnapshotRenderer {
         // too long to type-check, and the build fails.
         var rendered: Int = scenarios.count + sheets.count + tourCount
         rendered += SettingsSection.allCases.count + 1
-        rendered += bars.count + desktopBars + hubWindows.count + 4
+        rendered += bars.count + desktopBars + hubWindows.count + 5
         print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 

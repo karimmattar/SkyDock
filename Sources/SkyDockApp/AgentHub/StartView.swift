@@ -103,10 +103,12 @@ struct HubStartView: View {
             return "\(targetName) answers through your gateway\(first.map { " (\($0) first)" } ?? ""). No folder, no tools."
         case let .agent(provider):
             guard !folder.isEmpty else { return "Choose the folder \(provider.displayName) works in." }
-            let mode = ProviderCatalog.profile(for: provider).knownModes
-                .first { $0.id == ProviderCatalog.defaultMode(for: provider) }
+            let project = hub.project(for: (folder as NSString).expandingTildeInPath)
+            let modeID = project?.defaults(for: provider).permissionMode ?? ProviderCatalog.defaultMode(for: provider)
+            let mode = ProviderCatalog.profile(for: provider).knownModes.first { $0.id == modeID }
             let asks = mode?.isUnrestricted == true ? "works without asking" : "asks before it edits files or runs commands"
-            return "\(provider.displayName) works in \((folder as NSString).lastPathComponent) and \(asks)."
+            let follows = project?.promptPreamble != nil ? " It gets this project's instructions." : ""
+            return "\(provider.displayName) works in \((folder as NSString).lastPathComponent) and \(asks).\(follows)"
         }
     }
 
@@ -197,6 +199,10 @@ struct HubStartView: View {
             }
             if !recentFolders.isEmpty { Divider() }
             Button("Choose…", action: chooseFolder)
+            if !folder.isEmpty {
+                Divider()
+                Button("Project Settings…") { model.project = ProjectRef(path: (folder as NSString).expandingTildeInPath) }
+            }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "folder")
@@ -281,7 +287,15 @@ struct HubStartView: View {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        folder = url.path
+        pick(folder: url.path)
+    }
+
+    /// A folder whose project names an agent switches to it, unless you picked one yourself.
+    private func pick(folder path: String) {
+        folder = path
+        if !chosen, let provider = hub.project(for: (path as NSString).expandingTildeInPath)?.provider {
+            target = .agent(provider)
+        }
     }
 
     private func send() {

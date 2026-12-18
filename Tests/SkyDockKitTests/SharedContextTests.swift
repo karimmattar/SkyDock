@@ -191,3 +191,26 @@ import Testing
         _ = WorkspacePolicy.resolved(root + "/ws/a/file")
     }
 }
+
+@Suite struct ProjectSettingsTests {
+    @Test func instructionsAndDefaults() throws {
+        var project = ProjectSettings(path: "/Users/dev/web", instructions: "  Use pnpm, not npm.\n ", provider: .claude,
+                                      model: " opus ", permissionMode: "acceptEdits")
+        #expect(!project.isEmpty && project.name == "web")
+        #expect(project.promptPreamble?.contains("instructions for the web project") == true)
+        #expect(project.promptPreamble?.contains("\n\nUse pnpm, not npm.\n\n") == true)
+        #expect(project.defaults(for: .claude) == ("opus", "acceptEdits"))
+        #expect(project.defaults(for: .gpt) == (nil, nil))
+        project.provider = nil
+        #expect(project.defaults(for: .claude) == (nil, nil))
+        project.instructions = String(repeating: "x", count: ProjectSettings.maxInstructions + 50)
+        #expect(project.cleanedInstructions.count == ProjectSettings.maxInstructions)
+        #expect(ProjectSettings(path: "/p", instructions: " \n").isEmpty && ProjectSettings(path: "/p").promptPreamble == nil)
+
+        // A client may send only some fields.
+        let sent = try (["path": "/p", "provider": "codex"] as JSONValue).decode(ProjectSettings.self)
+        #expect(sent.provider == .gpt && sent.instructions.isEmpty && sent.model == nil)
+        let back = try JSONValue(encoding: sent).decode(ProjectSettings.self)
+        #expect(back.provider == .gpt && back.path == "/p")
+    }
+}

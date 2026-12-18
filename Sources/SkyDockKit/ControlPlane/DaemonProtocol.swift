@@ -98,6 +98,10 @@ public enum DaemonMethod {
     /// A chat with a model answers its last message again (the new answer replaces the old one
     /// in what it remembers).
     public static let sessionsRegenerate = "sessions.regenerate"
+    /// A folder's project settings (`path`); `projects.set` saves them (empty settings remove them).
+    public static let projectsGet = "projects.get"
+    public static let projectsSet = "projects.set"
+    public static let projectsList = "projects.list"
     public static let sessionsCancel = "sessions.cancel"
     public static let sessionsDelete = "sessions.delete"
     public static let sessionsArchive = "sessions.archive"

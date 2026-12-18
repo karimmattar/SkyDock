@@ -110,6 +110,7 @@ WINDOW_IMAGES = {
     "66-command-bar-search": "command-bar-search",
     "67-command-bar-convert-dark": "command-bar-convert",
     "81-hub-search": "agents-search",
+    "82-hub-project": "agents-project",
     "91-hub-chat-dark": "agents-window-chat",
     "92-hub-automation": "agents-window-automation",
     "93-hub-new-chat": "agents-new-chat",

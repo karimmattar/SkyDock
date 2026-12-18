@@ -834,6 +834,25 @@ public final class Daemon: @unchecked Sendable {
             }
             return ["ok": true]
 
+        // MARK: Projects
+        case DaemonMethod.projectsGet:
+            let path = WorkspacePolicy.resolved(try params.requiredString("path"))
+            return try await DaemonQueue.run {
+                ["project": try self.store.project(path: path).map { try self.encode($0) } ?? .null]
+            }
+
+        case DaemonMethod.projectsList:
+            return try await DaemonQueue.run { ["projects": try self.encode(try self.store.projects())] }
+
+        case DaemonMethod.projectsSet:
+            var project = try (params["project"] ?? params).decode(ProjectSettings.self)
+            guard project.path.hasPrefix("/") else { throw AgentError.invalid("A project is a folder: give its full path.") }
+            project.path = WorkspacePolicy.resolved(project.path)
+            project.instructions = project.cleanedInstructions
+            project.updatedAt = Date()
+            try await DaemonQueue.run { try self.store.saveProject(project) }
+            return ["project": project.isEmpty ? .null : try encode(project)]
+
         // MARK: Secrets
         case DaemonMethod.secretsList:
             let providerKeys: [JSONValue] = AgentProvider.allCases.map { provider in
@@ -1154,16 +1173,21 @@ public final class Daemon: @unchecked Sendable {
                                    provider: GatewayChat.family(forModel: wanted, in: self.gateway.config), transport: .llm,
                                    workspacePath: "", model: wanted, origin: origin, customTitle: title != nil)
             } else {
-                guard let provider else { throw AgentError.invalid("provider must be claude, gpt, gemini or antigravity") }
                 guard workspace.hasPrefix("/") else { throw AgentError.invalid("Choose the folder to work in.") }
+                // The folder's project settings: its agent when none is named, then its model and permissions.
+                let project = transport == .acp ? (try? self.store.project(path: WorkspacePolicy.resolved(workspace))) : nil
+                guard let provider = provider ?? project?.provider else {
+                    throw AgentError.invalid("provider must be claude, gpt, gemini or antigravity")
+                }
+                let projectDefaults = project?.defaults(for: provider) ?? (model: nil, permissionMode: nil)
                 let settings = try? self.store.providerSettings(provider)
-                let defaultMode = settings?.defaultMode ?? ProviderCatalog.defaultMode(for: provider)
+                let defaultMode = projectDefaults.permissionMode ?? settings?.defaultMode ?? ProviderCatalog.defaultMode(for: provider)
                 let profileID = params["mcpProfileId"]?.stringValue ?? (try? self.store.defaultMCPProfile())?.id
                 chat = ChatSession(title: title ?? (prompt.isEmpty ? "New chat" : ChatSession.title(fromPrompt: prompt)),
                                    provider: provider, transport: transport,
                                    workspacePath: WorkspacePolicy.resolved(workspace),
                                    permissionMode: transport == .a2a ? nil : (params["permissionMode"]?.stringValue ?? defaultMode),
-                                   model: transport == .a2a ? nil : (model ?? settings?.defaultModel),
+                                   model: transport == .a2a ? nil : (model ?? projectDefaults.model ?? settings?.defaultModel),
                                    mcpProfileID: profileID, origin: origin, a2aAgentID: a2aAgentID,
                                    customTitle: title != nil)
             }

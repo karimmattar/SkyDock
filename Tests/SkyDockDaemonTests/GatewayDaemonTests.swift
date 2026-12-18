@@ -20,6 +20,42 @@ struct GatewayDaemonTests {
         return port
     }
 
+    @Test func runsClaudeCodeThroughTheGateway() async throws {
+        let test = try TestDaemon(extraEnvironment: ["ANTHROPIC_API_KEY": "from-shell", "ANTHROPIC_BASE_URL": "https://elsewhere.example"])
+        try await test.call(DaemonMethod.secretsSet, ["name": "ANTHROPIC_API_KEY", "value": "saved-key"])
+        func spec(_ purpose: AgentPurpose) async throws -> AgentLaunchSpec {
+            try await DaemonQueue.run { try test.daemon.launchSpec(for: .claude, purpose: purpose) }
+        }
+        try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
+            provider: .claude, chatAuth: .gateway, automationAuth: .apiKey, gatewayModel: " skydock/smart "))])
+        let saved = try await test.call(DaemonMethod.providersSettings)["settings"]?.decode([ProviderSettings].self)
+        #expect(saved?.first { $0.provider == .claude }?.gatewayModel == "skydock/smart")
+
+        // The gateway's address is off: chats can't start, automations still use the key.
+        await #expect(throws: AgentError.self) { try await spec(.chat) }
+        #expect(try await spec(.automation).apiKey == "saved-key")
+
+        let port = try Self.freePort()
+        try await test.call(DaemonMethod.gatewaySetConfig, ["config": try JSONValue(encoding: GatewayConfig(enabled: true, port: port))])
+        let token = try #require(try await test.call(DaemonMethod.gatewayToken)["token"]?.stringValue)
+        let chat = try await spec(.chat)
+        #expect(chat.apiKey == nil && chat.environment["ANTHROPIC_API_KEY"] == nil)
+        #expect(chat.environment["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:\(port)")
+        #expect(chat.environment["ANTHROPIC_AUTH_TOKEN"] == token)
+        #expect(chat.environment["ANTHROPIC_MODEL"] == "skydock/smart" && chat.environment["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "skydock/smart")
+
+        // Without a gateway model, Claude Code's own names go to the gateway.
+        try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
+            provider: .claude, chatAuth: .gateway))])
+        #expect(try await spec(.chat).environment["ANTHROPIC_MODEL"] == nil)
+
+        // Only agents that can use the gateway may be set to.
+        await #expect(throws: (any Error).self) {
+            try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
+                provider: .gemini, chatAuth: .gateway))])
+        }
+    }
+
     @Test func servesTheGatewayAndKeepsOnlyMetadata() async throws {
         // A provider on this Mac that speaks the OpenAI format.
         let seen = Locked<[HTTPRequest]>([])

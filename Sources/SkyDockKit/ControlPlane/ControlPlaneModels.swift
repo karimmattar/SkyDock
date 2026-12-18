@@ -77,6 +77,8 @@ public enum AuthSource: String, Codable, CaseIterable, Identifiable, Sendable {
     case subscription
     /// Always the API key saved in SkyDock; nothing runs without one.
     case apiKey = "api_key"
+    /// SkyDock's LLM gateway, with its routes, fallback and limits (agents that can use it).
+    case gateway
 
     public var id: String { rawValue }
 
@@ -85,7 +87,13 @@ public enum AuthSource: String, Codable, CaseIterable, Identifiable, Sendable {
         case .auto: return "API key if saved, else my sign-in"
         case .subscription: return "My subscription sign-in"
         case .apiKey: return "API key"
+        case .gateway: return "SkyDock gateway"
         }
+    }
+
+    /// The choices for a provider's agent: the gateway only for agents that can use it.
+    public static func options(for provider: AgentProvider) -> [AuthSource] {
+        ProviderCatalog.profile(for: provider).supportsGateway ? allCases : allCases.filter { $0 != .gateway }
     }
 }
 
@@ -609,16 +617,25 @@ public struct ProviderSettings: Codable, Equatable, Sendable {
     public var chatAuth: AuthSource
     /// Where automations (unattended runs) get theirs.
     public var automationAuth: AuthSource
+    /// With the gateway: the gateway model (a route such as `skydock/smart`, or
+    /// `provider/model`) every model the agent asks for goes to. Nil: the agent's own model
+    /// names, which go to every provider that lists them.
+    public var gatewayModel: String?
 
     public init(provider: AgentProvider, customCommand: [String]? = nil, defaultMode: String? = nil,
-                defaultModel: String? = nil, chatAuth: AuthSource = .auto, automationAuth: AuthSource = .auto) {
+                defaultModel: String? = nil, chatAuth: AuthSource = .auto, automationAuth: AuthSource = .auto,
+                gatewayModel: String? = nil) {
         self.provider = provider
         self.customCommand = customCommand
         self.defaultMode = defaultMode
         self.defaultModel = defaultModel
         self.chatAuth = chatAuth
         self.automationAuth = automationAuth
+        self.gatewayModel = gatewayModel
     }
+
+    /// True when chats or automations go through the gateway.
+    public var usesGateway: Bool { chatAuth == .gateway || automationAuth == .gateway }
 }
 
 // MARK: - MCP
@@ -1076,7 +1093,7 @@ extension ProviderStatus {
 
 extension ProviderSettings {
     enum CodingKeys: String, CodingKey {
-        case provider, customCommand, defaultMode, defaultModel, chatAuth, automationAuth
+        case provider, customCommand, defaultMode, defaultModel, chatAuth, automationAuth, gatewayModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -1085,7 +1102,8 @@ extension ProviderSettings {
                   customCommand: try c.decodeIfPresent([String].self, forKey: .customCommand),
                   defaultMode: try c.decodeIfPresent(String.self, forKey: .defaultMode),
                   defaultModel: try c.decodeIfPresent(String.self, forKey: .defaultModel),
-                  chatAuth: try c.value(.chatAuth, default: .auto), automationAuth: try c.value(.automationAuth, default: .auto))
+                  chatAuth: try c.value(.chatAuth, default: .auto), automationAuth: try c.value(.automationAuth, default: .auto),
+                  gatewayModel: try c.decodeIfPresent(String.self, forKey: .gatewayModel))
     }
 }
 

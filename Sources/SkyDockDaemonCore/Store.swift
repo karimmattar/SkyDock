@@ -11,7 +11,7 @@ import SkyDockKit
 public final class Store: @unchecked Sendable {
     let db: SQLiteDatabase
     public let path: String
-    public static let schemaVersion = 6
+    public static let schemaVersion = 7
     /// Version 1's list of providers, taken out in version 3: the service checks provider names
     /// itself, so a new agent needs no migration.
     static let providerCheck = "CHECK(provider IN ('claude','gpt','gemini'))"
@@ -164,6 +164,10 @@ public final class Store: @unchecked Sendable {
                 if !(try db.query("PRAGMA foreign_key_check")).isEmpty {
                     throw SQLiteDatabase.Error(code: 1, message: "The upgraded database has broken references")
                 }
+            }
+            if version < 7 {
+                // The gateway model an agent's requests go to when it runs through the gateway.
+                try db.execute("ALTER TABLE provider_settings ADD COLUMN gateway_model TEXT;")
             }
             try db.execute("PRAGMA user_version=\(Self.schemaVersion)")
         }
@@ -596,15 +600,16 @@ public final class Store: @unchecked Sendable {
         return ProviderSettings(provider: provider, customCommand: decodeJSON(r.string("custom_command_json"), as: [String].self),
                                 defaultMode: r.string("default_mode"), defaultModel: r.string("default_model"),
                                 chatAuth: r.string("chat_auth").flatMap(AuthSource.init(rawValue:)) ?? .auto,
-                                automationAuth: r.string("automation_auth").flatMap(AuthSource.init(rawValue:)) ?? .auto)
+                                automationAuth: r.string("automation_auth").flatMap(AuthSource.init(rawValue:)) ?? .auto,
+                                gatewayModel: r.string("gateway_model"))
     }
 
     public func saveProviderSettings(_ s: ProviderSettings) throws {
         try upsert("provider_settings", ["provider", "custom_command_json", "default_mode", "default_model", "chat_auth",
-                                         "automation_auth", "updated_at"],
+                                         "automation_auth", "gateway_model", "updated_at"],
                    key: "provider", [.text(s.provider.rawValue), s.customCommand.map { jsonText($0) } ?? .null,
                                      text(s.defaultMode), text(s.defaultModel), .text(s.chatAuth.rawValue),
-                                     .text(s.automationAuth.rawValue), time(Date())])
+                                     .text(s.automationAuth.rawValue), text(s.gatewayModel), time(Date())])
     }
 
     // MARK: Projects (kept in kv as JSON: few, small, and no migration needed)

@@ -50,7 +50,10 @@ notch, and agents that work for you on a schedule.
 - **Claude Code through the gateway.** The gateway also speaks Anthropic's Messages API
   (`/v1/messages`), so Claude Code and other Anthropic apps can use it with
   `ANTHROPIC_BASE_URL=http://127.0.0.1:4141`. Claude models get requests exactly as sent; other
-  providers get them translated, and their answers come back in Anthropic's format.
+  providers get them translated, and their answers come back in Anthropic's format. In
+  **Settings → Agent Hub → Agents**, Claude chats and automations can sign in with **SkyDock
+  gateway** too, optionally sending every model to one route (`skydock providers auth claude
+  chats gateway --model skydock/smart`).
 - **Chats with a model, no folder needed.** The Agents window now opens on **What should we
   work on?**: one box where you ask a model through your gateway (`Auto`, a route or any
   provider's model) or give an agent a task in a folder. Chats with a model have no tools,

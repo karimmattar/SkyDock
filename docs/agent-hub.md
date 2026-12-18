@@ -86,18 +86,27 @@ beside it. Terminal opens with the agent's own sign-in (`claude /login`, `codex 
 ### Subscription or API key
 
 Have both a plan (your Claude, ChatGPT or Google sign-in) and an API key? Once a key is saved,
-two menus appear under that agent:
+two menus appear under that agent (Claude always has them, for the gateway):
 
 | Menu | Choose |
 |---|---|
-| **Chats sign in with** | **API key if saved, else my sign-in** (the default), **My subscription sign-in**, or **API key** |
+| **Chats sign in with** | **API key if saved, else my sign-in** (the default), **My subscription sign-in**, **API key**, or for Claude **SkyDock gateway** |
 | **Automations sign in with** | The same choices, for runs nobody watches |
+| **Gateway model** | With the gateway: where every model Claude Code asks for goes, such as `skydock/smart`; or Claude's own models |
 
 For example, keep your chats on your plan and bill automations to the API key. With **My
 subscription sign-in**, SkyDock doesn't pass the key, and also removes provider keys set in
 your shell (such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), so the agent can't fall back to
 one. With **API key**, nothing runs until a key is saved. From Terminal:
 `skydock providers auth claude automations api-key`.
+
+With **SkyDock gateway**, Claude Code sends its model requests to your
+[LLM Gateway](gateway.md#claude-code-and-other-anthropic-apps) instead, so its chats use your
+routes, fallback, limits and usage log, and can run on any provider you added. Turn on the
+gateway's address first. Pick a **Gateway model** (a route such as `skydock/smart`) to send
+everything there, or leave Claude's own models, which go to the gateway providers that list
+them. From Terminal: `skydock providers auth claude chats gateway --model skydock/smart`.
+Codex needs a newer API the gateway doesn't speak yet.
 
 ## Chats
 

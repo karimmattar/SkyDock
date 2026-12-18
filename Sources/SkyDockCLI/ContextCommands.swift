@@ -13,7 +13,7 @@ SHARED CONTEXT (notes and artifacts every agent can use)
   skydock artifacts show <artifact id> | rm <artifact id>
   skydock chat handoff <chat> <claude|gpt|gemini|antigravity> [instruction…] [--preview] [--wait] [--mode M] [--model M]
   skydock providers sign-in <claude|gpt|antigravity>     Sign in with your own account, in Terminal
-  skydock providers auth <provider> chats|automations auto|subscription|api-key
+  skydock providers auth <provider> chats|automations auto|subscription|api-key|gateway [--model <gateway model>]
 """
 
 /// `--chat` (an id or its start) or `--folder` (default: here) as request parameters.
@@ -157,17 +157,25 @@ func cmdSignIn(_ provider: AgentProvider) {
     #endif
 }
 
-/// `skydock providers auth <provider> chats|automations auto|subscription|api-key`.
+/// `skydock providers auth <provider> chats|automations auto|subscription|api-key|gateway [--model <name>]`.
 func cmdAuth(_ a: Arguments) {
     guard a.positional.count == 4, let provider = AgentProvider(loose: a.positional[1]),
           ["chats", "automations"].contains(a.positional[2]),
           let source = AuthSource(rawValue: a.positional[3].replacingOccurrences(of: "-", with: "_")) else {
-        fail("usage: skydock providers auth <provider> chats|automations auto|subscription|api-key", code: 64)
+        fail("usage: skydock providers auth <provider> chats|automations auto|subscription|api-key|gateway [--model <gateway model>]",
+             code: 64)
+    }
+    guard AuthSource.options(for: provider).contains(source) else {
+        fail("\(provider.agentName) can't use the SkyDock gateway yet.", code: 64)
     }
     let all = (try? hubCall(DaemonMethod.providersSettings)["settings"]?.decode([ProviderSettings].self)) ?? []
     var settings = all.first { $0.provider == provider } ?? ProviderSettings(provider: provider)
     if a.positional[2] == "chats" { settings.chatAuth = source } else { settings.automationAuth = source }
+    // `--model skydock/smart` sends every model the agent asks for there; `--model ""` goes back to its own names.
+    if let model = a.options["model"] { settings.gatewayModel = model.isEmpty ? nil : model }
     guard let json = try? JSONValue(encoding: settings) else { fail("couldn't encode the settings") }
     _ = hubCall(DaemonMethod.providersSetSettings, ["settings": json])
-    printOut("\(provider.displayName) \(a.positional[2]) now sign in with: \(source.title.lowercased()).")
+    var line = "\(provider.displayName) \(a.positional[2]) now sign in with: \(source.title.lowercased())"
+    if source == .gateway { line += settings.gatewayModel.map { ", model \($0)" } ?? ", with \(provider.agentName)'s own model names" }
+    printOut(line + ".")
 }

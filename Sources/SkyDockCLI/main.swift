@@ -41,6 +41,7 @@ USAGE
   skydock version
 
 \(hubUsage)
+\(gatewayUsage)
 \(contextUsage)
 ENVIRONMENT
   SKYDOCK_SOCKET        Override the socket path
@@ -603,6 +604,7 @@ case "deny", "reject": cmdDecide(rest, decision: .deny)
 case "automation", "automations", "auto": cmdAutomation(rest)
 case "providers", "provider", "agents": cmdProviders(rest)
 case "mcp": cmdMCP(rest)
+case "gateway", "llm": cmdGateway(rest)
 case "daemon", "service": cmdDaemon(rest)
 case "version", "--version", "-v": printOut("skydock \(SkyDockInfo.version)")
 case "help", "--help", "-h": printOut(usage)

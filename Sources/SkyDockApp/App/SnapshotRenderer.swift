@@ -177,7 +177,11 @@ enum SnapshotRenderer {
         // Every Settings page, at the window's default size.
         let settingsSize = CGSize(width: 820, height: 600)
         services.uninstaller.loadDemo()
-        for (index, section) in SettingsSection.allCases.enumerated() {
+        // Pages keep the numbers the User Guide's pictures were named with; pages added later
+        // take free numbers after them.
+        let laterPages: [SettingsSection: Int] = [.gateway: 59]
+        let numberedPages = SettingsSection.allCases.filter { laterPages[$0] == nil }
+        for section in SettingsSection.allCases {
             let navigation = SettingsNavigation()
             navigation.section = section
             let view = SettingsView(navigation: navigation)
@@ -185,7 +189,8 @@ enum SnapshotRenderer {
                 .environmentObject(services)
                 .frame(width: settingsSize.width, height: settingsSize.height)
                 .background(Color(nsColor: .windowBackgroundColor))
-            let name = String(format: "%02d-settings-%@.png", 40 + index, section.rawValue)
+            let number = laterPages[section] ?? 40 + (numberedPages.firstIndex(of: section) ?? 0)
+            let name = String(format: "%02d-settings-%@.png", number, section.rawValue)
             capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
         }
         // Dark Mode for the two windows people see first.

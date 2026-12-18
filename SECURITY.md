@@ -68,6 +68,11 @@ the automation scheduler. These are in scope too:
   tool with one of these names, being approved this way is in scope.
 - **Automation webhooks** (`POST /hooks/<id>` on 127.0.0.1, a token per automation): starting
   an automation without its token.
+- **The LLM gateway** (off by default; 127.0.0.1 only, its own bearer token): a request
+  accepted without the token or from a non-loopback `Origin` or `Host` (DNS rebinding),
+  listening beyond loopback, a provider's key sent anywhere but that provider's own address
+  (or over plain `http` to anything but this Mac, or after a redirect to another site), or a
+  message or answer written to the database or logs (the request log keeps metadata only).
 - **The A2A server** (off by default): exposing an automation that isn't marked for it,
   accepting a request without the token, or listening beyond loopback while **Reachable from
   other devices on your network** is off.

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import SkyDockKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, agentHub, timers, actions, shortcuts, permissions, storage, about
+    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, agentHub, gateway, timers, actions, shortcuts, permissions, storage, about
 
     var id: String { rawValue }
 
@@ -20,6 +20,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .developer: return "Developer"
         case .agents: return "AI Agents"
         case .agentHub: return "Agent Hub"
+        case .gateway: return "LLM Gateway"
         case .timers: return "Timers"
         case .actions: return "Quick Actions"
         case .shortcuts: return "Shortcuts"
@@ -40,6 +41,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .developer: return "terminal"
         case .agents: return "sparkles"
         case .agentHub: return "bubble.left.and.text.bubble.right"
+        case .gateway: return "point.3.connected.trianglepath.dotted"
         case .timers: return "timer"
         case .actions: return "bolt"
         case .shortcuts: return "keyboard"
@@ -61,6 +63,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .developer: return "terminal.fill"
         case .agents: return "sparkles"
         case .agentHub: return "bubble.left.and.text.bubble.right.fill"
+        case .gateway: return "point.3.connected.trianglepath.dotted"
         case .timers: return "timer"
         case .actions: return "bolt.fill"
         case .shortcuts: return "keyboard.fill"
@@ -81,7 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         // A part's page wears the part's color.
         case .clipboard: return FeatureArea.clipboard.tint
         case .developer: return FeatureArea.dev.tint
-        case .agents, .agentHub: return FeatureArea.agents.tint
+        case .agents, .agentHub, .gateway: return FeatureArea.agents.tint
         case .timers: return FeatureArea.timers.tint
         case .actions: return FeatureArea.actions.tint
         case .shortcuts: return Color(nsColor: .systemGray)
@@ -188,6 +191,7 @@ struct SettingsView: View {
         case .developer: DeveloperSettings()
         case .agents: AgentSettings(agents: services.agents)
         case .agentHub: AgentHubSettings(hub: services.hub)
+        case .gateway: GatewaySettings(hub: services.hub)
         case .timers: TimerSettings()
         case .actions: QuickActionsSettings()
         case .shortcuts: ShortcutSettings()

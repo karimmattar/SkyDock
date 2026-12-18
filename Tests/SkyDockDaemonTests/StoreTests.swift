@@ -192,7 +192,7 @@ final class TemporaryFolder {
             """)
         }
         let store = try Store(path: path)
-        #expect(try store.db.query("PRAGMA user_version").first?.int("user_version") == 4)
+        #expect(try store.db.query("PRAGMA user_version").first?.int("user_version") == Int64(Store.schemaVersion))
         #expect(store.hasFullTextSearch)
         var chat = try #require(try store.session(id: "kept"))
         #expect(chat.taskID == nil)

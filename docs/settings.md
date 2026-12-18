@@ -117,6 +117,19 @@ about sessions and Agent Hub chats, and the usage panel with its limit warning.
 
 [More about the Agent Hub →](agent-hub.md)
 
+## LLM Gateway
+
+<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, LLM Gateway page"></p>
+
+- **Run the gateway**, its status, the **Base URL** and **API key** to copy, the **Port**, and
+  **New Key…**.
+- **Providers**: add one from the list or any OpenAI-compatible address, its API key, **Refresh
+  Models**, and **Edit…** for its models, limits, budgets and price. Switch one off to skip it.
+- **Routes**: named models such as `skydock/fast` and the models each one tries, in order.
+- **Recent requests**: who answered, tokens, time and cost (never what was said).
+
+[More about the LLM Gateway →](gateway.md)
+
 ## Timers
 
 Pomodoro lengths and your timer presets. [More about timers →](timers.md#settings)

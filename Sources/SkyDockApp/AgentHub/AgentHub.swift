@@ -73,6 +73,8 @@ final class AgentHub: ObservableObject {
     @Published private(set) var automations: [HubAutomation] = []
     /// Bumped when MCP servers, profiles or remote agents change, so settings reload them.
     @Published private(set) var configVersion = 0
+    /// Goes up with each request the LLM gateway answers, for its Settings page.
+    @Published private(set) var gatewayActivity = 0
     /// A message about the service for Settings (login item approval, start failures).
     @Published private(set) var note: String?
     /// When the request at the front of the queue appeared (Allow is armed 0.8 s later).
@@ -438,6 +440,8 @@ final class AgentHub: ObservableObject {
             }
         case DaemonEventType.configUpdated:
             configVersion += 1
+        case DaemonEventType.gatewayRequest:
+            gatewayActivity += 1
         case DaemonEventType.sessionUsage:
             if let id = params["sessionID"]?.stringValue, let usage = try? params["usage"]?.decode(ChatUsage.self) {
                 stream.send(.usage(sessionID: id, usage: usage))
@@ -720,10 +724,66 @@ final class AgentHub: ObservableObject {
                 return ["profiles": (try? JSONValue(encoding: [profile])) ?? []]
             case DaemonMethod.a2aAgentsList:
                 return ["agents": []]
+            case DaemonMethod.gatewayStatus:
+                return demoGateway(now: now)
+            case DaemonMethod.gatewayToken:
+                return ["token": "sdg_demo0000000000000000000000000000000000", "url": "http://127.0.0.1:4141/v1"]
+            case DaemonMethod.gatewayRequests:
+                return ["requests": (try? JSONValue(encoding: demoGatewayRequests(now: now))) ?? []]
             default:
                 return nil
             }
         }
+    }
+
+    private static func demoGateway(now: Date) -> JSONValue {
+        var anthropic = GatewayProvider(preset: GatewayPresets.preset("anthropic")!, models: ["claude-sonnet", "claude-haiku"])
+        anthropic.limits = GatewayLimits(monthlyBudget: 40)
+        anthropic.prices = ["claude-sonnet": GatewayModelPrice(input: 3, output: 15)]
+        var groq = GatewayProvider(preset: GatewayPresets.preset("groq")!, models: ["llama-fast"])
+        groq.limits = GatewayLimits(requestsPerDay: 1000)
+        let config = GatewayConfig(enabled: true, providers: [
+            anthropic, groq,
+            GatewayProvider(preset: GatewayPresets.preset("openrouter")!, models: []),
+            GatewayProvider(preset: GatewayPresets.preset("ollama")!, models: ["qwen-coder"]),
+        ], routes: [
+            GatewayRoute(name: "fast", targets: [GatewayTarget(provider: "groq", model: "llama-fast"),
+                                                 GatewayTarget(provider: "ollama", model: "qwen-coder")]),
+            GatewayRoute(name: "smart", targets: [GatewayTarget(provider: "anthropic", model: "claude-sonnet"),
+                                                  GatewayTarget(provider: "groq", model: "llama-fast")]),
+        ])
+        func usage(_ day: Int, cost: Double) -> JSONValue {
+            (try? JSONValue(encoding: GatewayProviderUsage(requestsLastMinute: 0, requestsLastDay: day, tokensLastMinute: 0,
+                                                           tokensLastDay: day * 900, costToday: cost / 8, costThisMonth: cost,
+                                                           coolingDownUntil: nil))) ?? [:]
+        }
+        let providers: [JSONValue] = config.providers.map { provider in
+            .object(dropNils: [
+                ("id", .string(provider.id)), ("name", .string(provider.name)), ("preset", .string(provider.preset)),
+                ("enabled", .bool(true)), ("isLocal", .bool(provider.isLocal)), ("needsKey", .bool(provider.needsKey)),
+                ("keySet", .bool(provider.id != "openrouter")), ("models", .array(provider.models.map(JSONValue.string))),
+                ("usage", provider.id == "anthropic" ? usage(46, cost: 12.84) : provider.id == "groq" ? usage(212, cost: 0) : usage(0, cost: 0)),
+                ("keysURL", provider.presetInfo?.keysURL.map(JSONValue.string)),
+            ])
+        }
+        return ["enabled": true, "running": true, "port": 4141, "url": "http://127.0.0.1:4141/v1",
+                "providers": .array(providers), "config": (try? JSONValue(encoding: config)) ?? [:]]
+    }
+
+    private static func demoGatewayRequests(now: Date) -> [GatewayRequestRecord] {
+        func record(_ ago: TimeInterval, _ requested: String, _ provider: String, _ model: String, _ tokens: (Int, Int), ms: Int,
+                    cost: Double? = nil, attempts: [GatewayAttempt] = []) -> GatewayRequestRecord {
+            GatewayRequestRecord(id: "demo-\(ago)", startedAt: now.addingTimeInterval(-ago), durationMs: ms, firstByteMs: ms / 5,
+                                 requestedModel: requested, provider: provider, model: model, status: 200, stream: true,
+                                 inputTokens: tokens.0, outputTokens: tokens.1, estimated: false, cost: cost,
+                                 attempts: attempts + [GatewayAttempt(provider: provider, model: model, outcome: "ok")], error: nil)
+        }
+        return [
+            record(40, "skydock/smart", "anthropic", "claude-sonnet", (2_310, 640), ms: 4_200, cost: 0.0165),
+            record(180, "skydock/fast", "ollama", "qwen-coder", (820, 210), ms: 1_900,
+                   attempts: [GatewayAttempt(provider: "groq", model: "llama-fast", outcome: "http_429")]),
+            record(600, "skydock/fast", "groq", "llama-fast", (1_140, 380), ms: 640),
+        ]
     }
 
     private static func demoNotes(now: Date) -> [MemoryEntry] {

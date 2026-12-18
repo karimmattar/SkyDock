@@ -101,6 +101,7 @@ WINDOW_IMAGES = {
     "55-settings-general-dark": "settings-dark-mode",
     "56-uninstall-confirm": "uninstall-confirm",
     "57-uninstall-review": "uninstall-progress",
+    "59-settings-gateway": "settings-gateway",
     "60-tour-1": "tour-welcome",
     "61-tour-2": "tour-choose",
     "62-tour-3": "tour-permissions",

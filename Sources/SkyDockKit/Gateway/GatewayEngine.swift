@@ -1,0 +1,679 @@
+import Dispatch
+import Foundation
+
+// MARK: - Transport
+
+/// A request to a provider.
+public struct GatewayUpstreamRequest: Sendable {
+    public var method: String
+    public var url: URL
+    public var headers: [(String, String)]
+    public var body: Data
+    /// Seconds to wait for the provider to start answering (and between pieces of a stream).
+    public var timeout: TimeInterval
+
+    public init(method: String = "POST", url: URL, headers: [(String, String)], body: Data = Data(), timeout: TimeInterval) {
+        self.method = method
+        self.url = url
+        self.headers = headers
+        self.body = body
+        self.timeout = timeout
+    }
+
+    public func header(_ name: String) -> String? {
+        headers.last { $0.0.lowercased() == name.lowercased() }?.1
+    }
+}
+
+/// A provider's answer, its body arriving in pieces. Stopping the iteration cancels the request.
+public struct GatewayUpstreamResponse: Sendable {
+    public var status: Int
+    /// Lower-case names.
+    public var headers: [String: String]
+    public var body: AsyncThrowingStream<Data, Error>
+
+    public init(status: Int, headers: [String: String], body: AsyncThrowingStream<Data, Error>) {
+        self.status = status
+        self.headers = Dictionary(headers.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { _, last in last })
+        self.body = body
+    }
+}
+
+/// Sends requests to providers. The daemon uses URLSession; tests use a fake.
+public protocol GatewayTransport: Sendable {
+    func send(_ request: GatewayUpstreamRequest) async throws -> GatewayUpstreamResponse
+}
+
+public struct GatewayTimeout: Error {
+    public init() {}
+}
+
+// MARK: - Records
+
+/// One provider tried for a request.
+public struct GatewayAttempt: Codable, Equatable, Sendable {
+    public var provider: String
+    public var model: String
+    /// "ok", "no_key", a limit code ("rpm", "cooldown", ...), "http_<status>", "timeout",
+    /// "unreachable", "stream_error", "empty".
+    public var outcome: String
+
+    public init(provider: String, model: String, outcome: String) {
+        self.provider = provider
+        self.model = model
+        self.outcome = outcome
+    }
+}
+
+/// What the gateway keeps about a request: metadata only, never the messages or the answer.
+public struct GatewayRequestRecord: Codable, Equatable, Sendable {
+    public var id: String
+    public var startedAt: Date
+    public var durationMs: Int
+    /// Until the first byte of a streamed answer.
+    public var firstByteMs: Int?
+    public var requestedModel: String
+    /// The provider and model that answered (nil when none did).
+    public var provider: String?
+    public var model: String?
+    public var status: Int
+    public var stream: Bool
+    public var inputTokens: Int
+    public var outputTokens: Int
+    public var estimated: Bool
+    public var cost: Double?
+    public var attempts: [GatewayAttempt]
+    /// SkyDock's own short description of a failure (never provider text with request content).
+    public var error: String?
+
+    public init(id: String, startedAt: Date, durationMs: Int, firstByteMs: Int?, requestedModel: String, provider: String?,
+                model: String?, status: Int, stream: Bool, inputTokens: Int, outputTokens: Int, estimated: Bool, cost: Double?,
+                attempts: [GatewayAttempt], error: String?) {
+        self.id = id
+        self.startedAt = startedAt
+        self.durationMs = durationMs
+        self.firstByteMs = firstByteMs
+        self.requestedModel = requestedModel
+        self.provider = provider
+        self.model = model
+        self.status = status
+        self.stream = stream
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.estimated = estimated
+        self.cost = cost
+        self.attempts = attempts
+        self.error = error
+    }
+}
+
+// MARK: - Output
+
+/// Writes an answer from async code without holding a Swift concurrency thread while a slow
+/// client reads: each write runs on the request's own queue, and the caller awaits it.
+public final class GatewayOutput: @unchecked Sendable {
+    private let writer: HTTPResponseWriter
+    private let queue = DispatchQueue(label: "app.skydock.gateway.output")
+
+    public init(_ writer: HTTPResponseWriter) { self.writer = writer }
+
+    private func run<T>(_ body: @escaping () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: body()) }
+        }
+    }
+
+    public func send(_ response: HTTPResponse) async { await run { self.writer.send(response) } }
+    public func startStream(status: Int, headers: [(String, String)]) async -> Bool {
+        await run { self.writer.startStream(status: status, headers: headers) }
+    }
+    public func write(_ data: Data) async -> Bool { await run { self.writer.write(data) } }
+    public func finish() async { await run { self.writer.finish() } }
+}
+
+// MARK: - Engine
+
+/// The gateway's request handling, independent of sockets, Keychain and storage, which the
+/// daemon supplies.
+///
+/// - `GET /v1/models` lists routes (`skydock/<name>`) and every `provider/model`.
+/// - `POST /v1/chat/completions` (OpenAI format, streaming or not) tries the request's targets
+///   in order. It moves to the next on a 429, a 5xx, a timeout or a provider it can't reach,
+///   and skips providers without a key or at one of the person's limits. Once a provider
+///   starts answering, the answer comes from that provider alone. A 4xx other than 429 is the
+///   request's own problem and goes straight back.
+public final class GatewayEngine: @unchecked Sendable {
+    public struct Environment: Sendable {
+        public var config: @Sendable () -> GatewayConfig
+        /// The provider's key from the Keychain.
+        public var key: @Sendable (GatewayProvider) -> String?
+        /// The token clients must send. Nil refuses every request.
+        public var token: @Sendable () -> String?
+        public var record: @Sendable (GatewayRequestRecord) -> Void
+        /// The port the gateway listens on, for the browser `Origin` check.
+        public var port: @Sendable () -> UInt16
+
+        public init(config: @escaping @Sendable () -> GatewayConfig, key: @escaping @Sendable (GatewayProvider) -> String?,
+                    token: @escaping @Sendable () -> String?, record: @escaping @Sendable (GatewayRequestRecord) -> Void,
+                    port: @escaping @Sendable () -> UInt16) {
+            self.config = config
+            self.key = key
+            self.token = token
+            self.record = record
+            self.port = port
+        }
+    }
+
+    /// The most SkyDock reads of a provider's whole (non-streamed) answer.
+    public static let maxResponseBytes = 32 * 1_048_576
+
+    public let transport: GatewayTransport
+    public let limiter: GatewayLimiter
+    public let environment: Environment
+    private let clock: @Sendable () -> Date
+
+    public init(transport: GatewayTransport, limiter: GatewayLimiter, environment: Environment,
+                clock: @escaping @Sendable () -> Date = { Date() }) {
+        self.transport = transport
+        self.limiter = limiter
+        self.environment = environment
+        self.clock = clock
+    }
+
+    /// For `HTTPServer(streamingHandler:)`.
+    public func handle(_ request: HTTPRequest, _ writer: HTTPResponseWriter) {
+        let output = GatewayOutput(writer)
+        Task { await self.respond(to: request, output: output) }
+    }
+
+    /// A `Host` naming this Mac (any port). A page that renames itself to reach 127.0.0.1 (DNS
+    /// rebinding) sends its own name instead.
+    public static func isLoopbackHost(_ value: String) -> Bool {
+        var host = value.trimmingCharacters(in: .whitespaces).lowercased()
+        if host.hasPrefix("[") {
+            guard let end = host.firstIndex(of: "]") else { return false }
+            host = String(host[...end])
+        } else if let colon = host.lastIndex(of: ":") {
+            host = String(host[..<colon])
+        }
+        return ["127.0.0.1", "localhost", "[::1]"].contains(host)
+    }
+
+    public func respond(to request: HTTPRequest, output: GatewayOutput) async {
+        if let host = request.header("host"), !Self.isLoopbackHost(host) {
+            await output.send(GatewayOpenAI.errorResponse(403, "Host not allowed", type: "permission_error"))
+            return
+        }
+        if let origin = request.header("origin"), !MCPHTTPEndpoint.isLocalOrigin(origin, port: environment.port()) {
+            await output.send(GatewayOpenAI.errorResponse(403, "Origin not allowed", type: "permission_error"))
+            return
+        }
+        guard let expected = environment.token(), !expected.isEmpty else {
+            await output.send(GatewayOpenAI.errorResponse(503, "The SkyDock gateway isn't ready", type: "server_error"))
+            return
+        }
+        let presented = MCPHTTPEndpoint.bearerToken(request.header("authorization")) ?? request.header("x-api-key")
+        guard let presented, MCPHTTPEndpoint.constantTimeEquals(presented, expected) else {
+            var response = GatewayOpenAI.errorResponse(401, "Send your SkyDock gateway token as the API key",
+                                                       type: "authentication_error", code: "invalid_api_key")
+            response.headers.append(("WWW-Authenticate", "Bearer"))
+            await output.send(response)
+            return
+        }
+        var path = request.path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        switch path {
+        case "/v1/models":
+            guard request.method == "GET" else { return await output.send(methodNotAllowed()) }
+            await output.send(models())
+        case "/v1/chat/completions":
+            guard request.method == "POST" else { return await output.send(methodNotAllowed()) }
+            if let type = request.header("content-type"), !type.lowercased().hasPrefix("application/json") {
+                return await output.send(GatewayOpenAI.errorResponse(415, "Send application/json", type: "invalid_request_error"))
+            }
+            guard let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)), body.objectValue != nil else {
+                return await output.send(GatewayOpenAI.errorResponse(400, "The body isn't a JSON object", type: "invalid_request_error"))
+            }
+            guard let model = body["model"]?.stringValue, !model.isEmpty else {
+                return await output.send(GatewayOpenAI.errorResponse(400, "model is required", type: "invalid_request_error"))
+            }
+            guard let messages = body["messages"]?.arrayValue, !messages.isEmpty else {
+                return await output.send(GatewayOpenAI.errorResponse(400, "messages is required", type: "invalid_request_error"))
+            }
+            await chat(body: body, model: model, output: output)
+        default:
+            await output.send(GatewayOpenAI.errorResponse(404, "SkyDock's gateway has no \(request.method) \(path)",
+                                                          type: "invalid_request_error", code: "not_found"))
+        }
+    }
+
+    private func methodNotAllowed() -> HTTPResponse {
+        GatewayOpenAI.errorResponse(405, "Method not allowed", type: "invalid_request_error")
+    }
+
+    private func models() -> HTTPResponse {
+        let data: [JSONValue] = GatewayRouter.modelList(environment.config()).map { entry in
+            ["id": .string(entry.id), "object": "model", "created": 0, "owned_by": .string(entry.ownedBy)]
+        }
+        return .json(200, ["object": "list", "data": .array(data)])
+    }
+
+    // MARK: Chat
+
+    private struct Failure {
+        var status: Int
+        var message: String
+    }
+
+    private enum Outcome {
+        case answered
+        case tryNext(String)
+    }
+
+    private struct Context {
+        let id = "req_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(24)
+        let started: Date
+        let requestedModel: String
+        let stream: Bool
+        let clientWantsUsage: Bool
+        let promptCharacters: Int
+        var attempts: [GatewayAttempt] = []
+    }
+
+    private func milliseconds(since date: Date) -> Int { max(0, Int(clock().timeIntervalSince(date) * 1000)) }
+
+    private func finishRecord(_ context: Context, status: Int, provider: String? = nil, model: String? = nil,
+                              usage: GatewayUsage? = nil, cost: Double? = nil, firstByteMs: Int? = nil, error: String? = nil) {
+        environment.record(GatewayRequestRecord(
+            id: String(context.id), startedAt: context.started, durationMs: milliseconds(since: context.started),
+            firstByteMs: firstByteMs, requestedModel: String(context.requestedModel.prefix(200)), provider: provider, model: model,
+            status: status, stream: context.stream, inputTokens: usage?.input ?? 0, outputTokens: usage?.output ?? 0,
+            estimated: usage?.estimated ?? false, cost: cost, attempts: context.attempts, error: error))
+    }
+
+    private func chat(body: JSONValue, model: String, output: GatewayOutput) async {
+        let config = environment.config()
+        var context = Context(started: clock(), requestedModel: model, stream: body["stream"]?.boolValue == true,
+                              clientWantsUsage: body[path: "stream_options", "include_usage"]?.boolValue == true,
+                              promptCharacters: GatewayOpenAI.promptCharacters(body))
+        let targets: [GatewayTarget]
+        do {
+            targets = try GatewayRouter.targets(for: model, in: config)
+        } catch {
+            let message = (error as? GatewayRouter.NotFound)?.description ?? "No provider is set up for “\(model)”."
+            await output.send(GatewayOpenAI.errorResponse(404, message, type: "invalid_request_error", code: "model_not_found"))
+            finishRecord(context, status: 404, error: "model not found")
+            return
+        }
+        let estimate = GatewayOpenAI.estimateTokens(characters: context.promptCharacters)
+        var lastFailure: Failure?
+        var soonest: Date?
+        var limitNotes: [String] = []
+
+        for target in targets {
+            guard let provider = config.provider(target.provider), provider.enabled else { continue }
+            // Local servers need no key, but get one when it's saved (a local proxy may want it).
+            let key = environment.key(provider).flatMap { $0.isEmpty ? nil : $0 }
+            if provider.needsKey, key == nil {
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "no_key"))
+                limitNotes.append("\(provider.name): no API key")
+                continue
+            }
+            let ticket: GatewayLimiter.Ticket
+            switch limiter.admit(provider: provider.id, limits: provider.limits, estimatedTokens: estimate) {
+            case let .failure(blocked):
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: blocked.block.code))
+                limitNotes.append("\(provider.name): \(blocked.block)")
+                let until: Date
+                switch blocked.block {
+                case let .coolingDown(date): until = date
+                case .requestsPerMinute, .tokensPerMinute: until = clock().addingTimeInterval(60)
+                default: until = clock().addingTimeInterval(3600)
+                }
+                soonest = min(soonest ?? until, until)
+                continue
+            case let .success(admitted):
+                ticket = admitted
+            }
+
+            let upstream: GatewayUpstreamRequest
+            do {
+                upstream = try upstreamRequest(provider: provider, model: target.model, body: body, key: key,
+                                               stream: context.stream, timeout: config.firstByteTimeout)
+            } catch {
+                limiter.complete(ticket, tokens: 0, cost: nil)
+                let message = (error as? GatewayAnthropic.TranslationError)?.description ?? "SkyDock couldn't build the request"
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "invalid_request"))
+                await output.send(GatewayOpenAI.errorResponse(400, message, type: "invalid_request_error"))
+                finishRecord(context, status: 400, error: "invalid request")
+                return
+            }
+
+            let response: GatewayUpstreamResponse
+            do {
+                response = try await transport.send(upstream)
+            } catch {
+                limiter.complete(ticket, tokens: 0, cost: nil)
+                let outcome = error is GatewayTimeout ? "timeout" : "unreachable"
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: outcome))
+                lastFailure = Failure(status: error is GatewayTimeout ? 504 : 502,
+                                      message: error is GatewayTimeout ? "\(provider.name) didn't answer in time"
+                                                                       : "\(provider.name) couldn't be reached")
+                continue
+            }
+
+            guard (200..<300).contains(response.status) else {
+                let errorBody = await Self.collect(response.body, limit: 65_536)
+                limiter.complete(ticket, tokens: 0, cost: nil)
+                let status = response.status
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "http_\(status)"))
+                let detail = GatewayOpenAI.errorMessage(errorBody ?? Data()).map { String($0.prefix(500)) } ?? "HTTP \(status)"
+                if status == 429 {
+                    let until = clock().addingTimeInterval(GatewayRetryAfter.wait(headers: response.headers, now: clock()))
+                    limiter.coolDown(provider: provider.id, until: until)
+                    soonest = min(soonest ?? until, until)
+                    limitNotes.append("\(provider.name): rate limited by the provider")
+                    lastFailure = Failure(status: 429, message: "\(provider.name): \(detail)")
+                    continue
+                }
+                if status >= 500 || status == 408 {
+                    lastFailure = Failure(status: 502, message: "\(provider.name): \(detail)")
+                    continue
+                }
+                let type = status == 401 || status == 403 ? "authentication_error" : "invalid_request_error"
+                await output.send(GatewayOpenAI.errorResponse(status, "\(provider.name): \(detail)", type: type,
+                                                              headers: [("X-SkyDock-Provider", provider.id)]))
+                finishRecord(context, status: status, provider: provider.id, model: target.model, error: "provider refused (\(status))")
+                return
+            }
+
+            let outcome: Outcome
+            if context.stream {
+                outcome = await relayStream(response, provider: provider, model: target.model, ticket: ticket,
+                                            context: &context, output: output)
+            } else {
+                outcome = await relayWhole(response, provider: provider, model: target.model, ticket: ticket,
+                                           context: &context, output: output)
+            }
+            switch outcome {
+            case .answered:
+                return
+            case let .tryNext(reason):
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: reason))
+                lastFailure = Failure(status: 502, message: "\(provider.name) sent an answer SkyDock couldn't read")
+            }
+        }
+
+        // Nobody answered.
+        if context.attempts.isEmpty {
+            await output.send(GatewayOpenAI.errorResponse(503, "No provider for “\(model)” is turned on", type: "server_error",
+                                                          code: "no_provider"))
+            finishRecord(context, status: 503, error: "no provider enabled")
+            return
+        }
+        let onlyLimits = lastFailure == nil || lastFailure?.status == 429
+        if onlyLimits, let soonest {
+            let wait = max(1, Int(soonest.timeIntervalSince(clock()).rounded(.up)))
+            let message = "Every provider for “\(model)” is at a limit (" + limitNotes.joined(separator: "; ") + ")"
+            await output.send(GatewayOpenAI.errorResponse(429, message, type: "rate_limit_error", code: "rate_limit_exceeded",
+                                                          headers: [("Retry-After", String(wait))]))
+            finishRecord(context, status: 429, error: "all providers at a limit")
+            return
+        }
+        if let lastFailure {
+            var message = lastFailure.message
+            if !limitNotes.isEmpty { message += " (also skipped: " + limitNotes.joined(separator: "; ") + ")" }
+            let status = lastFailure.status == 429 ? 502 : lastFailure.status
+            await output.send(GatewayOpenAI.errorResponse(status, message, type: "upstream_error", code: "upstream_failed"))
+            finishRecord(context, status: status, error: "no provider answered")
+            return
+        }
+        let message = "No provider for “\(model)” can take requests (" + limitNotes.joined(separator: "; ") + ")"
+        await output.send(GatewayOpenAI.errorResponse(503, message, type: "server_error", code: "no_provider"))
+        finishRecord(context, status: 503, error: "no usable provider")
+    }
+
+    // MARK: Building requests
+
+    func upstreamRequest(provider: GatewayProvider, model: String, body: JSONValue, key: String?, stream: Bool,
+                         timeout: TimeInterval) throws -> GatewayUpstreamRequest {
+        var headers: [(String, String)] = [("Content-Type", "application/json"),
+                                           ("Accept", stream ? "text/event-stream" : "application/json")]
+        let payload: JSONValue
+        let path: String
+        switch provider.format {
+        case .openAI:
+            path = "/chat/completions"
+            var openAI = body.setting("model", to: .string(model))
+            if stream, provider.reportsStreamUsage {
+                let options = (body["stream_options"]?.objectValue != nil ? body["stream_options"]! : [:])
+                openAI = openAI.setting("stream_options", to: options.setting("include_usage", to: true))
+            }
+            payload = openAI
+            if let key { headers.append(("Authorization", "Bearer \(key)")) }
+            if provider.preset == "openrouter" { headers.append(("X-Title", "SkyDock")) }
+        case .anthropic:
+            path = "/messages"
+            payload = try GatewayAnthropic.request(from: body, model: model)
+            if let key { headers.append(("x-api-key", key)) }
+            headers.append(("anthropic-version", GatewayAnthropic.version))
+        }
+        guard let url = URL(string: provider.baseURL + path) else {
+            throw GatewayConfigError("\(provider.name)'s address isn't a valid URL.")
+        }
+        return GatewayUpstreamRequest(url: url, headers: headers, body: Data(payload.compactText.utf8), timeout: timeout)
+    }
+
+    /// The models a provider offers (`GET <base>/models`), for Settings.
+    public func fetchModels(provider: GatewayProvider, key: String?, timeout: TimeInterval = 20) async throws -> [String] {
+        guard let url = URL(string: provider.baseURL + "/models") else {
+            throw GatewayConfigError("\(provider.name)'s address isn't a valid URL.")
+        }
+        var headers: [(String, String)] = [("Accept", "application/json")]
+        if let key, !key.isEmpty {
+            switch provider.format {
+            case .openAI: headers.append(("Authorization", "Bearer \(key)"))
+            case .anthropic:
+                headers.append(("x-api-key", key))
+                headers.append(("anthropic-version", GatewayAnthropic.version))
+            }
+        }
+        let response = try await transport.send(GatewayUpstreamRequest(method: "GET", url: url, headers: headers, timeout: timeout))
+        let body = await Self.collect(response.body, limit: 8 * 1_048_576) ?? Data()
+        guard (200..<300).contains(response.status) else {
+            throw GatewayConfigError("\(provider.name) answered \(response.status): "
+                                     + (GatewayOpenAI.errorMessage(body).map { String($0.prefix(300)) } ?? "no details"))
+        }
+        guard let json = try? JSONParser.parse(String(decoding: body, as: UTF8.self)) else {
+            throw GatewayConfigError("\(provider.name) sent a model list SkyDock couldn't read.")
+        }
+        // OpenAI and Anthropic: {"data":[{"id":...}]}; Ollama's native list: {"models":[{"name":...}]}.
+        let entries = json["data"]?.arrayValue ?? json["models"]?.arrayValue ?? []
+        var ids: [String] = []
+        for entry in entries {
+            guard var id = entry["id"]?.stringValue ?? entry["name"]?.stringValue else { continue }
+            // Gemini's OpenAI-compatible list names models "models/<id>".
+            if provider.preset == "google", id.hasPrefix("models/") { id.removeFirst("models/".count) }
+            if !id.isEmpty, !ids.contains(id) { ids.append(id) }
+        }
+        return ids
+    }
+
+    // MARK: Relaying answers
+
+    static func collect(_ body: AsyncThrowingStream<Data, Error>, limit: Int) async -> Data? {
+        var data = Data()
+        do {
+            for try await piece in body {
+                data.append(piece)
+                if data.count > limit { return nil }
+            }
+        } catch {
+            return data.isEmpty ? nil : data
+        }
+        return data
+    }
+
+    private func cost(_ provider: GatewayProvider, _ model: String, _ usage: GatewayUsage) -> Double? {
+        provider.price(for: model)?.cost(input: usage.input, output: usage.output)
+    }
+
+    private func answerHeaders(_ provider: GatewayProvider, _ model: String) -> [(String, String)] {
+        [("X-SkyDock-Provider", provider.id), ("X-SkyDock-Model", model)]
+    }
+
+    private func relayWhole(_ response: GatewayUpstreamResponse, provider: GatewayProvider, model: String,
+                            ticket: GatewayLimiter.Ticket, context: inout Context, output: GatewayOutput) async -> Outcome {
+        guard let body = await Self.collect(response.body, limit: Self.maxResponseBytes),
+              let json = try? JSONParser.parse(String(decoding: body, as: UTF8.self)), json.objectValue != nil else {
+            limiter.complete(ticket, tokens: 0, cost: nil)
+            return .tryNext("unreadable")
+        }
+        let completion: JSONValue
+        let reported: GatewayUsage?
+        switch provider.format {
+        case .openAI:
+            completion = json
+            reported = GatewayOpenAI.usage(json["usage"])
+        case .anthropic:
+            completion = GatewayAnthropic.completion(from: json, created: Int(clock().timeIntervalSince1970))
+            reported = GatewayAnthropic.usage(json["usage"])
+        }
+        let usage = reported ?? GatewayUsage(
+            input: GatewayOpenAI.estimateTokens(characters: context.promptCharacters),
+            output: GatewayOpenAI.estimateTokens(characters: GatewayOpenAI.completionCharacters(completion)), estimated: true)
+        let spent = cost(provider, model, usage)
+        limiter.complete(ticket, tokens: usage.total, cost: spent)
+        context.attempts.append(GatewayAttempt(provider: provider.id, model: model, outcome: "ok"))
+        var answer = HTTPResponse.json(200, completion)
+        answer.headers.append(contentsOf: answerHeaders(provider, model))
+        await output.send(answer)
+        finishRecord(context, status: 200, provider: provider.id, model: model, usage: usage, cost: spent)
+        return .answered
+    }
+
+    private func relayStream(_ response: GatewayUpstreamResponse, provider: GatewayProvider, model: String,
+                             ticket: GatewayLimiter.Ticket, context: inout Context, output: GatewayOutput) async -> Outcome {
+        var parser = SSEStreamParser()
+        var translator = provider.format == .anthropic ? GatewayAnthropic.StreamTranslator(created: Int(clock().timeIntervalSince1970)) : nil
+        var started = false
+        var clientGone = false
+        var ended = false
+        var usage: GatewayUsage?
+        var outputCharacters = 0
+        var firstByteMs: Int?
+        var failure: String?
+        let wantsUsage = context.clientWantsUsage
+
+        // Turns provider events into what the client gets (OpenAI chunks, without `[DONE]`,
+        // which SkyDock sends once at the end).
+        func convert(_ events: [SSEEvent]) -> Data {
+            var data = Data()
+            for event in events {
+                if var translating = translator {
+                    for out in translating.translate(event) {
+                        switch out {
+                        case let .chunk(chunk):
+                            outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
+                            data.append(SSEEvent.data(chunk).encoded)
+                        case let .error(message):
+                            failure = message
+                        }
+                    }
+                    if translating.finished { ended = true }
+                    if let reported = translating.usage { usage = reported }
+                    translator = translating
+                    continue
+                }
+                if event.data == "[DONE]" {
+                    ended = true
+                    continue
+                }
+                guard let chunk = try? JSONParser.parse(event.data) else {
+                    data.append(SSEEvent(data: event.data).encoded)
+                    continue
+                }
+                if let reported = GatewayOpenAI.usage(chunk["usage"]) { usage = reported }
+                if chunk["error"] != nil {
+                    failure = chunk[path: "error", "message"]?.stringValue ?? "The provider stopped with an error"
+                    continue
+                }
+                // The usage-only chunk SkyDock asked for, which the client didn't.
+                if !wantsUsage, chunk["usage"] != nil, chunk["choices"]?.arrayValue?.isEmpty ?? true { continue }
+                outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
+                data.append(SSEEvent.data(chunk).encoded)
+            }
+            return data
+        }
+
+        func forward(_ data: Data) async -> Bool {
+            guard !data.isEmpty else { return true }
+            if !started {
+                var headers: [(String, String)] = [("Content-Type", "text/event-stream; charset=utf-8")]
+                headers.append(contentsOf: answerHeaders(provider, model))
+                guard await output.startStream(status: 200, headers: headers) else { return false }
+                started = true
+                firstByteMs = milliseconds(since: context.started)
+            }
+            return await output.write(data)
+        }
+
+        do {
+            for try await piece in response.body {
+                let data = convert(try parser.feed(piece))
+                if !started, failure != nil { break }
+                guard await forward(data) else {
+                    clientGone = true
+                    break
+                }
+                if ended || failure != nil { break }
+            }
+            if !clientGone, !ended, failure == nil, !(await forward(convert(parser.finish()))) {
+                clientGone = true
+            }
+        } catch {
+            if !started {
+                limiter.complete(ticket, tokens: 0, cost: nil)
+                return .tryNext(error is GatewayTimeout ? "timeout" : "stream_error")
+            }
+            failure = "The provider's stream broke off"
+        }
+
+        if clientGone {
+            await output.finish()
+            return finishStream(clientGone: true, usage: usage, outputCharacters: outputCharacters, provider: provider,
+                                model: model, ticket: ticket, context: &context, firstByteMs: firstByteMs, failure: nil)
+        }
+        if !started {
+            // An error before any text, or an empty answer: the next provider can still answer.
+            limiter.complete(ticket, tokens: 0, cost: nil)
+            return .tryNext(failure == nil ? "empty" : "stream_error")
+        }
+        var tail = Data()
+        if let failure {
+            tail.append(SSEEvent.data(GatewayOpenAI.error(failure, type: "upstream_error")).encoded)
+        } else if wantsUsage, let chunk = translator?.usageChunk() {
+            tail.append(SSEEvent.data(chunk).encoded)
+        }
+        tail.append(SSEEvent.done.encoded)
+        let delivered = await output.write(tail)
+        await output.finish()
+        return finishStream(clientGone: !delivered, usage: usage, outputCharacters: outputCharacters,
+                            provider: provider, model: model, ticket: ticket, context: &context, firstByteMs: firstByteMs,
+                            failure: failure)
+    }
+
+    private func finishStream(clientGone: Bool, usage reported: GatewayUsage?, outputCharacters: Int,
+                              provider: GatewayProvider, model: String, ticket: GatewayLimiter.Ticket, context: inout Context,
+                              firstByteMs: Int?, failure: String?) -> Outcome {
+        let usage = reported ?? GatewayUsage(input: GatewayOpenAI.estimateTokens(characters: context.promptCharacters),
+                                             output: GatewayOpenAI.estimateTokens(characters: outputCharacters), estimated: true)
+        let spent = cost(provider, model, usage)
+        limiter.complete(ticket, tokens: usage.total, cost: spent)
+        let outcome = failure != nil ? "stream_error" : clientGone ? "client_left" : "ok"
+        context.attempts.append(GatewayAttempt(provider: provider.id, model: model, outcome: outcome))
+        finishRecord(context, status: 200, provider: provider.id, model: model, usage: usage, cost: spent, firstByteMs: firstByteMs,
+                     error: failure != nil ? "stream broke off" : clientGone ? "client disconnected" : nil)
+        return .answered
+    }
+}

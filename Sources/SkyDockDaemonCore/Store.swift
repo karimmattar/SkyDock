@@ -11,7 +11,7 @@ import SkyDockKit
 public final class Store: @unchecked Sendable {
     let db: SQLiteDatabase
     public let path: String
-    public static let schemaVersion = 4
+    public static let schemaVersion = 5
     /// Version 1's list of providers, taken out in version 3: the service checks provider names
     /// itself, so a new agent needs no migration.
     static let providerCheck = "CHECK(provider IN ('claude','gpt','gemini'))"
@@ -148,6 +148,9 @@ public final class Store: @unchecked Sendable {
             }
             if version < 4 {
                 try db.execute(Self.version4Schema)
+            }
+            if version < 5 {
+                try db.execute(Self.version5Schema)
             }
             try db.execute("PRAGMA user_version=\(Self.schemaVersion)")
         }

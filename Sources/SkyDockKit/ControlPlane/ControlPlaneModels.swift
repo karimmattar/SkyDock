@@ -1093,7 +1093,7 @@ extension ProviderStatus {
 
 extension ProviderSettings {
     enum CodingKeys: String, CodingKey {
-        case provider, customCommand, defaultMode, defaultModel, chatAuth, automationAuth
+        case provider, customCommand, defaultMode, defaultModel, chatAuth, automationAuth, gatewayModel
     }
 
     public init(from decoder: Decoder) throws {
@@ -1102,7 +1102,8 @@ extension ProviderSettings {
                   customCommand: try c.decodeIfPresent([String].self, forKey: .customCommand),
                   defaultMode: try c.decodeIfPresent(String.self, forKey: .defaultMode),
                   defaultModel: try c.decodeIfPresent(String.self, forKey: .defaultModel),
-                  chatAuth: try c.value(.chatAuth, default: .auto), automationAuth: try c.value(.automationAuth, default: .auto))
+                  chatAuth: try c.value(.chatAuth, default: .auto), automationAuth: try c.value(.automationAuth, default: .auto),
+                  gatewayModel: try c.decodeIfPresent(String.self, forKey: .gatewayModel))
     }
 }
 

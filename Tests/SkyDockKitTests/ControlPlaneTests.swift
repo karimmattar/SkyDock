@@ -138,6 +138,8 @@ import FoundationNetworking   // URLSession lives here on Linux
         // Settings saved before the gateway decode without a gateway model.
         let old = try JSONParser.parse(#"{"provider":"claude","chatAuth":"auto","automationAuth":"api_key"}"#).decode(ProviderSettings.self)
         #expect(old.gatewayModel == nil && !old.usesGateway)
+        let routed = ProviderSettings(provider: .claude, chatAuth: .gateway, gatewayModel: "skydock/smart")
+        #expect(try JSONValue(encoding: routed).decode(ProviderSettings.self) == routed)
     }
 
     @Test func normalizesSessionUpdates() throws {

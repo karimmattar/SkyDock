@@ -208,6 +208,7 @@ final class TemporaryFolder {
             DROP TABLE handoffs; DROP TABLE artifacts; DROP TABLE memory_fts; DROP TABLE memory_entries; DROP TABLE tasks;
             DROP INDEX sessions_task; ALTER TABLE sessions DROP COLUMN task_id; ALTER TABLE provider_settings DROP COLUMN chat_auth;
             ALTER TABLE provider_settings DROP COLUMN automation_auth; ALTER TABLE automations DROP COLUMN max_cost_usd;
+            ALTER TABLE provider_settings DROP COLUMN gateway_model;
             PRAGMA user_version=3;
             """)
         }

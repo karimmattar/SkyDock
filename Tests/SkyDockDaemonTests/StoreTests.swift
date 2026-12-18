@@ -221,9 +221,10 @@ final class TemporaryFolder {
         chat.taskID = task.id
         try store.saveSession(chat)
         #expect(try store.sessions(taskID: task.id).map(\.id) == ["kept"])
-        try store.saveProviderSettings(ProviderSettings(provider: .claude, chatAuth: .subscription, automationAuth: .apiKey))
+        try store.saveProviderSettings(ProviderSettings(provider: .claude, chatAuth: .subscription, automationAuth: .gateway,
+                                                        gatewayModel: "skydock/fast"))
         let settings = try store.providerSettings(.claude)
-        #expect(settings.chatAuth == .subscription && settings.automationAuth == .apiKey)
+        #expect(settings.chatAuth == .subscription && settings.automationAuth == .gateway && settings.gatewayModel == "skydock/fast")
         let automation = Automation(name: "Capped", provider: .claude, workspacePath: "/w", promptTemplate: "Go", maxCostUSD: 3)
         try store.saveAutomation(automation)
         #expect(try store.automation(id: automation.id)?.maxCostUSD == 3)

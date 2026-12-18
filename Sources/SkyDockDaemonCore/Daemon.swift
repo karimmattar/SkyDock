@@ -300,6 +300,20 @@ public final class Daemon: @unchecked Sendable {
                 throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(purpose == .automation ? "automations" : "chats") use an API key, "
                                              + "but none is saved. Save one in Settings → Agent Hub → Agents, or switch to the subscription.")
             }
+        case .gateway:
+            // Model requests go to SkyDock's gateway with its key: no provider key, no sign-in.
+            let who = purpose == .automation ? "automations" : "chats"
+            guard gateway.isRunning else {
+                throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) use the SkyDock gateway, "
+                                             + "but its address is off. Turn it on in Settings → LLM Gateway, or pick another sign-in.")
+            }
+            guard let routed = profile.gatewayEnvironment(origin: "http://127.0.0.1:\(gateway.port)", token: gateway.token,
+                                                          model: settings?.gatewayModel) else {
+                throw AgentError.invalid("\(provider.agentName) can't use the SkyDock gateway yet. Pick another sign-in.")
+            }
+            apiKey = nil
+            for name in Self.apiKeyVariables + Self.gatewayVariables { env.removeValue(forKey: name) }
+            env.merge(routed) { _, new in new }
         }
         env.merge(profile.environment(apiKey: apiKey)) { _, new in new }
         return AgentLaunchSpec(command: command, legacy: legacy, environment: env, apiKey: apiKey, source: source)
@@ -308,6 +322,11 @@ public final class Daemon: @unchecked Sendable {
     /// Environment variables CLIs read API keys from; left out when signing in with a subscription.
     static let apiKeyVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY",
                                   "GEMINI_API_KEY", "GOOGLE_API_KEY"]
+
+    /// Settings from the person's shell that would send an agent elsewhere than the gateway.
+    static let gatewayVariables = ["ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                                   "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+                                   "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
 
     /// What to run in Terminal to sign in with the provider's own account: the command the agent
     /// offered (ACP terminal sign-in), else the CLI's own login. State queue.
@@ -820,7 +839,13 @@ public final class Daemon: @unchecked Sendable {
             }
 
         case DaemonMethod.providersSetSettings:
-            let settings = try (params["settings"] ?? params).decode(ProviderSettings.self)
+            var settings = try (params["settings"] ?? params).decode(ProviderSettings.self)
+            if [settings.chatAuth, settings.automationAuth].contains(.gateway),
+               !ProviderCatalog.profile(for: settings.provider).supportsGateway {
+                throw AgentError.invalid("\(settings.provider.agentName) can't use the SkyDock gateway yet.")
+            }
+            settings.gatewayModel = settings.gatewayModel?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if settings.gatewayModel?.isEmpty == true { settings.gatewayModel = nil }
             try await DaemonQueue.run {
                 let previous = try? self.store.providerSettings(settings.provider)
                 try self.store.saveProviderSettings(settings)

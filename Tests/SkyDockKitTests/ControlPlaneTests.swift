@@ -126,6 +126,20 @@ import FoundationNetworking   // URLSession lives here on Linux
         #expect(ProviderCatalog.profile(for: .gpt).environment(apiKey: "o")["CODEX_API_KEY"] == "o")
     }
 
+    @Test func onlyClaudeRunsThroughTheGateway() throws {
+        let claude = ProviderCatalog.profile(for: .claude)
+        let env = try #require(claude.gatewayEnvironment(origin: "http://127.0.0.1:4141", token: "t", model: "skydock/smart"))
+        #expect(env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:4141" && env["ANTHROPIC_AUTH_TOKEN"] == "t")
+        #expect(env["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "skydock/smart" && env["ANTHROPIC_MODEL"] == "skydock/smart")
+        #expect(claude.gatewayEnvironment(origin: "o", token: "t", model: "  ")?["ANTHROPIC_MODEL"] == nil)
+        #expect(ProviderCatalog.profile(for: .gpt).gatewayEnvironment(origin: "o", token: "t", model: nil) == nil)
+        #expect(AuthSource.options(for: .claude).contains(.gateway))
+        #expect(!AuthSource.options(for: .gemini).contains(.gateway))
+        // Settings saved before the gateway decode without a gateway model.
+        let old = try JSONParser.parse(#"{"provider":"claude","chatAuth":"auto","automationAuth":"api_key"}"#).decode(ProviderSettings.self)
+        #expect(old.gatewayModel == nil && !old.usesGateway)
+    }
+
     @Test func normalizesSessionUpdates() throws {
         func update(_ text: String) throws -> ACP.Update { ACP.normalize(update: try JSONParser.parse(text)) }
         #expect(try update(#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi"}}"#) == .agentText("Hi"))

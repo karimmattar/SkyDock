@@ -46,6 +46,25 @@ public struct ProviderProfile: Sendable {
         }
     }
 
+    /// True when the agent can run through SkyDock's gateway. Claude Code speaks Anthropic's
+    /// Messages API, which the gateway serves; Codex needs the Responses API, which it doesn't yet.
+    public var supportsGateway: Bool { provider == .claude }
+
+    /// The environment that sends the agent's model requests to SkyDock's gateway at `origin`
+    /// (`http://127.0.0.1:<port>`), or nil when the agent can't use it. With `model`, every
+    /// model the agent asks for (its default and each family it switches to) is that one.
+    public func gatewayEnvironment(origin: String, token: String, model: String?) -> [String: String]? {
+        guard supportsGateway else { return nil }
+        var env = ["ANTHROPIC_BASE_URL": origin, "ANTHROPIC_AUTH_TOKEN": token]
+        if let model = model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty {
+            for name in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                         "ANTHROPIC_DEFAULT_HAIKU_MODEL"] {
+                env[name] = model
+            }
+        }
+        return env
+    }
+
     /// The method to pass to `authenticate`, or nil when SkyDock can't sign in for the person
     /// (terminal-only methods, browser logins).
     public func authMethod(from methods: [ACP.AuthMethod], hasAPIKey: Bool) -> String? {

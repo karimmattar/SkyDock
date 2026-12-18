@@ -112,6 +112,7 @@ private struct ProvidersGroup: View {
     @ObservedObject var hub: AgentHub
     @State private var checking: Set<AgentProvider> = []
     @State private var settings: [AgentProvider: ProviderSettings] = [:]
+    @State private var gateway: GatewayStatusInfo?
 
     var body: some View {
         SettingsGroup(title: "Agents",
@@ -120,7 +121,7 @@ private struct ProvidersGroup: View {
                 ProviderRow(provider: provider, status: hub.providers.first { $0.provider == provider },
                             checking: checking.contains(provider), hub: hub,
                             settings: settings[provider] ?? ProviderSettings(provider: provider),
-                            saveSettings: save) {
+                            gateway: gateway, saveSettings: save) {
                     check(provider)
                 }
             }
@@ -143,6 +144,9 @@ private struct ProvidersGroup: View {
             guard case let .success(value) = result else { return }
             let list = (try? value["settings"]?.decode([ProviderSettings].self)) ?? []
             settings = Dictionary(list.map { ($0.provider, $0) }, uniquingKeysWith: { _, last in last })
+        }
+        hub.call(DaemonMethod.gatewayStatus) { result in
+            if case let .success(value) = result { gateway = GatewayStatusInfo(value) }
         }
     }
 
@@ -171,6 +175,7 @@ private struct ProviderRow: View {
     let checking: Bool
     @ObservedObject var hub: AgentHub
     let settings: ProviderSettings
+    let gateway: GatewayStatusInfo?
     let saveSettings: (ProviderSettings) -> Void
     let check: () -> Void
     @State private var key = ""
@@ -192,9 +197,28 @@ private struct ProviderRow: View {
         })
     }
 
-    /// Choosing where sign-ins come from matters once there's a key besides the agent's own sign-in.
+    /// Choosing where sign-ins come from matters once there's a key besides the agent's own
+    /// sign-in, or the agent can run through the gateway.
     private var showsAuthChoice: Bool {
         status?.hasAPIKey == true || settings.chatAuth != .auto || settings.automationAuth != .auto
+            || ProviderCatalog.profile(for: provider).supportsGateway
+    }
+
+    private var gatewayModel: Binding<String> {
+        Binding(get: { settings.gatewayModel ?? "" }, set: { value in
+            var updated = settings
+            updated.gatewayModel = value.isEmpty ? nil : value
+            saveSettings(updated)
+        })
+    }
+
+    /// The gateway's routes and models, and the one saved even when the gateway no longer lists it.
+    private var gatewayModels: [AgentModelInfo] {
+        var models = gateway.map { GatewayChat.models($0.config) } ?? []
+        if let saved = settings.gatewayModel, !models.contains(where: { $0.id == saved }) {
+            models.append(AgentModelInfo(id: saved, name: GatewayChat.label(forModel: saved)))
+        }
+        return models
     }
 
     private var defaultModel: Binding<String> {
@@ -267,14 +291,28 @@ private struct ProviderRow: View {
             }
             if showsAuthChoice {
                 Picker("Chats sign in with", selection: auth(\.chatAuth)) {
-                    ForEach(AuthSource.allCases) { Text($0.title).tag($0) }
+                    ForEach(AuthSource.options(for: provider)) { Text($0.title).tag($0) }
                 }
                 .padding(.leading, 26)
                 Picker("Automations sign in with", selection: auth(\.automationAuth)) {
-                    ForEach(AuthSource.allCases) { Text($0.title).tag($0) }
+                    ForEach(AuthSource.options(for: provider)) { Text($0.title).tag($0) }
                 }
                 .padding(.leading, 26)
                 .help("For example, keep chats on your plan and bill unattended automations to the API key")
+            }
+            if settings.usesGateway {
+                Picker("Gateway model", selection: gatewayModel) {
+                    Text("\(provider.agentName)'s own models").tag("")
+                    if !gatewayModels.isEmpty { Divider() }
+                    ForEach(gatewayModels) { option in Text(option.name).tag(option.id) }
+                }
+                .help("Every model \(provider.agentName) asks for goes here. Its own models go to the gateway providers that list them.")
+                .padding(.leading, 26)
+                if let gateway, !gateway.running {
+                    StatusNote(text: "The gateway's address is off, so these runs can't start. Turn it on in Settings → LLM Gateway.")
+                        .font(.caption)
+                        .padding(.leading, 26)
+                }
             }
             if editingKey {
                 HStack {

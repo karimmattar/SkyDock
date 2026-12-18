@@ -75,6 +75,9 @@ What reaches each provider:
 
 `POST /v1/messages/count_tokens` answers with a rough count (about four characters a token).
 
+To run SkyDock's own Claude chats this way, set **Settings → Agent Hub → Agents → Claude →
+Chats sign in with** to **SkyDock gateway** ([more](agent-hub.md#subscription-or-api-key)).
+
 ## Providers
 
 | Provider | Needs a key | Notes |
@@ -151,5 +154,5 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 | `GET /v1/models` | Routes and every `provider/model` |
 
 The key goes in `Authorization: Bearer …` or `x-api-key`. `skydock gateway help` lists the
-Terminal commands. Coming next: Codex and Claude Code agents through the gateway from the Agent
-Hub, tools in chats with a model, and a usage dashboard.
+Terminal commands. Coming next: Codex through the gateway, tools in chats with a model, and a
+usage dashboard.

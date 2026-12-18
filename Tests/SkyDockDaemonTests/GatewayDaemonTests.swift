@@ -49,6 +49,13 @@ struct GatewayDaemonTests {
             provider: .claude, chatAuth: .gateway))])
         #expect(try await spec(.chat).environment["ANTHROPIC_MODEL"] == nil)
 
+        // Codex gets a model provider for the gateway, with its key in the environment.
+        try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
+            provider: .gpt, chatAuth: .gateway))])
+        let codex = try await DaemonQueue.run { try test.daemon.launchSpec(for: .gpt, purpose: .chat) }
+        #expect(codex.command.contains(#"model_providers.skydock.base_url="http://127.0.0.1:\#(port)/v1""#))
+        #expect(codex.environment[ProviderProfile.codexGatewayKeyVariable] == token && codex.apiKey == nil)
+
         // Only agents that can use the gateway may be set to.
         await #expect(throws: (any Error).self) {
             try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(

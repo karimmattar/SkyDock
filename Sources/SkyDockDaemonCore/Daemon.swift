@@ -288,6 +288,7 @@ public final class Daemon: @unchecked Sendable {
         let settings = try? store.providerSettings(provider)
         let auth = (purpose == .automation ? settings?.automationAuth : settings?.chatAuth) ?? .auto
         var apiKey = secrets.secret(profile.apiKeySecret)
+        var extraArguments: [String] = []
         switch auth {
         case .auto:
             break
@@ -307,16 +308,18 @@ public final class Daemon: @unchecked Sendable {
                 throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) use the SkyDock gateway, "
                                              + "but its address is off. Turn it on in Settings → LLM Gateway, or pick another sign-in.")
             }
-            guard let routed = profile.gatewayEnvironment(origin: "http://127.0.0.1:\(gateway.port)", token: gateway.token,
-                                                          model: settings?.gatewayModel) else {
+            guard let routed = profile.gatewayLaunch(origin: "http://127.0.0.1:\(gateway.port)", token: gateway.token,
+                                                     model: settings?.gatewayModel) else {
                 throw AgentError.invalid("\(provider.agentName) can't use the SkyDock gateway yet. Pick another sign-in.")
             }
             apiKey = nil
             for name in Self.apiKeyVariables + Self.gatewayVariables { env.removeValue(forKey: name) }
-            env.merge(routed) { _, new in new }
+            env.merge(routed.environment) { _, new in new }
+            extraArguments = routed.arguments
         }
         env.merge(profile.environment(apiKey: apiKey)) { _, new in new }
-        return AgentLaunchSpec(command: command, legacy: legacy, environment: env, apiKey: apiKey, source: source)
+        return AgentLaunchSpec(command: command + extraArguments, legacy: legacy.map { $0 + extraArguments }, environment: env,
+                               apiKey: apiKey, source: source)
     }
 
     /// Environment variables CLIs read API keys from; left out when signing in with a subscription.
@@ -326,7 +329,8 @@ public final class Daemon: @unchecked Sendable {
     /// Settings from the person's shell that would send an agent elsewhere than the gateway.
     static let gatewayVariables = ["ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
                                    "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
-                                   "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"]
+                                   "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+                                   "OPENAI_BASE_URL"]
 
     /// What to run in Terminal to sign in with the provider's own account: the command the agent
     /// offered (ACP terminal sign-in), else the CLI's own login. State queue.

@@ -139,6 +139,8 @@ public enum GatewayDialect: Sendable {
     case openAI
     /// Anthropic Messages (`/v1/messages`).
     case anthropic
+    /// OpenAI Responses (`/v1/responses`), which Codex speaks.
+    case responses
 }
 
 /// The gateway's request handling, independent of sockets, Keychain and storage, which the
@@ -150,6 +152,7 @@ public enum GatewayDialect: Sendable {
 ///   and skips providers without a key or at one of the person's limits. Once a provider
 ///   starts answering, the answer comes from that provider alone. A 4xx other than 429 is the
 ///   request's own problem and goes straight back.
+/// - `POST /v1/responses` (OpenAI's Responses format, which Codex speaks) works the same way.
 /// - `POST /v1/messages/count_tokens` answers with SkyDock's rough count.
 public final class GatewayEngine: @unchecked Sendable {
     public struct Environment: Sendable {
@@ -211,7 +214,7 @@ public final class GatewayEngine: @unchecked Sendable {
     public func respond(to request: HTTPRequest, output: GatewayOutput) async {
         var path = request.path
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        let dialect: GatewayDialect = path.hasPrefix("/v1/messages") ? .anthropic : .openAI
+        let dialect: GatewayDialect = path.hasPrefix("/v1/messages") ? .anthropic : path == "/v1/responses" ? .responses : .openAI
         if let host = request.header("host"), !Self.isLoopbackHost(host) {
             await output.send(errorResponse(dialect, 403, "Host not allowed", type: "permission_error"))
             return
@@ -236,7 +239,7 @@ public final class GatewayEngine: @unchecked Sendable {
         case "/v1/models":
             guard request.method == "GET" else { return await output.send(methodNotAllowed(dialect)) }
             await output.send(models())
-        case "/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens":
+        case "/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens", "/v1/responses":
             guard request.method == "POST" else { return await output.send(methodNotAllowed(dialect)) }
             if let type = request.header("content-type"), !type.lowercased().hasPrefix("application/json") {
                 return await output.send(errorResponse(dialect, 415, "Send application/json", type: "invalid_request_error"))
@@ -249,6 +252,8 @@ public final class GatewayEngine: @unchecked Sendable {
                 await respondLocally(body: body, output: output)
             case "/v1/messages":
                 await respondToMessages(body: body, headers: request.headers, output: output)
+            case "/v1/responses":
+                await respondToResponses(body: body, output: output)
             default:
                 let characters = GatewayAnthropic.promptCharacters(body)
                 await output.send(.json(200, ["input_tokens": JSONValue(GatewayOpenAI.estimateTokens(characters: characters))]))
@@ -263,13 +268,40 @@ public final class GatewayEngine: @unchecked Sendable {
     func errorResponse(_ dialect: GatewayDialect, _ status: Int, _ message: String, type: String, code: String? = nil,
                        headers: [(String, String)] = []) -> HTTPResponse {
         switch dialect {
-        case .openAI:
+        case .openAI, .responses:
             return GatewayOpenAI.errorResponse(status, message, type: type, code: code, headers: headers)
         case .anthropic:
             var response = HTTPResponse.json(status, GatewayAnthropic.error(
                 message, type: GatewayAnthropic.errorType(status: status, openAIType: type)))
             response.headers.append(contentsOf: headers)
             return response
+        }
+    }
+
+    /// A Responses request that has passed the checks.
+    func respondToResponses(body: JSONValue, output: GatewayOutput) async {
+        guard let model = body["model"]?.stringValue, !model.isEmpty else {
+            return await output.send(errorResponse(.responses, 400, "model is required", type: "invalid_request_error"))
+        }
+        guard body["input"]?.stringValue != nil || !(body["input"]?.arrayValue?.isEmpty ?? true) else {
+            return await output.send(errorResponse(.responses, 400, "input is required", type: "invalid_request_error"))
+        }
+        if body["previous_response_id"] != nil {
+            // SkyDock keeps no answers, so it can't continue one: the client must send the whole conversation.
+            return await output.send(errorResponse(.responses, 400, "SkyDock's gateway doesn't keep responses; "
+                                                   + "send the whole conversation instead of previous_response_id",
+                                                   type: "invalid_request_error"))
+        }
+        await chat(body: body, model: model, dialect: .responses, output: output)
+    }
+
+    /// True when a provider gets the client's request as it came: Claude for Anthropic clients,
+    /// OpenAI for Responses clients.
+    static func passesThrough(_ dialect: GatewayDialect, _ provider: GatewayProvider) -> Bool {
+        switch dialect {
+        case .openAI: return false
+        case .anthropic: return provider.format == .anthropic
+        case .responses: return provider.format == .openAI && provider.preset == "openai"
         }
     }
 
@@ -325,6 +357,8 @@ public final class GatewayEngine: @unchecked Sendable {
         let started: Date
         let requestedModel: String
         let dialect: GatewayDialect
+        /// A Responses request's custom (free-form) tools.
+        var customTools: Set<String> = []
         let stream: Bool
         let clientWantsUsage: Bool
         let promptCharacters: Int
@@ -348,7 +382,9 @@ public final class GatewayEngine: @unchecked Sendable {
         var context = Context(started: clock(), requestedModel: model, dialect: dialect, stream: body["stream"]?.boolValue == true,
                               clientWantsUsage: dialect == .openAI && body[path: "stream_options", "include_usage"]?.boolValue == true,
                               promptCharacters: dialect == .anthropic ? GatewayAnthropic.promptCharacters(body)
-                                                                      : GatewayOpenAI.promptCharacters(body))
+                                  : dialect == .responses ? GatewayResponses.promptCharacters(body)
+                                  : GatewayOpenAI.promptCharacters(body))
+        if dialect == .responses { context.customTools = GatewayResponses.customTools(body) }
         let targets: [GatewayTarget]
         do {
             targets = try GatewayRouter.targets(for: model, in: config)
@@ -396,7 +432,8 @@ public final class GatewayEngine: @unchecked Sendable {
                                                dialect: dialect, forwardHeaders: forwardHeaders)
             } catch {
                 limiter.complete(ticket, tokens: 0, cost: nil)
-                let message = (error as? GatewayAnthropic.TranslationError)?.description ?? "SkyDock couldn't build the request"
+                let message = (error as? GatewayAnthropic.TranslationError)?.description
+                    ?? (error as? GatewayResponses.TranslationError)?.description ?? "SkyDock couldn't build the request"
                 context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "invalid_request"))
                 await output.send(errorResponse(context.dialect, 400, message, type: "invalid_request_error"))
                 finishRecord(context, status: 400, error: "invalid request")
@@ -499,6 +536,21 @@ public final class GatewayEngine: @unchecked Sendable {
     func upstreamRequest(provider: GatewayProvider, model: String, body: JSONValue, key: String?, stream: Bool,
                          timeout: TimeInterval, dialect: GatewayDialect = .openAI,
                          forwardHeaders: [(String, String)] = []) throws -> GatewayUpstreamRequest {
+        if dialect == .responses {
+            if !Self.passesThrough(dialect, provider) {
+                // Everyone else gets Chat Completions (and Claude, from there, its own format).
+                return try upstreamRequest(provider: provider, model: model, body: try GatewayResponses.chatRequest(from: body),
+                                           key: key, stream: stream, timeout: timeout)
+            }
+            guard let url = URL(string: provider.baseURL + "/responses") else {
+                throw GatewayConfigError("\(provider.name)'s address isn't a valid URL.")
+            }
+            var headers: [(String, String)] = [("Content-Type", "application/json"),
+                                               ("Accept", stream ? "text/event-stream" : "application/json")]
+            if let key { headers.append(("Authorization", "Bearer \(key)")) }
+            return GatewayUpstreamRequest(url: url, headers: headers, body: Data(body.setting("model", to: .string(model)).compactText.utf8),
+                                          timeout: timeout)
+        }
         var headers: [(String, String)] = [("Content-Type", "application/json"),
                                            ("Accept", stream ? "text/event-stream" : "application/json")]
         let payload: JSONValue
@@ -606,19 +658,31 @@ public final class GatewayEngine: @unchecked Sendable {
             return .tryNext("unreadable")
         }
         // The answer as a chat completion (to count it), and as the client gets it.
+        let created = Int(clock().timeIntervalSince1970)
+        let passthrough = Self.passesThrough(context.dialect, provider)
         let completion: JSONValue
         let reported: GatewayUsage?
-        switch provider.format {
-        case .openAI:
+        let outputCharacters: Int
+        if passthrough, context.dialect == .responses {
             completion = json
-            reported = GatewayOpenAI.usage(json["usage"])
-        case .anthropic:
-            completion = GatewayAnthropic.completion(from: json, created: Int(clock().timeIntervalSince1970))
-            reported = GatewayAnthropic.usage(json["usage"])
+            reported = GatewayResponses.usage(json["usage"])
+            outputCharacters = (json["output"]?.arrayValue ?? []).reduce(0) {
+                $0 + GatewayResponses.textOf($1["content"]).count + ($1["arguments"]?.stringValue?.count ?? 0)
+            }
+        } else {
+            switch provider.format {
+            case .openAI:
+                completion = json
+                reported = GatewayOpenAI.usage(json["usage"])
+            case .anthropic:
+                completion = GatewayAnthropic.completion(from: json, created: created)
+                reported = GatewayAnthropic.usage(json["usage"])
+            }
+            outputCharacters = GatewayOpenAI.completionCharacters(completion)
         }
         let usage = reported ?? GatewayUsage(
             input: GatewayOpenAI.estimateTokens(characters: context.promptCharacters),
-            output: GatewayOpenAI.estimateTokens(characters: GatewayOpenAI.completionCharacters(completion)), estimated: true)
+            output: GatewayOpenAI.estimateTokens(characters: outputCharacters), estimated: true)
         let spent = cost(provider, model, usage)
         limiter.complete(ticket, tokens: usage.total, cost: spent)
         context.attempts.append(GatewayAttempt(provider: provider.id, model: model, outcome: "ok"))
@@ -628,6 +692,10 @@ public final class GatewayEngine: @unchecked Sendable {
         case (.anthropic, .anthropic): answerBody = json
         case (.anthropic, .openAI):
             answerBody = GatewayAnthropic.message(fromCompletion: json, model: json["model"]?.stringValue ?? model, usage: usage)
+        case (.responses, _):
+            answerBody = passthrough ? json : GatewayResponses.response(
+                fromCompletion: completion, model: json["model"]?.stringValue ?? model, usage: usage, created: created,
+                customTools: context.customTools)
         }
         var answer = HTTPResponse.json(200, answerBody)
         answer.headers.append(contentsOf: answerHeaders(provider, model))
@@ -647,6 +715,12 @@ public final class GatewayEngine: @unchecked Sendable {
         var toAnthropic = dialect == .anthropic && provider.format == .openAI
             ? GatewayAnthropic.ChunkTranslator(model: model, inputEstimate: GatewayOpenAI.estimateTokens(characters: context.promptCharacters))
             : nil
+        // OpenAI's own Responses events go to a Responses client as sent; everyone else's
+        // chunks become Responses events.
+        let responsesAsSent = dialect == .responses && Self.passesThrough(dialect, provider)
+        var toResponses = dialect == .responses && !responsesAsSent
+            ? GatewayResponses.ChunkTranslator(model: model, created: Int(clock().timeIntervalSince1970), customTools: context.customTools)
+            : nil
         var started = false
         var clientGone = false
         var ended = false
@@ -663,6 +737,27 @@ public final class GatewayEngine: @unchecked Sendable {
         func convert(_ events: [SSEEvent]) -> Data {
             var data = Data()
             for event in events {
+                if responsesAsSent {
+                    data.append(event.encoded)
+                    guard let json = try? JSONParser.parse(event.data) else { continue }
+                    switch json["type"]?.stringValue ?? event.event {
+                    case "response.output_text.delta"?, "response.function_call_arguments.delta"?, "response.custom_tool_call_input.delta"?:
+                        outputCharacters += json["delta"]?.stringValue?.count ?? 0
+                    case "response.completed"?, "response.incomplete"?:
+                        if let reported = GatewayResponses.usage(json[path: "response", "usage"]) { usage = reported }
+                        ended = true
+                    case "response.failed"?:
+                        failure = json[path: "response", "error", "message"]?.stringValue ?? "The provider stopped with an error"
+                        failureForwarded = true
+                    case "error"?:
+                        failure = json["message"]?.stringValue ?? json[path: "error", "message"]?.stringValue
+                            ?? "The provider stopped with an error"
+                        failureForwarded = true
+                    default:
+                        break
+                    }
+                    continue
+                }
                 if var translating = translator {
                     var failed = false
                     for out in translating.translate(event) {
@@ -670,6 +765,10 @@ public final class GatewayEngine: @unchecked Sendable {
                         case let .chunk(chunk):
                             outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
                             if dialect == .openAI { data.append(SSEEvent.data(chunk).encoded) }
+                            if var responding = toResponses {
+                                for out in responding.translate(chunk) { data.append(out.encoded) }
+                                toResponses = responding
+                            }
                         case let .error(message):
                             failure = message
                             failed = true
@@ -700,6 +799,12 @@ public final class GatewayEngine: @unchecked Sendable {
                 if var translating = toAnthropic {
                     for out in translating.translate(chunk) { data.append(out.encoded) }
                     toAnthropic = translating
+                    outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
+                    continue
+                }
+                if var responding = toResponses {
+                    for out in responding.translate(chunk) { data.append(out.encoded) }
+                    toResponses = responding
                     outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
                     continue
                 }
@@ -754,8 +859,9 @@ public final class GatewayEngine: @unchecked Sendable {
             limiter.complete(ticket, tokens: 0, cost: nil)
             return .tryNext(failure == nil ? "empty" : "stream_error")
         }
-        if dialect == .anthropic, translator != nil, !ended, failure == nil {
-            // Claude's stream stopped before `message_stop`: say so, or the client can't tell.
+        if (dialect == .anthropic && translator != nil) || responsesAsSent, !ended, failure == nil {
+            // The stream stopped before its last event (`message_stop`, `response.completed`):
+            // say so, or the client can't tell.
             failure = "The provider's stream ended early"
         }
         var tail = Data()
@@ -775,6 +881,15 @@ public final class GatewayEngine: @unchecked Sendable {
             } else if var translating = toAnthropic {
                 let outputTokens = usage?.output ?? GatewayOpenAI.estimateTokens(characters: outputCharacters)
                 for event in translating.finish(outputTokens: outputTokens) { tail.append(event.encoded) }
+            }
+        case .responses:
+            var responding = toResponses ?? GatewayResponses.ChunkTranslator(model: model, created: Int(clock().timeIntervalSince1970))
+            if let failure {
+                if !failureForwarded { for event in responding.failed(failure) { tail.append(event.encoded) } }
+            } else if toResponses != nil {
+                let counted = usage ?? GatewayUsage(input: GatewayOpenAI.estimateTokens(characters: context.promptCharacters),
+                                                    output: GatewayOpenAI.estimateTokens(characters: outputCharacters), estimated: true)
+                for event in responding.finish(usage: counted) { tail.append(event.encoded) }
             }
         }
         let delivered = tail.isEmpty ? true : await output.write(tail)

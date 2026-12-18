@@ -126,14 +126,25 @@ import FoundationNetworking   // URLSession lives here on Linux
         #expect(ProviderCatalog.profile(for: .gpt).environment(apiKey: "o")["CODEX_API_KEY"] == "o")
     }
 
-    @Test func onlyClaudeRunsThroughTheGateway() throws {
-        let claude = ProviderCatalog.profile(for: .claude)
-        let env = try #require(claude.gatewayEnvironment(origin: "http://127.0.0.1:4141", token: "t", model: "skydock/smart"))
-        #expect(env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:4141" && env["ANTHROPIC_AUTH_TOKEN"] == "t")
-        #expect(env["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "skydock/smart" && env["ANTHROPIC_MODEL"] == "skydock/smart")
-        #expect(claude.gatewayEnvironment(origin: "o", token: "t", model: "  ")?["ANTHROPIC_MODEL"] == nil)
-        #expect(ProviderCatalog.profile(for: .gpt).gatewayEnvironment(origin: "o", token: "t", model: nil) == nil)
-        #expect(AuthSource.options(for: .claude).contains(.gateway))
+    @Test func claudeAndCodexRunThroughTheGateway() throws {
+        let claude = try #require(ProviderCatalog.profile(for: .claude)
+            .gatewayLaunch(origin: "http://127.0.0.1:4141", token: "t", model: "skydock/smart"))
+        #expect(claude.environment["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:4141" && claude.environment["ANTHROPIC_AUTH_TOKEN"] == "t")
+        #expect(claude.environment["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "skydock/smart" && claude.environment["ANTHROPIC_MODEL"] == "skydock/smart")
+        #expect(claude.arguments.isEmpty)
+        #expect(ProviderCatalog.profile(for: .claude).gatewayLaunch(origin: "o", token: "t", model: "  ")?.environment["ANTHROPIC_MODEL"] == nil)
+
+        let codex = try #require(ProviderCatalog.profile(for: .gpt)
+            .gatewayLaunch(origin: "http://127.0.0.1:4141", token: "t", model: "skydock/fast"))
+        #expect(codex.environment == [ProviderProfile.codexGatewayKeyVariable: "t"])
+        #expect(codex.arguments == [
+            "-c", #"model_provider="skydock""#, "-c", #"model_providers.skydock.name="SkyDock gateway""#,
+            "-c", #"model_providers.skydock.base_url="http://127.0.0.1:4141/v1""#,
+            "-c", #"model_providers.skydock.env_key="SKYDOCK_GATEWAY_KEY""#,
+            "-c", #"model_providers.skydock.wire_api="responses""#, "-c", #"model="skydock/fast""#,
+        ])
+        #expect(ProviderCatalog.profile(for: .gemini).gatewayLaunch(origin: "o", token: "t", model: nil) == nil)
+        #expect(AuthSource.options(for: .claude).contains(.gateway) && AuthSource.options(for: .gpt).contains(.gateway))
         #expect(!AuthSource.options(for: .gemini).contains(.gateway))
         // Settings saved before the gateway decode without a gateway model.
         let old = try JSONParser.parse(#"{"provider":"claude","chatAuth":"auto","automationAuth":"api_key"}"#).decode(ProviderSettings.self)

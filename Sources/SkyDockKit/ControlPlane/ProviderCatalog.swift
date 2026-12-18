@@ -46,23 +46,52 @@ public struct ProviderProfile: Sendable {
         }
     }
 
-    /// True when the agent can run through SkyDock's gateway. Claude Code speaks Anthropic's
-    /// Messages API, which the gateway serves; Codex needs the Responses API, which it doesn't yet.
-    public var supportsGateway: Bool { provider == .claude }
+    /// True when the agent can run through SkyDock's gateway: Claude Code speaks Anthropic's
+    /// Messages API and Codex the Responses API, which the gateway serves.
+    public var supportsGateway: Bool { provider == .claude || provider == .gpt }
 
-    /// The environment that sends the agent's model requests to SkyDock's gateway at `origin`
+    /// What the agent needs to send its model requests to SkyDock's gateway.
+    public struct GatewayLaunch: Equatable, Sendable {
+        public var environment: [String: String]
+        /// Added to the agent's command.
+        public var arguments: [String]
+    }
+
+    /// The environment variable Codex reads the gateway key from.
+    public static let codexGatewayKeyVariable = "SKYDOCK_GATEWAY_KEY"
+
+    /// How to send the agent's model requests to SkyDock's gateway at `origin`
     /// (`http://127.0.0.1:<port>`), or nil when the agent can't use it. With `model`, every
     /// model the agent asks for (its default and each family it switches to) is that one.
-    public func gatewayEnvironment(origin: String, token: String, model: String?) -> [String: String]? {
-        guard supportsGateway else { return nil }
-        var env = ["ANTHROPIC_BASE_URL": origin, "ANTHROPIC_AUTH_TOKEN": token]
-        if let model = model?.trimmingCharacters(in: .whitespacesAndNewlines), !model.isEmpty {
-            for name in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
-                         "ANTHROPIC_DEFAULT_HAIKU_MODEL"] {
-                env[name] = model
+    public func gatewayLaunch(origin: String, token: String, model: String?) -> GatewayLaunch? {
+        let model = model?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        switch provider {
+        case .claude:
+            var env = ["ANTHROPIC_BASE_URL": origin, "ANTHROPIC_AUTH_TOKEN": token]
+            if let model {
+                for name in ["ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                             "ANTHROPIC_DEFAULT_HAIKU_MODEL"] {
+                    env[name] = model
+                }
             }
+            return GatewayLaunch(environment: env, arguments: [])
+        case .gpt:
+            // codex-acp takes Codex's `-c key=value` settings (values in TOML): a model provider
+            // for the gateway, which speaks the Responses API.
+            func toml(_ text: String) -> String { JSONValue.string(text).compactText }
+            var settings = [
+                "model_provider=\(toml("skydock"))",
+                "model_providers.skydock.name=\(toml("SkyDock gateway"))",
+                "model_providers.skydock.base_url=\(toml(origin + "/v1"))",
+                "model_providers.skydock.env_key=\(toml(Self.codexGatewayKeyVariable))",
+                "model_providers.skydock.wire_api=\(toml("responses"))",
+            ]
+            if let model { settings.append("model=\(toml(model))") }
+            return GatewayLaunch(environment: [Self.codexGatewayKeyVariable: token],
+                                 arguments: settings.flatMap { ["-c", $0] })
+        case .gemini, .antigravity:
+            return nil
         }
-        return env
     }
 
     /// The method to pass to `authenticate`, or nil when SkyDock can't sign in for the person
@@ -285,4 +314,8 @@ public enum ModelRefusal {
             + "Choose another model for this chat from the model menu, or set the one new chats start with "
             + "in Settings → Agent Hub (or run: skydock providers model \(provider.rawValue) <model>)."
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

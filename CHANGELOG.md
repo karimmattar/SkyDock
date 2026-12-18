@@ -54,6 +54,10 @@ notch, and agents that work for you on a schedule.
   **Settings → Agent Hub → Agents**, Claude chats and automations can sign in with **SkyDock
   gateway** too, optionally sending every model to one route (`skydock providers auth claude
   chats gateway --model skydock/smart`).
+- **Codex through the gateway.** The gateway also speaks OpenAI's Responses API
+  (`/v1/responses`), which Codex uses: OpenAI gets requests as sent, other providers (Claude
+  included) get them translated. Codex chats and automations in the Agent Hub can sign in with
+  **SkyDock gateway** like Claude's.
 - **Chats with a model, no folder needed.** The Agents window now opens on **What should we
   work on?**: one box where you ask a model through your gateway (`Auto`, a route or any
   provider's model) or give an agent a task in a folder. Chats with a model have no tools,

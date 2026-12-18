@@ -85,6 +85,26 @@ public struct GatewayRequestRecord: Codable, Equatable, Sendable {
     public var attempts: [GatewayAttempt]
     /// SkyDock's own short description of a failure (never provider text with request content).
     public var error: String?
+
+    public init(id: String, startedAt: Date, durationMs: Int, firstByteMs: Int?, requestedModel: String, provider: String?,
+                model: String?, status: Int, stream: Bool, inputTokens: Int, outputTokens: Int, estimated: Bool, cost: Double?,
+                attempts: [GatewayAttempt], error: String?) {
+        self.id = id
+        self.startedAt = startedAt
+        self.durationMs = durationMs
+        self.firstByteMs = firstByteMs
+        self.requestedModel = requestedModel
+        self.provider = provider
+        self.model = model
+        self.status = status
+        self.stream = stream
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.estimated = estimated
+        self.cost = cost
+        self.attempts = attempts
+        self.error = error
+    }
 }
 
 // MARK: - Output

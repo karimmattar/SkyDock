@@ -46,6 +46,17 @@ public struct GatewayProviderUsage: Codable, Equatable, Sendable {
     public var costToday: Double
     public var costThisMonth: Double
     public var coolingDownUntil: Date?
+
+    public init(requestsLastMinute: Int, requestsLastDay: Int, tokensLastMinute: Int, tokensLastDay: Int, costToday: Double,
+                costThisMonth: Double, coolingDownUntil: Date?) {
+        self.requestsLastMinute = requestsLastMinute
+        self.requestsLastDay = requestsLastDay
+        self.tokensLastMinute = tokensLastMinute
+        self.tokensLastDay = tokensLastDay
+        self.costToday = costToday
+        self.costThisMonth = costThisMonth
+        self.coolingDownUntil = coolingDownUntil
+    }
 }
 
 /// Counts each provider's requests, tokens and spending against the person's limits, and

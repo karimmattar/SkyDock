@@ -384,7 +384,7 @@ public enum ChatGrouping {
     public static func matches(_ chat: ChatSession, query: String) -> Bool {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return true }
-        return [chat.title, chat.projectName, chat.lastMessage ?? "", chat.provider.displayName]
+        return [chat.title, chat.projectName, chat.lastMessage ?? "", chat.agentName]
             .contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
 

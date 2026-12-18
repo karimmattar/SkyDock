@@ -115,7 +115,7 @@ extension Daemon {
         let (facts, taskID): (ContextService.HandoffFacts, String) = try await DaemonQueue.run {
             guard let chat = try self.store.session(id: id) else { throw AgentError.notFound("That chat") }
             guard !self.sessions.isTurnActive(id) else {
-                throw AgentError.invalid("\(chat.provider.displayName) is still working. Stop it or wait for it to finish first.")
+                throw AgentError.invalid("\(chat.agentName) is still working. Stop it or wait for it to finish first.")
             }
             // A preview doesn't create a task; the capsule shows a placeholder id.
             let taskID = preview ? (chat.taskID ?? "new") : try self.context.ensureTask(for: id)

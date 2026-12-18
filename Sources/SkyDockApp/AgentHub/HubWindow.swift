@@ -19,6 +19,8 @@ final class HubWindowModel: ObservableObject {
     /// Files waiting to be added to a chat's message box, by chat id.
     @Published var pendingAttachments: [String: [URL]] = [:]
     @Published var showArchived = false
+    /// Bumped to put the cursor in the start screen's box (New Chat).
+    @Published var startFocus = 0
 }
 
 struct NewChatDraft: Identifiable {
@@ -151,9 +153,7 @@ struct HubWindowView: View {
                 ChatDetailView(chat: chat, hub: hub, model: model)
                     .id(id)
             } else {
-                HubPlaceholder(symbol: "bubble.left.and.text.bubble.right", title: "Choose a chat",
-                               message: "Or start a new one with Claude, GPT, Gemini or Antigravity (⌘N).")
-                    .navigationTitle("Chats")
+                HubStartView(hub: hub, model: model)
             }
         case .automations:
             if let draft = model.automationDraft {
@@ -387,7 +387,8 @@ struct HubSidebar: View {
     @ViewBuilder private var newButton: some View {
         if model.section == .chats {
             Button {
-                model.newChat = NewChatDraft(folder: nil, attachments: [])
+                model.selectedChatID = nil
+                model.startFocus += 1
             } label: { Label("New Chat", systemImage: "square.and.pencil") }
             .keyboardShortcut("n", modifiers: .command)
             .help("New chat (⌘N)")
@@ -445,7 +446,9 @@ struct HubSidebar: View {
             Button("Stop") { hub.cancel(chat) }
         }
         Divider()
-        Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)]) }
+        if chat.hasFolder {
+            Button("Show Folder in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: chat.workspacePath)]) }
+        }
         Button("Copy Chat ID") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(chat.id, forType: .string)
@@ -531,7 +534,7 @@ struct SidebarChatRow: View {
                 if chat.status == .running && !waiting {
                     ProgressView().controlSize(.small).scaleEffect(0.8)
                 } else {
-                    AgentIcon(kind: chat.provider.agentKind, size: 16)
+                    ChatIcon(chat: chat, size: 16)
                 }
             }
             .frame(width: 18, height: 18)
@@ -552,7 +555,7 @@ struct SidebarChatRow: View {
     }
 
     private var subtitle: String {
-        [chat.provider.displayName, chat.origin == .automation ? "automation" : (chat.origin == .mcp ? "started by an agent" : nil),
+        [chat.agentName, chat.origin == .automation ? "automation" : (chat.origin == .mcp ? "started by an agent" : nil),
          HubFormat.relative(chat.updatedAt)].compactMap { $0 }.joined(separator: " · ")
     }
 }

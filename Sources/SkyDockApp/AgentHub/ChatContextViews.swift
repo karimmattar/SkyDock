@@ -816,7 +816,7 @@ struct HandoffSheet: View {
             .onChange(of: showPreview) { open in if open && preview == nil { loadPreview() } }
 
             if chat.status.isActive {
-                StatusNote(text: "\(chat.provider.displayName) is still working. Stop it or wait for it to finish first.",
+                StatusNote(text: "\(chat.agentName) is still working. Stop it or wait for it to finish first.",
                            symbol: "hourglass")
                     .font(.callout)
             }

@@ -28,7 +28,7 @@ struct TranscriptRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if startsTurn && !compact {
-                AgentTurnHeader(provider: chat.provider, date: firstDate)
+                AgentTurnHeader(chat: chat, date: firstDate)
             }
             content
         }
@@ -64,7 +64,8 @@ struct TranscriptRowView: View {
             case let .permission(request, decision, decidedBy):
                 ChatPermissionRow(request: request, decision: decision, decidedBy: decidedBy, hub: hub)
             case let .error(message):
-                ErrorCard(message: message, provider: chat.provider, hub: hub)
+                // Gateway chats sign in with keys in Settings, not an agent's own sign-in.
+                ErrorCard(message: message, provider: chat.transport == .llm ? nil : chat.provider, hub: hub)
             case let .info(message):
                 Text(message)
                     .font(.caption)
@@ -92,13 +93,13 @@ struct TranscriptRowView: View {
 }
 
 struct AgentTurnHeader: View {
-    let provider: AgentProvider
+    let chat: ChatSession
     let date: Date?
 
     var body: some View {
         HStack(spacing: 6) {
-            AgentIcon(kind: provider.agentKind, size: 16)
-            Text(provider.displayName).font(.callout.weight(.semibold))
+            ChatIcon(chat: chat, size: 16)
+            Text(chat.agentName).font(.callout.weight(.semibold))
             if let date {
                 Text(ChatTime.short(date)).font(.caption).foregroundStyle(.tertiary)
             }
@@ -678,10 +679,11 @@ struct HandoffSentRow: View {
 
 struct ErrorCard: View {
     let message: String
-    let provider: AgentProvider
+    let provider: AgentProvider?
     @ObservedObject var hub: AgentHub
 
     private var offersSignIn: Bool {
+        guard let provider else { return false }
         let lower = message.lowercased()
         return (lower.contains("sign in") || lower.contains("log in") || lower.contains("login") || lower.contains("authent"))
             && hub.status(of: provider)?.canSignInInTerminal == true
@@ -691,7 +693,7 @@ struct ErrorCard: View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.failure).accessibilityHidden(true)
             Text(message).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            if offersSignIn {
+            if offersSignIn, let provider {
                 Button("Sign In…") { hub.signIn(provider) }
                     .help("Opens \(provider.agentName)'s sign-in in Terminal")
             }

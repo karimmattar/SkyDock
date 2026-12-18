@@ -544,7 +544,7 @@ final class AgentHub: ObservableObject {
         // The ears already show the counts: the hover line names the chat that matters most.
         let lead = ordered[0]
         let leadWaiting = lead.status == .awaitingApproval || waitingIDs.contains(lead.id)
-        var detail = [lead.provider.displayName, lead.projectName]
+        var detail = [lead.agentName, lead.projectName]
         if leadWaiting { detail.append("needs you") }
         if ordered.count > 1 { detail.append("+\(ordered.count - 1) more") }
         activities.set(LiveActivity(id: Self.activityID, kind: .agent, leading: .providers(badges),
@@ -615,6 +615,10 @@ final class AgentHub: ObservableObject {
             chat("Nightly review", .claude, "payments-api", .idle, "No risky changes since yesterday.", ago: 3600 * 7,
                  origin: .automation),
             chat("Upgrade to Swift 6", .gpt, "web-dashboard", .idle, "All targets build; 2 warnings left.", ago: 86_400 * 2),
+            // A chat with a model through the gateway: no folder.
+            ChatSession(id: Self.demoGatewayChatID, title: "Explain HTTP/3 in two paragraphs", provider: .claude, transport: .llm,
+                        workspacePath: "", model: "skydock/smart", lastMessage: "HTTP/3 keeps HTTP's meaning but moves it onto QUIC…",
+                        updatedAt: now.addingTimeInterval(-300)),
         ]
         pending = approval ? [Self.demoRequest(chats[0].id)] : []
         frontShownAt = .distantPast
@@ -647,6 +651,8 @@ final class AgentHub: ObservableObject {
                    "body": "payments-api · No risky changes since yesterday.", "style": "success"])
         }
     }
+
+    static let demoGatewayChatID = "demo-gateway-chat"
 
     private static func demoRequest(_ sessionID: String) -> PermissionRequest {
         PermissionRequest(id: "demo-request", sessionID: sessionID, provider: .claude, project: "web-dashboard",
@@ -702,8 +708,15 @@ final class AgentHub: ObservableObject {
                           summary: "Two commits touch refunds; both have tests."),
         ]
         let profile = MCPProfile(id: "demo-profile", name: "Everyday", isDefault: true)
+        let gatewayEvents = demoGatewayChatEvents(now: now)
         return { method, params in
             switch method {
+            case DaemonMethod.sessionsEvents where params["id"]?.stringValue == demoGatewayChatID:
+                return ["events": (try? JSONValue(encoding: gatewayEvents)) ?? [], "live": ["text": "", "thought": ""]]
+            case DaemonMethod.sessionsGet where params["id"]?.stringValue == demoGatewayChatID:
+                let usage = ChatUsage(contextTokens: 1_420, costAmount: 0.0061, costCurrency: "USD")
+                return ["modes": [], "models": (try? JSONValue(encoding: GatewayChat.models(demoGatewayConfig()))) ?? [],
+                        "usage": (try? JSONValue(encoding: usage)) ?? .null]
             case DaemonMethod.sessionsEvents:
                 guard params["id"]?.stringValue == chatID else { return ["events": [], "live": [:]] }
                 return ["events": (try? JSONValue(encoding: events)) ?? [], "live": ["text": "", "thought": ""]]
@@ -736,7 +749,27 @@ final class AgentHub: ObservableObject {
         }
     }
 
-    private static func demoGateway(now: Date) -> JSONValue {
+    private static func demoGatewayChatEvents(now: Date) -> [SessionEvent] {
+        func event(_ seq: Int, _ kind: SessionEventKind, _ payload: JSONValue) -> SessionEvent {
+            SessionEvent(id: Int64(100 + seq), sessionID: demoGatewayChatID, seq: seq, kind: kind, payload: payload,
+                         ts: now.addingTimeInterval(Double(seq - 4) * 20 - 300))
+        }
+        let answer = "**HTTP/3 keeps what HTTP means but changes how it travels.** Requests, headers and status codes work as before, "
+            + "but instead of TCP it runs on **QUIC**, a transport built on UDP. QUIC sets up encryption and the connection in one "
+            + "round trip, and each request gets its own stream, so one lost packet no longer holds up every other request "
+            + "(the *head-of-line blocking* HTTP/2 suffers from on TCP).\n\n"
+            + "In practice pages load faster on lossy networks such as mobile and Wi-Fi, and a connection survives a change of "
+            + "network, because QUIC identifies it by an ID rather than by IP address and port.\n\n"
+            + "| | HTTP/2 | HTTP/3 |\n|---|---|---|\n| Transport | TCP + TLS | QUIC (UDP) |\n"
+            + "| Setup | 2–3 round trips | 1 (0 when resuming) |\n| A lost packet | Blocks every stream | Blocks one stream |\n"
+        return [
+            event(1, .userPrompt, ["text": "Explain how HTTP/3 differs from HTTP/2, in two short paragraphs."]),
+            event(2, .textChunk, ["text": .string(answer)]),
+            event(3, .turnEnd, ["stopReason": "end_turn"]),
+        ]
+    }
+
+    private static func demoGatewayConfig() -> GatewayConfig {
         var anthropic = GatewayProvider(preset: GatewayPresets.preset("anthropic")!, models: ["claude-sonnet", "claude-haiku"])
         anthropic.limits = GatewayLimits(monthlyBudget: 40)
         anthropic.prices = ["claude-sonnet": GatewayModelPrice(input: 3, output: 15)]
@@ -752,6 +785,11 @@ final class AgentHub: ObservableObject {
             GatewayRoute(name: "smart", targets: [GatewayTarget(provider: "anthropic", model: "claude-sonnet"),
                                                   GatewayTarget(provider: "groq", model: "llama-fast")]),
         ])
+        return config
+    }
+
+    private static func demoGateway(now: Date) -> JSONValue {
+        let config = demoGatewayConfig()
         func usage(_ day: Int, cost: Double) -> JSONValue {
             (try? JSONValue(encoding: GatewayProviderUsage(requestsLastMinute: 0, requestsLastDay: day, tokensLastMinute: 0,
                                                            tokensLastDay: day * 900, costToday: cost / 8, costThisMonth: cost,

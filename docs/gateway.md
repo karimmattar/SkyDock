@@ -11,7 +11,9 @@ added: when one is busy, at a limit you set, or down, the request goes to the ne
 - Works with local models (Ollama, LM Studio) too, and `skydock/local` keeps a request on your Mac.
 
 The gateway runs in SkyDock's agent service, so turn on the [Agent Hub](agent-hub.md) first.
-It's off until you turn it on in **Settings → LLM Gateway**.
+Its address is off until you turn it on in **Settings → LLM Gateway**. SkyDock's own
+[chats with a model](agent-hub.md#start-a-chat) (no folder) use your providers, routes and
+limits either way, without the address or its key.
 
 <p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, LLM Gateway page: the gateway switch, base URL, key and port, and the first providers"></p>
 

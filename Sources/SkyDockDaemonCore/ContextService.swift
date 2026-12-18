@@ -53,7 +53,8 @@ final class ContextService: @unchecked Sendable {
 
     func reach(chatID: String?, workspace: String? = nil) -> Reach {
         if let chatID, let chat = try? store.session(id: chatID) {
-            return Reach(chat: chat, taskID: chat.taskID, workspace: memoryRoot(of: chat))
+            // A gateway chat has no folder, so no folder notes.
+            return Reach(chat: chat, taskID: chat.taskID, workspace: chat.hasFolder ? memoryRoot(of: chat) : nil)
         }
         let folder = workspace?.trimmingCharacters(in: .whitespaces)
         return Reach(chat: nil, taskID: nil,
@@ -65,8 +66,8 @@ final class ContextService: @unchecked Sendable {
     func isRelated(_ other: ChatSession, to caller: ChatSession) -> Bool {
         if other.id == caller.id { return true }
         if let task = caller.taskID, other.taskID == task { return true }
-        let root = memoryRoot(of: caller)
-        if WorkspacePolicy.contains(root: root, path: WorkspacePolicy.resolved(other.workspacePath)) { return true }
+        if caller.hasFolder, other.hasFolder,
+           WorkspacePolicy.contains(root: memoryRoot(of: caller), path: WorkspacePolicy.resolved(other.workspacePath)) { return true }
         return isDescendant(other.id, of: caller.id) || isDescendant(caller.id, of: other.id)
     }
 
@@ -86,7 +87,7 @@ final class ContextService: @unchecked Sendable {
     func ensureTask(for chatID: String) throws -> String {
         guard var chat = try store.session(id: chatID) else { throw AgentError.notFound("That chat") }
         if let taskID = chat.taskID, try store.task(id: taskID) != nil { return taskID }
-        let task = AgentTask(title: chat.title, workspacePath: memoryRoot(of: chat))
+        let task = AgentTask(title: chat.title, workspacePath: chat.hasFolder ? memoryRoot(of: chat) : nil)
         try store.saveTask(task)
         chat.taskID = task.id
         sessions.save(chat, touch: false)
@@ -200,7 +201,7 @@ final class ContextService: @unchecked Sendable {
         if !chats.isEmpty {
             lines += ["", "## Chats", ""]
             for chat in chats {
-                lines.append("- `\(chat.id)` \(chat.provider.displayName): \(chat.title) (\(chat.status.rawValue))")
+                lines.append("- `\(chat.id)` \(chat.agentName): \(chat.title) (\(chat.status.rawValue))")
             }
         }
         let handoffs = (try? store.handoffs(taskID: taskID)) ?? []

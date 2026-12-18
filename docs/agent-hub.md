@@ -103,10 +103,28 @@ one. With **API key**, nothing runs until a key is saved. From Terminal:
 
 ### Start a chat
 
+The Agents window opens on one box: **What should we work on?** Type, pick who answers from the
+first chip under the box, and press **↵**.
+
+<p align="center"><img src="images/agents-start.png" width="680" alt="The Agents window's start screen: a message box with the model chip, and three starters under it"></p>
+
+- **A model through your [LLM Gateway](gateway.md)** (`Auto`, a route such as `smart`, or any
+  provider's model): a chat with **no folder and no tools**, for questions, writing and
+  explanations. It uses the providers, keys, routes and limits in **Settings → LLM Gateway**,
+  whether or not the gateway's own address is switched on. Attach images or text files to ask
+  about them. These chats are listed under **No folder**.
+- **An agent** (Claude, GPT, Gemini or Antigravity): it works in the folder the second chip
+  shows, and asks before it edits files or runs commands. **More Options…** in the first
+  chip opens the full New Chat sheet below.
+
+<p align="center"><img src="images/agents-gateway-chat.png" width="680" alt="A chat through the gateway: the model in the toolbar, the question and a Markdown answer with a table"></p>
+
+The full sheet:
+
 <p align="center"><img src="images/agents-new-chat.png" width="460" alt="New Chat: agent, folder, permissions, model, MCP tools and the first message"></p>
 
 - **From the notch:** open the **Agents** tab, then click **New Chat** (the pencil).
-- **From the Agents window:** press **⌘N**.
+- **From the Agents window:** press **⌘N** for the start screen.
 - **From the [Command Bar](command-bar.md):** type `new agent chat`.
 
 Then choose:
@@ -363,6 +381,7 @@ Everything also works from the [command line tool](automation.md#install-the-com
 ```sh
 skydock chat new claude "Find out why the checkout test is flaky" --folder ~/Projects/shop --wait
 skydock chat new gpt "Summarize the open TODOs" --model gpt-6-luna --title "TODO sweep"
+skydock chat new gateway "Explain QUIC in one paragraph" --model skydock/smart --wait   # no folder
 skydock chat list                      # every chat, with its status
 skydock chat model 3f2a9c1e            # the models this chat's agent offers
 skydock chat model 3f2a9c1e sonnet     # switch it

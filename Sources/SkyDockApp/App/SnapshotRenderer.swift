@@ -218,6 +218,11 @@ enum SnapshotRenderer {
         let notesModel = HubWindowModel()
         notesModel.selectedChatID = services.hub.chats.first?.id
         hubWindows.append(("94-hub-chat-notes", notesModel, false))
+        // The start screen (nothing chosen), and a chat with a model through the gateway.
+        hubWindows.append(("96-hub-start-dark", HubWindowModel(), true))
+        let gatewayModel = HubWindowModel()
+        gatewayModel.selectedChatID = AgentHub.demoGatewayChatID
+        hubWindows.append(("97-hub-gateway-chat", gatewayModel, false))
         let hubDefaults = UserDefaults(suiteName: "app.skydock.snapshots.hub") ?? .standard
         for window in hubWindows {
             let showsNotes = window.name == "94-hub-chat-notes"

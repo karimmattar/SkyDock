@@ -52,9 +52,10 @@ public enum AgentProvider: String, Codable, CaseIterable, Identifiable, Sendable
     }
 }
 
-/// How SkyDock talks to the agent: a local subprocess (ACP) or a remote agent (A2A).
+/// How SkyDock talks to the agent: a local subprocess (ACP), a remote agent (A2A), or a model
+/// through SkyDock's LLM gateway (`llm`: a chat with no folder and no tools).
 public enum AgentTransport: String, Codable, CaseIterable, Sendable {
-    case acp, a2a
+    case acp, a2a, llm
 }
 
 /// A chat's state, as the notch shows it.
@@ -152,10 +153,21 @@ public struct ChatSession: Codable, Equatable, Identifiable, Sendable {
         self.updatedAt = updatedAt
     }
 
-    /// The folder's name, used to group chats by project.
+    /// The folder's name, used to group chats by project. Chats without one are "No folder".
     public var projectName: String {
+        guard hasFolder else { return Self.noFolder }
         let name = (workspacePath as NSString).lastPathComponent
         return name.isEmpty ? workspacePath : name
+    }
+
+    public static let noFolder = "No folder"
+
+    /// Gateway chats work without a folder.
+    public var hasFolder: Bool { transport != .llm && !workspacePath.isEmpty }
+
+    /// Who answers, for titles and notices: the agent's name, or a gateway chat's model.
+    public var agentName: String {
+        transport == .llm ? GatewayChat.label(forModel: model) : provider.displayName
     }
 
     /// A title made from the first prompt: its first line, shortened.

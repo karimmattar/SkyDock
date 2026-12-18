@@ -114,4 +114,68 @@ struct GatewayDaemonTests {
         let unknown = try? await test.call(DaemonMethod.gatewaySetKey, ["provider": "nobody", "value": "x"])
         #expect(unknown == nil)
     }
+
+    @Test func chatsWithAModelWithoutAFolder() async throws {
+        // A provider on this Mac that streams in the OpenAI format.
+        let seen = Locked<[JSONValue]>([])
+        let upstream = HTTPServer(host: "127.0.0.1", port: 0) { request, respond in
+            if let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)) { seen.mutate { $0.append(body) } }
+            let turn = seen.value.count
+            let chunks = [
+                #"{"id":"1","choices":[{"index":0,"delta":{"content":"Answer "}}]}"#,
+                #"{"id":"1","choices":[{"index":0,"delta":{"content":"\#(turn)."},"finish_reason":"stop"}]}"#,
+                #"{"id":"1","choices":[],"usage":{"prompt_tokens":20,"completion_tokens":4,"total_tokens":24}}"#,
+            ].map { "data: \($0)\n\n" }.joined() + "data: [DONE]\n\n"
+            respond(HTTPResponse(status: 200, headers: [("Content-Type", "text/event-stream")], body: Data(chunks.utf8)))
+        }
+        try upstream.start()
+        defer { upstream.stop() }
+
+        let test = try TestDaemon()
+        // The gateway's address stays off: SkyDock's own chats don't need it.
+        var provider = GatewayProvider(id: "fake", name: "Fake", baseURL: "http://127.0.0.1:\(upstream.port)/v1")
+        provider.models = ["fake-1"]
+        provider.prices = ["fake-1": GatewayModelPrice(input: 1_000_000, output: 1_000_000)]
+        let config = GatewayConfig(enabled: false, providers: [provider])
+        try await test.call(DaemonMethod.gatewaySetConfig, ["config": try JSONValue(encoding: config)])
+
+        let created = try await test.call(DaemonMethod.sessionsCreate, ["transport": "llm", "prompt": "First question"])
+        let chat = try #require(try created["session"]?.decode(ChatSession.self))
+        #expect(chat.transport == .llm && chat.workspacePath.isEmpty && chat.model == GatewayChat.defaultModel)
+        #expect(chat.projectName == ChatSession.noFolder)
+        let first = try await test.wait(chat.id)
+        #expect(first["stopReason"]?.stringValue == "end_turn")
+        #expect(first["answer"]?.stringValue == "Answer 1.")
+
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": "Second question"])
+        #expect(try await test.eventually {
+            (try await test.wait(chat.id))["answer"]?.stringValue == "Answer 2."
+        })
+        // The second turn carries the first: system, question, answer, question.
+        let messages = seen.value.last?["messages"]?.arrayValue ?? []
+        #expect(messages.map { $0["role"]?.stringValue ?? "" } == ["system", "user", "assistant", "user"])
+        #expect(messages.count == 4 && messages[2]["content"]?.stringValue == "Answer 1.")
+        #expect(messages.last?["content"]?.stringValue == "Second question")
+        #expect(seen.value.last?["model"]?.stringValue == "fake-1")
+
+        let details = try await test.call(DaemonMethod.sessionsGet, ["id": .string(chat.id)])
+        #expect(details["models"]?.arrayValue?.contains { $0["id"]?.stringValue == "fake/fake-1" } == true)
+        #expect(details["usage"]?["contextTokens"]?.intValue == 24)
+        #expect((details["usage"]?["costAmount"]?.doubleValue ?? 0) > 47)
+
+        // Switching models needs no live session; permission modes don't apply.
+        try await test.call(DaemonMethod.sessionsSetModel, ["id": .string(chat.id), "model": "fake/fake-1"])
+        let switched = try (try await test.call(DaemonMethod.sessionsGet, ["id": .string(chat.id)]))["session"]!.decode(ChatSession.self)
+        #expect(switched.model == "fake/fake-1")
+
+        // A model nobody serves fails the turn with the gateway's reason.
+        try await test.call(DaemonMethod.sessionsSetModel, ["id": .string(chat.id), "model": "nobody/x"])
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": "Third"])
+        var failed: JSONValue = [:]
+        #expect(try await test.eventually {
+            failed = try await test.wait(chat.id)
+            return failed["stopReason"]?.stringValue == "error"
+        })
+        #expect(failed["error"]?.stringValue?.contains("nobody/x") == true)
+    }
 }

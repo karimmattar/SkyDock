@@ -139,6 +139,22 @@ import Testing
         ChatSession(title: title, provider: provider, workspacePath: folder, lastMessage: last, updatedAt: updated)
     }
 
+    @Test func ranksChatsForSearch() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let older = chat("Old cache notes", folder: "/p/web", updated: now.addingTimeInterval(-500))
+        let prefix = chat("Cache layer", folder: "/p/web", updated: now.addingTimeInterval(-900))
+        let inside = chat("Fix the cache", folder: "/p/api", updated: now.addingTimeInterval(-100))
+        let project = chat("Deploy", folder: "/p/cache-service", updated: now)
+        let content = chat("Refactor", folder: "/p/api", updated: now.addingTimeInterval(-50))
+        var archived = chat("Cache bug", folder: "/p/web", updated: now)
+        archived.archived = true
+        let other = chat("Unrelated", folder: "/p/x", updated: now.addingTimeInterval(-10))
+        let all = [older, prefix, inside, project, content, archived, other]
+        let ranked = ChatGrouping.ranked(all, query: " cache ", contentMatches: [content.id])
+        #expect(ranked.map(\.title) == ["Cache layer", "Fix the cache", "Old cache notes", "Deploy", "Refactor", "Cache bug"])
+        #expect(ChatGrouping.ranked(all, query: "", limit: 2).map(\.title) == ["Deploy", "Unrelated"])
+    }
+
     @Test func groupsChatsByProjectAndRecency() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var calendar = Calendar(identifier: .gregorian)

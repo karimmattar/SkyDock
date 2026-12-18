@@ -74,6 +74,8 @@ public struct ToolEntry: Equatable, Sendable {
     public var status: String?
     public var locations: [String]
     public var output: String?
+    /// File changes with their text, shown as diffs.
+    public var diffs: [FileDiff]
 
     public init(json: JSONValue) {
         callID = json["toolCallId"]?.stringValue ?? UUID().uuidString
@@ -82,6 +84,7 @@ public struct ToolEntry: Equatable, Sendable {
         status = json["status"]?.stringValue
         locations = json["locations"]?.stringArrayValue ?? []
         output = json["output"]?.stringValue
+        diffs = (json["diffs"]?.arrayValue ?? []).compactMap(FileDiff.init(json:))
     }
 
     /// Takes the newer fields of a progress update.
@@ -91,6 +94,8 @@ public struct ToolEntry: Equatable, Sendable {
         if let status = json["status"]?.stringValue { self.status = status }
         if let locations = json["locations"]?.stringArrayValue, !locations.isEmpty { self.locations = locations }
         if let output = json["output"]?.stringValue { self.output = output }
+        let diffs = (json["diffs"]?.arrayValue ?? []).compactMap(FileDiff.init(json:))
+        if !diffs.isEmpty { self.diffs = diffs }
     }
 }
 
@@ -391,6 +396,38 @@ public enum ChatGrouping {
         guard !query.isEmpty else { return true }
         return [chat.title, chat.projectName, chat.lastMessage ?? "", chat.agentName]
             .contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
+    /// Chats for the ⌘K search, best first: a title that starts with the words, then one
+    /// that contains them, then a project, agent or last message, then words found only in the
+    /// conversation (`contentMatches`); newest first within each. Archived chats come last.
+    public static func ranked(_ chats: [ChatSession], query: String, contentMatches: Set<String> = [],
+                              limit: Int = 12) -> [ChatSession] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            return Array(chats.filter { !$0.archived }.sorted { $0.updatedAt > $1.updatedAt }.prefix(limit))
+        }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        func rank(_ chat: ChatSession) -> Int? {
+            var rank: Int
+            if chat.title.range(of: query, options: options.union(.anchored)) != nil {
+                rank = 0
+            } else if chat.title.range(of: query, options: options) != nil {
+                rank = 1
+            } else if matches(chat, query: query) {
+                rank = 2
+            } else if contentMatches.contains(chat.id) {
+                rank = 3
+            } else {
+                return nil
+            }
+            if chat.archived { rank += 4 }
+            return rank
+        }
+        return chats.compactMap { chat in rank(chat).map { (chat, $0) } }
+            .sorted { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.updatedAt > $1.0.updatedAt }
+            .prefix(limit)
+            .map(\.0)
     }
 
     /// "2 running · 1 waiting", leaving out zeros.

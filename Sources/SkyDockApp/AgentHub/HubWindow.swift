@@ -21,6 +21,8 @@ final class HubWindowModel: ObservableObject {
     @Published var showArchived = false
     /// Bumped to put the cursor in the start screen's box (New Chat).
     @Published var startFocus = 0
+    /// The ⌘K search is open.
+    @Published var searching = false
 }
 
 struct NewChatDraft: Identifiable {
@@ -114,6 +116,7 @@ struct HubWindowView: View {
     @ObservedObject var model: HubWindowModel
     @ObservedObject var hub: AgentHub
     @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var services: AppServices
 
     var body: some View {
         Group {
@@ -137,6 +140,17 @@ struct HubWindowView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { connectionBanner }
         .capsuleButtons()
+        .background {
+            // ⌘K from anywhere in the window.
+            Button("Search Chats and Commands") { model.searching = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .sheet(isPresented: $model.searching) {
+            HubSearchSheet(model: model, hub: hub, services: services)
+        }
         .sheet(item: $model.newChat) { draft in
             NewChatSheet(draft: draft, hub: hub) { created in
                 model.newChat = nil

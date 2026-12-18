@@ -150,11 +150,16 @@ Then choose:
 
 <p align="center"><img src="images/agents-window-chat.png" width="720" alt="The Agents window: a chat with its plan, tool calls, an answer with code, and a permission request"></p>
 
+<p align="center"><img src="images/agents-code-diff.png" width="600" alt="A coloured Swift code block, and an edit to checkout.test.ts shown as a diff with removed lines in red and added lines in green"></p>
+
 Click a chat to open it in the **Agents window**. You see everything the agent does: its
-answers with headings, lists, tables and code (each code block has **Copy**), its plan with
-what's done, and every request it made with your answer. The steps in between (files it read,
-commands it ran, its thinking) fold into one line such as **Read 3 files, ran 2 commands**;
-click it to see each step with its files and output. A request waiting for you shows in the
+answers with headings, lists, tables and code (coloured for Swift, TypeScript and JavaScript,
+Python, Go, Rust, Kotlin and Java, C and C++, shell, Ruby, PHP, SQL, JSON and YAML; each code
+block has **Copy**), its plan with what's done, and every request it made with your answer. The
+steps in between (files it read, commands it ran, its thinking) fold into one line such as
+**Read 3 files, ran 2 commands**; click it to see each step with its files and output. A file
+the agent edited shows how many lines it added and removed (**+4 −1**); click it to see the
+change, with removed lines in red and added ones in green. A request waiting for you shows in the
 chat with **Deny**, **Allow Session** and **Allow Once**.
 
 The chat's controls are in the window's toolbar. Under the chat's name it shows the agent, the
@@ -182,7 +187,14 @@ what the chat has cost so far. You type in the message box at the bottom of the 
 Scrolled up to read? New output doesn't pull you down; **Jump to latest** takes you back.
 
 Search, at the top of the list, finds chats by title, project, agent or last message, and
-by words in your messages and the answers (from two letters, archived chats included). The
+by words in your messages and the answers (from two letters, archived chats included).
+
+Press **⌘K** anywhere in the window to search every chat (titles first, then projects, agents
+and the words in each conversation) and run a command such as **New Chat**, **New
+Automation**, **Quick Ask** or **LLM Gateway Settings**. Use **↑** and **↓** to choose,
+**↵** to open, and **Esc** to close.
+
+<p align="center"><img src="images/agents-search.png" width="560" alt="The ⌘K search: recent chats and commands"></p> The
 list groups chats by project or by date; switch with the button beside **Chats** and
 **Automations**. **⌘N** starts a new chat, or a new automation while you're in Automations.
 

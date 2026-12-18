@@ -13,7 +13,7 @@ added: when one is busy, at a limit you set, or down, the request goes to the ne
 The gateway runs in SkyDock's agent service, so turn on the [Agent Hub](agent-hub.md) first.
 It's off until you turn it on in **Settings → LLM Gateway**.
 
-<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, LLM Gateway page: the base URL and key, four providers, two routes and recent requests"></p>
+<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, LLM Gateway page: the gateway switch, base URL, key and port, and the first providers"></p>
 
 ## Set it up
 

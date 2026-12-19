@@ -669,7 +669,9 @@ struct EmptyChatView: View {
                 .font(.title3.weight(.semibold))
             Text(chat.hasFolder
                  ? "It works in \((chat.workspacePath as NSString).lastPathComponent). Describe what you want, attach files or screenshots, and approve what it asks to do."
-                 : "It answers through your gateway, with no folder and no tools. Attach images or text files to ask about them.")
+                 : chat.mcpProfileID == nil
+                 ? "It answers through your gateway, with no folder and no tools. Attach images or text files to ask about them."
+                 : "It answers through your gateway, with no folder. It may use your profile's tools, and asks you before each call.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

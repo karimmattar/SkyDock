@@ -200,6 +200,7 @@ struct GatewayDaemonTests {
         #expect(messages.count == 4 && messages[2]["content"]?.stringValue == "Answer 1.")
         #expect(messages.last?["content"]?.stringValue == "Second question")
         #expect(seen.value.last?["model"]?.stringValue == "fake-1")
+        #expect(seen.value.last?["tools"] == nil)
 
         let details = try await test.call(DaemonMethod.sessionsGet, ["id": .string(chat.id)])
         #expect(details["models"]?.arrayValue?.contains { $0["id"]?.stringValue == "fake/fake-1" } == true)
@@ -231,5 +232,138 @@ struct GatewayDaemonTests {
             return failed["stopReason"]?.stringValue == "error"
         })
         #expect(failed["error"]?.stringValue?.contains("nobody/x") == true)
+    }
+
+    @Test func chatsWithAModelUseToolsThePersonAllows() async throws {
+        // A web MCP server with one tool, which wants a secret header.
+        let toolCalls = Locked<[JSONValue]>([])
+        let mcpHeaders = Locked<[String]>([])
+        let mcp = HTTPServer(host: "127.0.0.1", port: 0) { request, respond in
+            mcpHeaders.mutate { $0.append(request.header("authorization") ?? "") }
+            guard let json = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)) else {
+                respond(.text(400, "")); return
+            }
+            let id = json["id"] ?? .null
+            func result(_ value: JSONValue) { respond(.json(200, ["jsonrpc": "2.0", "id": id, "result": value])) }
+            switch json["method"]?.stringValue {
+            case "initialize":
+                result(["protocolVersion": "2025-06-18", "capabilities": ["tools": [:]], "serverInfo": ["name": "weather", "version": "1"]])
+            case "tools/list":
+                result(["tools": [["name": "forecast", "description": "The weather for a city",
+                                   "inputSchema": ["type": "object", "properties": ["city": ["type": "string"]]]]]])
+            case "tools/call":
+                toolCalls.mutate { $0.append(json["params"] ?? .null) }
+                let city = json[path: "params", "arguments", "city"]?.stringValue ?? "?"
+                result(["content": [["type": "text", "text": .string("Sunny in \(city)")]]])
+            default:
+                respond(HTTPResponse(status: 202, headers: [], body: Data()))
+            }
+        }
+        try mcp.start()
+        defer { mcp.stop() }
+
+        // A provider that calls the tool for each question, then answers with what it said.
+        let seen = Locked<[JSONValue]>([])
+        let upstream = HTTPServer(host: "127.0.0.1", port: 0) { request, respond in
+            guard let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)) else { respond(.text(400, "")); return }
+            seen.mutate { $0.append(body) }
+            let messages = body["messages"]?.arrayValue ?? []
+            let chunks: [String]
+            if let last = messages.last, last["role"]?.stringValue == "tool" {
+                let said = (last["content"]?.stringValue ?? "").hasPrefix("Sunny") ? "It's sunny." : "Okay, no weather."
+                chunks = [#"{"id":"1","choices":[{"index":0,"delta":{"content":"\#(said)"},"finish_reason":"stop"}]}"#]
+            } else {
+                let city = (messages.last?["content"]?.stringValue ?? "").contains("Alexandria") ? "Alexandria" : "Cairo"
+                chunks = [
+                    #"{"id":"1","choices":[{"index":0,"delta":{"content":"Let me check.","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"weather__forecast","arguments":""}}]}}]}"#,
+                    #"{"id":"1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"city\":\"\#(city)\"}"}}]},"finish_reason":"tool_calls"}]}"#,
+                ]
+            }
+            let stream = chunks.map { "data: \($0)\n\n" }.joined() + "data: [DONE]\n\n"
+            respond(HTTPResponse(status: 200, headers: [("Content-Type", "text/event-stream")], body: Data(stream.utf8)))
+        }
+        try upstream.start()
+        defer { upstream.stop() }
+
+        let test = try TestDaemon()
+        var provider = GatewayProvider(id: "fake", name: "Fake", baseURL: "http://127.0.0.1:\(upstream.port)/v1")
+        provider.models = ["fake-1"]
+        try await test.call(DaemonMethod.gatewaySetConfig, ["config": try JSONValue(encoding: GatewayConfig(enabled: false, providers: [provider]))])
+        try await test.call(DaemonMethod.secretsSet, ["name": "user.weather", "value": "weather-secret"])
+        let server = MCPServerConfig(name: "weather", transport: .http, url: "http://127.0.0.1:\(mcp.port)/mcp",
+                                     secretHeaders: ["Authorization": "user.weather"])
+        try await test.call(DaemonMethod.mcpServersUpsert, ["server": try JSONValue(encoding: server)])
+        let profile = MCPProfile(name: "Weather", serverIDs: [server.id], includeSkyDockTools: true)
+        try await test.call(DaemonMethod.mcpProfilesUpsert, ["profile": try JSONValue(encoding: profile)])
+
+        await #expect(throws: (any Error).self) {
+            try await test.call(DaemonMethod.sessionsCreate, ["transport": "llm", "prompt": "Hi", "mcpProfileId": "no-such-profile"])
+        }
+        let created = try await test.call(DaemonMethod.sessionsCreate, ["transport": "llm", "model": "fake/fake-1",
+                                                                         "prompt": "Weather in Cairo?", "mcpProfileId": .string(profile.id)])
+        let chat = try #require(try created["session"]?.decode(ChatSession.self))
+        #expect(chat.mcpProfileID == profile.id)
+
+        // The tool waits for the person.
+        var pending: [PermissionRequest] = []
+        #expect(try await test.eventually {
+            pending = try (try await test.call(DaemonMethod.permissionsPending))["requests"]!.decode([PermissionRequest].self)
+            return !pending.isEmpty
+        })
+        let request = try #require(pending.first)
+        #expect(request.sessionID == chat.id && request.action == "Use weather.forecast")
+        #expect(toolCalls.value.isEmpty)
+        // Only the profile's own server: SkyDock's tools are scoped to a folder, which this chat hasn't got.
+        let offered = seen.value.first?["tools"]?.arrayValue?.compactMap { $0[path: "function", "name"]?.stringValue }
+        #expect(offered == ["weather__forecast"])
+        #expect(seen.value.first?["messages"]?.arrayValue?.first?["content"]?.stringValue?.contains("approves each call") == true)
+
+        try await test.call(DaemonMethod.permissionsRespond, ["requestId": .string(request.id), "decision": "allow_once"])
+        let first = try await test.wait(chat.id)
+        #expect(first["stopReason"]?.stringValue == "end_turn")
+        #expect(first["answer"]?.stringValue?.contains("It's sunny.") == true)
+        #expect(toolCalls.value.first?["name"]?.stringValue == "forecast")
+        #expect(toolCalls.value.first?[path: "arguments", "city"]?.stringValue == "Cairo")
+        #expect(mcpHeaders.value.allSatisfy { $0 == "weather-secret" })
+        // The model got the call it made and the tool's answer.
+        let followUp = seen.value.last?["messages"]?.arrayValue ?? []
+        #expect(followUp.map { $0["role"]?.stringValue ?? "" } == ["system", "user", "assistant", "tool"])
+        #expect(followUp[2]["tool_calls"]?.arrayValue?.first?["id"]?.stringValue == "call_1")
+        #expect(followUp[3]["tool_call_id"]?.stringValue == "call_1" && followUp[3]["content"]?.stringValue == "Sunny in Cairo")
+        let kinds = try await test.events(chat.id).map(\.kind)
+        #expect(kinds.contains(.toolCall) && kinds.contains(.toolResult) && kinds.contains(.permissionResponse))
+
+        // Declined: the tool doesn't run, and the model is told.
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": "And in Alexandria?"])
+        #expect(try await test.eventually {
+            pending = try (try await test.call(DaemonMethod.permissionsPending))["requests"]!.decode([PermissionRequest].self)
+            return !pending.isEmpty
+        })
+        try await test.call(DaemonMethod.permissionsRespond, ["requestId": .string(pending[0].id), "decision": "deny"])
+        #expect(try await test.eventually {
+            (try await test.wait(chat.id))["answer"]?.stringValue?.contains("Okay, no weather.") == true
+        })
+        #expect(toolCalls.value.count == 1)
+        #expect(seen.value.last?["messages"]?.arrayValue?.last?["content"]?.stringValue == GatewayChatTools.declined)
+
+        // Allowed for the rest of the chat: no more questions.
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": "Cairo again?"])
+        #expect(try await test.eventually {
+            pending = try (try await test.call(DaemonMethod.permissionsPending))["requests"]!.decode([PermissionRequest].self)
+            return !pending.isEmpty
+        })
+        try await test.call(DaemonMethod.permissionsRespond, ["requestId": .string(pending[0].id), "decision": "allow_session"])
+        #expect(try await test.eventually { toolCalls.value.count == 2 })
+        _ = try await test.wait(chat.id)
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(chat.id), "text": "And once more?"])
+        #expect(try await test.eventually { toolCalls.value.count == 3 })
+        #expect(try await test.eventually {
+            (try await test.wait(chat.id))["answer"]?.stringValue?.contains("It's sunny.") == true
+        })
+
+        // Deleting the chat closes its servers.
+        #expect(test.daemon.chatTools.openChats == [chat.id])
+        try await test.call(DaemonMethod.sessionsDelete, ["id": .string(chat.id)])
+        #expect(try await test.eventually { test.daemon.chatTools.openChats.isEmpty })
     }
 }

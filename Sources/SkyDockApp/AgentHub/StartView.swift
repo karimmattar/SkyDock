@@ -63,6 +63,10 @@ struct HubStartView: View {
     @State private var sending = false
     @State private var error: String?
     @State private var chosen = false
+    /// MCP profiles a chat with a model can take its tools from.
+    @State private var profiles: [MCPProfile] = []
+    /// The profile chats with a model start with ("" for none), kept between launches.
+    @AppStorage("hub.start.toolProfile") private var toolProfileID = ""
 
     private static let starters = [
         Starter(id: "explain", title: "Explain something", detail: "Any model · no folder",
@@ -85,6 +89,9 @@ struct HubStartView: View {
 
     private var isGateway: Bool { if case .gateway = target { return true } else { return false } }
 
+    /// The tool profile a new chat with a model gets, when it still exists.
+    private var toolProfile: MCPProfile? { profiles.first { $0.id == toolProfileID } }
+
     private var targetName: String {
         switch target {
         case let .gateway(id): return AgentModelInfo.name(of: id, in: gatewayModels) ?? GatewayChat.label(forModel: id)
@@ -100,7 +107,8 @@ struct HubStartView: View {
                 return "Add a provider in Settings → LLM Gateway to chat with a model."
             }
             let first = gateway.flatMap { GatewayChat.firstProvider(forModel: id, in: $0.config)?.name }
-            return "\(targetName) answers through your gateway\(first.map { " (\($0) first)" } ?? ""). No folder, no tools."
+            let tools = toolProfile.map { "tools from \($0.name), and asks you before each call" } ?? "no tools"
+            return "\(targetName) answers through your gateway\(first.map { " (\($0) first)" } ?? ""). No folder, \(tools)."
         case let .agent(provider):
             guard !folder.isEmpty else { return "Choose the folder \(provider.displayName) works in." }
             let project = hub.project(for: (folder as NSString).expandingTildeInPath)
@@ -140,7 +148,12 @@ struct HubStartView: View {
         }
         .navigationTitle("New Chat")
         .onAppear(perform: setUp)
-        .onChange(of: hub.isConnected) { connected in if connected { loadGateway() } }
+        .onChange(of: hub.isConnected) { connected in
+            if connected {
+                loadGateway()
+                loadProfiles()
+            }
+        }
     }
 
     // MARK: Pieces
@@ -148,7 +161,7 @@ struct HubStartView: View {
     private var chips: some View {
         HStack(spacing: 6) {
             targetMenu
-            if !isGateway { folderMenu }
+            if isGateway { toolsMenu } else { folderMenu }
         }
     }
 
@@ -188,6 +201,34 @@ struct HubStartView: View {
         .modifier(StartChip())
         .help(isGateway ? "The model that answers" : "The agent that does the work")
         .accessibilityLabel("Answered by \(targetName)")
+    }
+
+    /// Which MCP profile's tools a chat with a model may use. SkyDock's own tools stay with
+    /// agents in a folder, so only the profile's servers count.
+    private var toolsMenu: some View {
+        Menu {
+            Button { toolProfileID = "" } label: { menuItem("No Tools", selected: toolProfile == nil) }
+            let usable = profiles.filter { !$0.serverIDs.isEmpty }
+            if !usable.isEmpty {
+                Section("Tools from a profile") {
+                    ForEach(usable) { profile in
+                        Button { toolProfileID = profile.id } label: { menuItem(profile.name, selected: toolProfileID == profile.id) }
+                    }
+                }
+            }
+            Divider()
+            Button("Edit Profiles…") { services.openSettings(.agentHub) }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "wrench.and.screwdriver")
+                Text(toolProfile?.name ?? "No tools").lineLimit(1)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .modifier(StartChip())
+        .help("MCP tools the model may use. It asks you before each call.")
+        .accessibilityLabel(toolProfile.map { "Tools from \($0.name)" } ?? "No tools")
     }
 
     private var folderMenu: some View {
@@ -250,6 +291,14 @@ struct HubStartView: View {
             target = last.transport == .llm ? .gateway(last.model ?? GatewayChat.defaultModel) : .agent(last.provider)
         }
         loadGateway()
+        loadProfiles()
+    }
+
+    private func loadProfiles() {
+        hub.call(DaemonMethod.mcpProfilesList) { result in
+            guard case let .success(value) = result else { return }
+            profiles = (try? value["profiles"]?.decode([MCPProfile].self)) ?? []
+        }
     }
 
     private func loadGateway() {
@@ -307,7 +356,8 @@ struct HubStartView: View {
         ]
         switch target {
         case let .gateway(id):
-            params += [("transport", "llm"), ("model", .string(id))]
+            params += [("transport", "llm"), ("model", .string(id)),
+                       ("mcpProfileId", toolProfile.map { JSONValue.string($0.id) })]
         case let .agent(provider):
             guard !folder.isEmpty else {
                 error = "Choose the folder \(provider.displayName) works in."

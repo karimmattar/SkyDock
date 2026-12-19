@@ -118,10 +118,11 @@ first chip under the box, and press **↵**.
 <p align="center"><img src="images/agents-start.png" width="680" alt="The Agents window's start screen: a message box with the model chip, and three starters under it"></p>
 
 - **A model through your [LLM Gateway](gateway.md)** (`Auto`, a route such as `smart`, or any
-  provider's model): a chat with **no folder and no tools**, for questions, writing and
-  explanations. It uses the providers, keys, routes and limits in **Settings → LLM Gateway**,
-  whether or not the gateway's own address is switched on. Attach images or text files to ask
-  about them. These chats are listed under **No folder**.
+  provider's model): a chat with **no folder**, for questions, writing and explanations. It
+  uses the providers, keys, routes and limits in **Settings → LLM Gateway**, whether or not the
+  gateway's own address is switched on. Attach images or text files to ask about them. These
+  chats are listed under **No folder**. By default they have no tools; to give one tools, see
+  [Tools in chats with a model](#tools-in-chats-with-a-model).
 - **An agent** (Claude, GPT, Gemini or Antigravity): it works in the folder the second chip
   shows, and asks before it edits files or runs commands. **More Options…** in the first
   chip opens the full New Chat sheet below.
@@ -428,6 +429,25 @@ Other apps on your Mac can use these tools too: point them at `skydock mcp`, or 
 address and token shown under **SkyDock's MCP tools** in Settings. The address only answers on
 this Mac, and only with the token. **New Token…** replaces it.
 
+### Tools in chats with a model
+
+A chat with a model through the gateway has no agent to run tools for it, so SkyDock runs them
+itself. On the start screen, the chip next to the model says **No tools**; pick a profile there
+and new chats with a model can use that profile's MCP servers. SkyDock starts the servers on
+the chat's first message, offers their tools to the model, and **asks you before each call**:
+**Allow**, **Always Allow** (that tool, for the rest of the chat) or **Don't Allow**. The
+model is told when you decline, and carries on without it.
+
+- Only the profile's own servers count. SkyDock's own tools work on a folder's chats and
+  notes, so they stay with agents.
+- Servers speak either version of MCP: the earlier ones that start with `initialize`, and the
+  stateless `2026-07-28` revision.
+- A server's program gets only `HOME`, `PATH`, `USER` and a few other basics from SkyDock's
+  environment, plus the variables and secrets you set for it. No provider key reaches it.
+- A turn stops after 25 rounds of tool calls; send a message to let it carry on.
+- Pick a model that can call tools. Local models through Ollama or LM Studio often can't.
+- From Terminal: `skydock chat new gateway "…" --profile <profile id>`.
+
 ## Remote agents
 
 SkyDock speaks A2A, the open protocol agents use to talk to each other.
@@ -447,6 +467,7 @@ Everything also works from the [command line tool](automation.md#install-the-com
 skydock chat new claude "Find out why the checkout test is flaky" --folder ~/Projects/shop --wait
 skydock chat new gpt "Summarize the open TODOs" --model gpt-6-luna --title "TODO sweep"
 skydock chat new gateway "Explain QUIC in one paragraph" --model skydock/smart --wait   # no folder
+skydock chat new gateway "File an issue for the crash" --profile 2c7e…   # with a profile's MCP tools
 skydock chat list                      # every chat, with its status
 skydock chat model 3f2a9c1e            # the models this chat's agent offers
 skydock chat model 3f2a9c1e sonnet     # switch it

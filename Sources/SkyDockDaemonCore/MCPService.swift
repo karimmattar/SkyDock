@@ -153,6 +153,17 @@ final class MCPService: SkyDockMCPBackend, @unchecked Sendable {
     /// The servers to hand a chat's agent.
     func servers(for chat: ChatSession, agent: ACP.AgentInfo) -> [ACP.ResolvedMCPServer] {
         let profile = chat.mcpProfileID.flatMap { try? store.mcpProfile(id: $0) } ?? (try? store.defaultMCPProfile())
+        return servers(for: chat, profile: profile, webServers: agent.mcpHTTP, includeSkyDock: true)
+    }
+
+    /// The servers a chat with a model through the gateway uses: only the profile chosen for it
+    /// (none by default), and never SkyDock's own tools, which are scoped to a folder.
+    func toolServers(forGatewayChat chat: ChatSession) -> [ACP.ResolvedMCPServer] {
+        guard let id = chat.mcpProfileID, let profile = try? store.mcpProfile(id: id) else { return [] }
+        return servers(for: chat, profile: profile, webServers: true, includeSkyDock: false)
+    }
+
+    private func servers(for chat: ChatSession, profile: MCPProfile?, webServers: Bool, includeSkyDock: Bool) -> [ACP.ResolvedMCPServer] {
         guard let profile else { return [] }
         let configured = (try? store.mcpServers()) ?? []
         var result: [ACP.ResolvedMCPServer] = []
@@ -180,7 +191,7 @@ final class MCPService: SkyDockMCPBackend, @unchecked Sendable {
                 result.append(.stdio(name: server.name, command: resolved, args: server.args, env: env))
             case .http:
                 guard let url = server.url else { continue }
-                guard agent.mcpHTTP else {
+                guard webServers else {
                     sessions.chat(chat.id, noted: .info, payload: [
                         "message": .string("\(chat.provider.agentName) can't use web MCP servers, so “\(server.name)” was left out."),
                     ])
@@ -194,9 +205,9 @@ final class MCPService: SkyDockMCPBackend, @unchecked Sendable {
                 result.append(.http(name: server.name, url: url, headers: headers))
             }
         }
-        if profile.includeSkyDockTools {
+        if includeSkyDock, profile.includeSkyDockTools {
             let token = token(forChat: chat.id)
-            if agent.mcpHTTP, let url {
+            if webServers, let url {
                 result.append(.http(name: Self.serverName, url: url, headers: [("Authorization", "Bearer \(token)")]))
             } else if let program = bridgeCommand.first {
                 result.append(.stdio(name: Self.serverName, command: program, args: Array(bridgeCommand.dropFirst()),

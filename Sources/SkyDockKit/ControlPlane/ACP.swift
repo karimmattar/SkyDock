@@ -311,6 +311,19 @@ public enum ACP {
         /// The changes themselves, when the agent sent their text.
         public var diffs: [FileDiff] = []
 
+        public init(id: String, title: String? = nil, kind: String? = nil, status: String? = nil, locations: [String] = [],
+                    rawInput: JSONValue? = nil, output: String? = nil, diffPaths: [String] = [], diffs: [FileDiff] = []) {
+            self.id = id
+            self.title = title
+            self.kind = kind
+            self.status = status
+            self.locations = locations
+            self.rawInput = rawInput
+            self.output = output
+            self.diffPaths = diffPaths
+            self.diffs = diffs
+        }
+
         public var json: JSONValue {
             .object(dropNils: [
                 ("toolCallId", .string(id)),
@@ -489,7 +502,7 @@ public enum ACP {
     /// The MCP server and tool a permission request is for, when the agent says so in
     /// structured form (Gemini's `_meta["gemini-cli"].mcp`).
     public static func mcpIdentity(toolCall t: JSONValue) -> (server: String, tool: String)? {
-        guard let mcp = t[path: "_meta", "gemini-cli", "mcp"] else { return nil }
+        guard let mcp = t[path: "_meta", "skydock", "mcp"] ?? t[path: "_meta", "gemini-cli", "mcp"] else { return nil }
         let server = mcp["serverName"]?.stringValue ?? mcp["server"]?.stringValue
         let tool = mcp["toolName"]?.stringValue ?? mcp["tool"]?.stringValue ?? mcp["name"]?.stringValue
         guard let server, let tool else { return nil }
@@ -514,8 +527,8 @@ public enum ACP {
                 ?? t["locations"]?.arrayValue?.first?["path"]?.stringValue
             return p.map { ($0 as NSString).lastPathComponent }
         }
-        // Gemini puts MCP details in `_meta["gemini-cli"].mcp`.
-        if let mcp = t[path: "_meta", "gemini-cli", "mcp"] {
+        // Gemini puts MCP details in `_meta["gemini-cli"].mcp`; SkyDock's own chats in `_meta.skydock.mcp`.
+        if let mcp = t[path: "_meta", "skydock", "mcp"] ?? t[path: "_meta", "gemini-cli", "mcp"] {
             let server = mcp["serverName"]?.stringValue ?? mcp["server"]?.stringValue
             let tool = mcp["toolName"]?.stringValue ?? mcp["tool"]?.stringValue ?? mcp["name"]?.stringValue
             if let server, let tool { return ("Use \(server).\(tool)", title, kind ?? "other") }

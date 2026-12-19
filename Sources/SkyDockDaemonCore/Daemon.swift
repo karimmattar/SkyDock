@@ -57,6 +57,8 @@ public final class Daemon: @unchecked Sendable {
     let acp: ACPAgentDriver
     let a2a: A2ADriver
     let mcp: MCPService
+    /// MCP servers of chats with a model that use tools.
+    let chatTools: ChatToolService
     let context: ContextService
     let automations: AutomationEngine
     let a2aServer: A2AServer
@@ -102,13 +104,20 @@ public final class Daemon: @unchecked Sendable {
                                   manifestsDirectory: options.adapterManifests)
         gateway = GatewayService(store: store, secrets: secrets, bus: bus)
 
-        let llm = LLMDriver(store: store, gateway: gateway)
+        let resolver = environment
+        chatTools = ChatToolService(transport: URLSessionGatewayTransport(), home: options.home,
+                                    environment: { resolver.environment() })
+        let llm = LLMDriver(store: store, gateway: gateway, tools: chatTools)
         acp.sink = sessions
         a2a.sink = sessions
         llm.sink = sessions
         sessions.drivers = [.acp: acp, .a2a: a2a, .llm: llm]
         // Weak: these outlive the daemon in tests that start and stop several.
         acp.mcpServers = { [weak self] chat, agent in self?.mcp.servers(for: chat, agent: agent) ?? [] }
+        chatTools.resolve = { [weak self] chat in
+            guard let self else { return [] }
+            return await DaemonQueue.run { self.mcp.toolServers(forGatewayChat: chat) }
+        }
         pool.launchSpec = { [weak self] provider, purpose in
             guard let self else { throw AgentError.startFailed("SkyDock's agent service is stopping") }
             return try self.launchSpec(for: provider, purpose: purpose)
@@ -212,6 +221,7 @@ public final class Daemon: @unchecked Sendable {
             sleep.releaseAll()
         }
         mcp.stop()
+        chatTools.closeAll()
         a2aServer.stop()
         gateway.stop()
         if lockFD >= 0 {
@@ -1196,11 +1206,17 @@ public final class Daemon: @unchecked Sendable {
             let model = (params["model"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
             let chat: ChatSession
             if transport == .llm {
-                // A chat with a model through the gateway: no folder, agent, permissions or tools.
+                // A chat with a model through the gateway: no folder, agent or permission modes.
+                // Tools only from a profile chosen for it, and each call asks first.
                 let wanted = model ?? GatewayChat.defaultModel
+                let profileID = params["mcpProfileId"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+                if let profileID, (try? self.store.mcpProfile(id: profileID)) == nil {
+                    throw AgentError.notFound("That tool profile")
+                }
                 chat = ChatSession(title: title ?? (prompt.isEmpty ? "New chat" : ChatSession.title(fromPrompt: prompt)),
                                    provider: GatewayChat.family(forModel: wanted, in: self.gateway.config), transport: .llm,
-                                   workspacePath: "", model: wanted, origin: origin, customTitle: title != nil)
+                                   workspacePath: "", model: wanted, mcpProfileID: profileID, origin: origin,
+                                   customTitle: title != nil)
             } else {
                 guard workspace.hasPrefix("/") else { throw AgentError.invalid("Choose the folder to work in.") }
                 // The folder's project settings: its agent when none is named, then its model and permissions.

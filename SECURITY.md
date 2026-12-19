@@ -66,6 +66,11 @@ the automation scheduler. These are in scope too:
   (`skydock_list_chats`, `skydock_get_chat`, `skydock_memory_search`, `skydock_memory_list`,
   `skydock_artifact_get`, `skydock_artifact_list`) itself. Any other tool, or another server's
   tool with one of these names, being approved this way is in scope.
+- **Tools in chats with a model** (SkyDock as an MCP client): a tool call running without
+  the person allowing it (once, or for that tool in that chat), a server outside the chat's
+  chosen profile being started, SkyDock's own tools being offered to these chats, or a
+  server's program inheriting more of SkyDock's environment than `HOME`, `LOGNAME`, `PATH`,
+  `SHELL`, `TERM`, `USER`, `LANG` and `TMPDIR` plus what its own settings name.
 - **Automation webhooks** (`POST /hooks/<id>` on 127.0.0.1, a token per automation): starting
   an automation without its token.
 - **The LLM gateway** (off by default; 127.0.0.1 only, its own bearer token): a request

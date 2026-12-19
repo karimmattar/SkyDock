@@ -927,7 +927,7 @@ final class AgentHub: ObservableObject {
     private static func demoGatewayHistory(now: Date) -> [GatewayRequestRecord] {
         let models: [(provider: String, model: String, price: Double?, ms: Int)] = [
             ("groq", "llama-fast", nil, 700), ("anthropic", "claude-sonnet", 0.000_009, 4_100),
-            ("ollama", "qwen-coder", nil, 2_300), ("openai", "gpt-5-mini", 0.000_002, 2_600),
+            ("ollama", "qwen-coder", nil, 2_300), ("openrouter", "deepseek-chat", 0.000_002, 2_600),
         ]
         var records = demoGatewayRequests(now: now)
         var seed: UInt64 = 42

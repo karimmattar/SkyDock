@@ -267,9 +267,9 @@ enum SnapshotRenderer {
             .formStyle(.grouped)
             .environmentObject(services.settings)
             .defaultAppStorage(usageDefaults)
-            .frame(width: 640, height: 520)
+            .frame(width: 640, height: 720)
             .background(Color(nsColor: .windowBackgroundColor))
-        capture(usage, size: CGSize(width: 640, height: 520), to: directory.appendingPathComponent("64-gateway-usage.png"))
+        capture(usage, size: CGSize(width: 640, height: 720), to: directory.appendingPathComponent("64-gateway-usage.png"))
         usageDefaults.removePersistentDomain(forName: "app.skydock.snapshots.usage")
         if let chat = services.hub.chats.first(where: { !$0.status.isActive && $0.origin == .user }) {
             let handoff = HandoffSheet(chat: chat, hub: services.hub) { _ in }

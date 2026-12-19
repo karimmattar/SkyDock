@@ -232,7 +232,7 @@ final class LLMDriver: AgentDriver {
             ],
             "options": [
                 ["optionId": "allow_once", "name": "Allow", "kind": "allow_once"],
-                ["optionId": "allow_always", "name": "Always Allow \(tool.title)", "kind": "allow_always"],
+                ["optionId": "allow_always", "name": .string("Always Allow \(tool.title)"), "kind": "allow_always"],
                 ["optionId": "reject_once", "name": "Don't Allow", "kind": "reject_once"],
             ],
         ]

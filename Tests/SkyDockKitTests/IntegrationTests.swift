@@ -76,7 +76,8 @@ import Glibc
         #expect(AgentKind(loose: "cursor-agent") == .cursor)
         #expect(AgentKind(loose: "my-bot") == .generic)
         #expect(AgentKind(loose: "Antigravity") == .antigravity && AgentKind(loose: "agy") == .antigravity)
-        #expect(AgentKind.hookable == [.claude, .codex, .gemini])
+        #expect(AgentKind.hookable == HookTarget.all.map(\.agent))
+        #expect(Array(AgentKind.hookable.prefix(3)) == [.claude, .codex, .gemini])
     }
 }
 

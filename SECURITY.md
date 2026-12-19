@@ -28,9 +28,11 @@ Reminders, Camera, Screen Recording and Automation access, so these are in scope
   requests can't use icons from files or other apps, "Open" buttons, sounds or haptics, and
   their text loses control and text-direction characters. They can't add files or uninstall.
 - **Shell integration and agent hooks**: SkyDock's edits to shell startup files, or the hooks
-  it adds to and removes from `~/.claude/settings.json`, `~/.codex/config.toml` and
-  `~/.gemini/settings.json` when you switch Terminal Sessions on or off, changing anything
-  other than its own entries. Hooks are only added from Settings or `skydock install-hooks`,
+  it adds to and removes from agents' settings files (`~/.claude/settings.json`,
+  `~/.codex/hooks.json` and `config.toml`, `~/.gemini/settings.json`, `~/.gemini/config/hooks.json`,
+  `~/.cursor/hooks.json`, `~/.codeium/windsurf/hooks.json`, `~/.qwen/settings.json`,
+  `~/.factory/settings.json`, and its own `~/.copilot/hooks/skydock.json`) when you switch
+  Terminal Sessions on or off, changing anything other than its own entries. Hooks are only added from Settings or `skydock install-hooks`,
   and agent events are accepted only over SkyDock's own socket, never from `skydock://` links.
 - **Stored data**: clipboard history, shelf and notes readable by another account, or
   concealed/transient pasteboard items (password managers) being stored.

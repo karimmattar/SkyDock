@@ -72,25 +72,42 @@ public struct AgentEvent: Equatable, Codable {
 
 /// Translates the hook payloads of different agents into `AgentEvent`s.
 ///
-/// * Claude Code: hook JSON on stdin with `hook_event_name`, `session_id`, `cwd`, …
+/// * Claude Code, Qwen Code, Droid and Codex's hooks: JSON on stdin with `hook_event_name`,
+///   `session_id`, `cwd`, …
 /// * Gemini CLI: Claude-compatible hook JSON (`BeforeAgent`, `AfterAgent`, `BeforeTool`, …).
-/// * Cursor: hook JSON on stdin (`beforeSubmitPrompt`, `afterFileEdit`, `stop`, …).
-/// * Codex: `notify` program receives a JSON string as its last argument
+/// * Antigravity: camelCase JSON (`hookEventName`, `conversationId`, `toolCall`).
+/// * Cursor: hook JSON on stdin (`beforeSubmitPrompt`, `preToolUse`, `stop`, …).
+/// * Copilot CLI: camelCase JSON (`sessionId`, `toolName`); the event name comes from the
+///   hook command (`--event agentStop`), since the payload may not carry it.
+/// * Windsurf: `agent_action_name`, `trajectory_id` and `tool_info`.
+/// * Codex before 0.124: `notify` program receives a JSON string as its last argument
 ///   (`{"type":"agent-turn-complete", ...}`).
 public enum AgentHookParser {
-    public static func parse(agent: AgentKind, payload: String, fallbackCWD: String? = nil) -> AgentEvent? {
+    public static func parse(agent: AgentKind, payload: String, fallbackCWD: String? = nil,
+                             eventName: String? = nil) -> AgentEvent? {
         let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let json = try? JSONParser.parse(trimmed) else {
-            return nil
+        let json: JSONValue
+        if trimmed.isEmpty {
+            // Some events carry nothing worth sending; the event name alone is enough.
+            guard eventName != nil else { return nil }
+            json = .object([])
+        } else {
+            guard let parsed = try? JSONParser.parse(trimmed) else { return nil }
+            json = parsed
         }
-        return parse(agent: agent, json: json, fallbackCWD: fallbackCWD)
+        return parse(agent: agent, json: json, fallbackCWD: fallbackCWD, eventName: eventName)
     }
 
-    public static func parse(agent: AgentKind, json: JSONValue, fallbackCWD: String? = nil) -> AgentEvent? {
-        let sessionKeys = ["session_id", "sessionId", "conversation_id", "thread-id", "thread_id", "turn-id"]
+    public static func parse(agent: AgentKind, json: JSONValue, fallbackCWD: String? = nil,
+                             eventName fallbackEvent: String? = nil) -> AgentEvent? {
+        let sessionKeys = ["session_id", "sessionId", "conversation_id", "conversationId", "trajectory_id",
+                           "thread-id", "thread_id", "turn-id"]
         let session: String = sessionKeys.lazy.compactMap { json[$0]?.stringValue }.first ?? "default"
+        let toolInfo = json["tool_info"]
         var cwd: String? = json["cwd"]?.stringValue
         if cwd == nil { cwd = json["workspace_roots"]?.arrayValue?.first?.stringValue }
+        if cwd == nil { cwd = json["workspacePaths"]?.arrayValue?.first?.stringValue }
+        if cwd == nil { cwd = toolInfo?["cwd"]?.stringValue }
         if cwd == nil { cwd = fallbackCWD }
 
         // Codex `notify` payload.
@@ -109,23 +126,41 @@ public enum AgentHookParser {
         }
 
         guard let eventName = json["hook_event_name"]?.stringValue ?? json["hookEventName"]?.stringValue
-            ?? json["event"]?.stringValue else {
+            ?? json["agent_action_name"]?.stringValue ?? json["event"]?.stringValue ?? fallbackEvent else {
             return nil
         }
-        let tool = json["tool_name"]?.stringValue ?? json["toolName"]?.stringValue
+        let tool = json["tool_name"]?.stringValue ?? json["toolName"]?.stringValue ?? json["toolCall"]?["name"]?.stringValue
+        let input = json["tool_input"] ?? json["toolInput"] ?? json["toolCall"]?["args"] ?? toolArgs(json["toolArgs"])
         let message = json["message"]?.stringValue
 
         switch normalize(eventName) {
         case "sessionstart":
             return AgentEvent(agent: agent, state: .idle, sessionID: session, cwd: cwd, message: "Session started")
-        case "userpromptsubmit", "beforeagent", "beforesubmitprompt", "beforemodel":
+        case "userpromptsubmit", "userpromptsubmitted", "beforeagent", "beforesubmitprompt", "beforemodel",
+             "preinvocation", "preuserprompt":
             return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd, message: "Thinking…")
         case "pretooluse", "beforetool", "beforeshellexecution", "beforemcpexecution", "beforereadfile":
             let resolvedTool = tool ?? json["command"]?.stringValue.map { _ in "Shell" }
             return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
-                              message: describeTool(resolvedTool, input: json["tool_input"] ?? json["toolInput"]),
-                              tool: resolvedTool)
-        case "posttooluse", "aftertool", "afterfileedit", "aftershellexecution", "aftermcpexecution", "aftermodel":
+                              message: describeTool(resolvedTool, input: input), tool: resolvedTool)
+        case "preruncommand":
+            let command = toolInfo?["command_line"]?.stringValue
+            return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
+                              message: command.map { "$ " + summarize($0, limit: 48) } ?? "Running command", tool: "Shell")
+        case "prewritecode":
+            let file = toolInfo?["file_path"]?.stringValue.map { ($0 as NSString).lastPathComponent }
+            return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
+                              message: "Editing " + (file ?? "file"), tool: "Edit")
+        case "prereadcode":
+            let file = toolInfo?["file_path"]?.stringValue.map { ($0 as NSString).lastPathComponent }
+            return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
+                              message: "Reading " + (file ?? "file"), tool: "Read")
+        case "premcptooluse":
+            let server = toolInfo?["mcp_server_name"]?.stringValue ?? toolInfo?["mcp_tool_name"]?.stringValue
+            return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
+                              message: server.map { "Using " + $0 } ?? "Working…", tool: server)
+        case "posttooluse", "aftertool", "afterfileedit", "aftershellexecution", "aftermcpexecution", "aftermodel",
+             "postinvocation":
             return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
                               message: "Working…", tool: tool)
         case "precompact", "precompress":
@@ -137,18 +172,40 @@ public enum AgentHookParser {
         case "permissionrequest":
             return AgentEvent(agent: agent, state: .waiting, sessionID: session, cwd: cwd,
                               message: tool.map { "Allow \($0)?" } ?? "Needs permission", tool: tool)
-        case "stop", "afteragent":
-            return AgentEvent(agent: agent, state: .done, sessionID: session, cwd: cwd, message: "Finished")
+        case "stop", "afteragent", "agentstop", "postcascaderesponse":
+            if let failure = stopFailure(json) {
+                return AgentEvent(agent: agent, state: .error, sessionID: session, cwd: cwd, message: failure)
+            }
+            let last = json["last_assistant_message"]?.stringValue.flatMap { $0.isEmpty ? nil : summarize($0) }
+            return AgentEvent(agent: agent, state: .done, sessionID: session, cwd: cwd, message: last ?? "Finished")
         case "subagentstop":
             // Sub-agents finishing does not end the parent's turn.
             return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd, message: "Sub-agent finished")
         case "sessionend":
             return AgentEvent(agent: agent, state: .ended, sessionID: session, cwd: cwd)
-        case "error", "stopfailure":
-            return AgentEvent(agent: agent, state: .error, sessionID: session, cwd: cwd, message: message ?? "Error")
+        case "error", "stopfailure", "erroroccurred":
+            let detail = message ?? json["error"]?["message"]?.stringValue ?? json["error"]?.stringValue
+            return AgentEvent(agent: agent, state: .error, sessionID: session, cwd: cwd,
+                              message: detail.map { summarize($0) } ?? "Error")
         default:
             return nil
         }
+    }
+
+    /// Why a turn ended badly, when the stop event says so: Cursor's `status`, or Antigravity's
+    /// `error`.
+    static func stopFailure(_ json: JSONValue) -> String? {
+        if json["status"]?.stringValue == "error" { return "Stopped with an error" }
+        if let error = json["error"]?.stringValue, !error.isEmpty { return summarize(error) }
+        if let error = json["error"]?["message"]?.stringValue, !error.isEmpty { return summarize(error) }
+        return nil
+    }
+
+    /// Copilot CLI sends a tool's arguments as a JSON string.
+    static func toolArgs(_ value: JSONValue?) -> JSONValue? {
+        guard let value else { return nil }
+        if let text = value.stringValue { return try? JSONParser.parse(text) }
+        return value
     }
 
     static func normalize(_ name: String) -> String {
@@ -173,29 +230,33 @@ public enum AgentHookParser {
         func file(_ key: String) -> String? {
             input?[key]?.stringValue.map { ($0 as NSString).lastPathComponent }
         }
-        switch tool {
-        case "Bash", "Shell", "run_shell_command":
-            if let cmd = input?["command"]?.stringValue {
+        // Agents spell their tools differently (Claude's `Bash`, Copilot's `bash`, Droid's `Execute`).
+        switch tool.lowercased() {
+        case "bash", "shell", "run_shell_command", "execute", "run_command", "exec_command", "local_shell":
+            if let cmd = input?["command"]?.stringValue ?? input?["CommandLine"]?.stringValue {
                 return "$ " + summarize(cmd, limit: 48)
             }
             return "Running command"
-        case "Edit", "MultiEdit", "Write", "replace", "write_file":
-            return "Editing " + (file("file_path") ?? file("path") ?? "file")
-        case "Read", "read_file":
-            return "Reading " + (file("file_path") ?? file("path") ?? "file")
-        case "Grep", "Glob", "search_file_content", "glob":
+        case "edit", "multiedit", "write", "create", "replace", "write_file", "write_to_file", "replace_file_content":
+            return "Editing " + (file("file_path") ?? file("path") ?? file("TargetFile") ?? "file")
+        case "apply_patch":
+            return "Editing files"
+        case "read", "view", "read_file", "view_file":
+            return "Reading " + (file("file_path") ?? file("path") ?? file("AbsolutePath") ?? "file")
+        case "grep", "glob", "search_file_content", "ls", "list_dir", "find_by_name", "grep_search":
             return "Searching…"
-        case "WebFetch", "WebSearch", "web_fetch", "google_web_search":
+        case "webfetch", "websearch", "web_fetch", "google_web_search", "fetch", "read_url_content", "search_web":
             return "Browsing the web"
-        case "Task", "Agent":
+        case "task", "agent":
             return "Running sub-agent"
-        case "TodoWrite":
+        case "todowrite":
             return "Planning"
         default:
             if tool.hasPrefix("mcp__") {
                 let parts = tool.split(separator: "_", omittingEmptySubsequences: true)
                 return "Using " + (parts.count >= 2 ? String(parts[1]) : tool)
             }
+            if tool.hasPrefix("browser_") { return "Using the browser" }
             return "Using " + tool
         }
     }

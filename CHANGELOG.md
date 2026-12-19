@@ -143,6 +143,16 @@ notch, and agents that work for you on a schedule.
   paragraph being written is read again. Chats longer than the latest 400 events have
   **Show Earlier** at the top, which loads up to 2,000 and keeps your place.
 
+- **Follow more agents in the notch.** Terminal Sessions now covers **Copilot CLI**, **Qwen
+  Code**, **Droid**, **Antigravity** (its app, IDE and `agy`, from one switch), **Cursor** (the
+  editor and `cursor-agent`) and **Windsurf**, beside Claude Code, Codex and Gemini CLI. Only
+  agents that have run on your Mac get a switch. Also `skydock install-hooks <agent>`.
+  [Guide](docs/ai-agents.md#follow-agents-in-your-terminal)
+- **Codex shows what it's doing.** With Codex 0.124 or later (and in the Codex app), SkyDock
+  uses Codex's hooks, so the notch shows when it's working, which tool it's using and when it
+  needs your approval, not only finished turns. Turning the switch on again moves an older
+  `notify` hook over and puts back any program you had there.
+
 ### Changed
 - **Settings → AI** holds everything AI on one page, with **Agents**, **Gateway**, **Tools**
   and **Terminal** in a picker at the top, instead of three pages (AI Agents, Agent Hub and LLM

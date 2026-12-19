@@ -184,7 +184,9 @@ import Glibc
 
     @Test func agentConfigsFollowEnvironmentOverrides() {
         let configs = Uninstaller.agentConfigs(home: "/Users/me", environment: ["CLAUDE_CONFIG_DIR": "/cfg/claude", "CODEX_HOME": ""])
-        #expect(configs.map(\.path) == ["/cfg/claude/settings.json", "/Users/me/.codex/config.toml", "/Users/me/.gemini/settings.json"])
+        #expect(Array(configs.map(\.path).prefix(4)) == ["/cfg/claude/settings.json", "/Users/me/.codex/config.toml",
+                                                         "/Users/me/.gemini/settings.json", "/Users/me/.codex/hooks.json"])
+        #expect(configs.count == HookTarget.all.count + 1, "every target, plus Codex's older config.toml")
         #expect(configs[0].backupPath == "/cfg/claude/settings.json.skydock-backup")
     }
 

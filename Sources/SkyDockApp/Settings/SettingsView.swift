@@ -784,7 +784,7 @@ struct AgentSettings: View {
     var body: some View {
         SettingsPage {
             SettingsGroup(title: "Terminal Sessions", footer: footer) {
-                ForEach(AgentKind.hookable, id: \.self) { agent in
+                ForEach(shownAgents, id: \.self) { agent in
                     SettingRow(title: agent.displayName, subtitle: location(agent)) {
                         if busy == agent {
                             ProgressView().controlSize(.small)
@@ -795,7 +795,7 @@ struct AgentSettings: View {
                         }
                     }
                 }
-                SettingRow(title: "Other agents (Cursor, Aider, opencode, Copilot…)",
+                SettingRow(title: "Other agents (Aider, opencode, Kiro, Cline…)",
                            subtitle: "In the agent's hook or notification settings, run skydock agent-hook <name> with the event JSON on stdin.") {
                     EmptyView()
                 }
@@ -827,7 +827,8 @@ struct AgentSettings: View {
 
     private var footer: String {
         if let result { return result }
-        return "See in the notch when Claude Code, Codex or Gemini CLI is working in a terminal, needs you, or finishes. "
+        return "See in the notch when an agent in a terminal, an editor or the Antigravity app is working, needs you, or finishes. "
+            + "Only agents that have run on this Mac are listed. "
             + "Turning one on adds SkyDock's hook to that agent's settings file and keeps everything else in it; "
             + "the file is backed up first. Hooks finish within 2 seconds and never hold up the agent, even when SkyDock isn't running. "
             + "Restart a running agent for the change to reach it."
@@ -845,12 +846,23 @@ struct AgentSettings: View {
         })
     }
 
+    /// The agents with a switch: those that have run on this Mac, and any whose hook is on.
+    private var shownAgents: [AgentKind] {
+        let shown = AgentKind.hookable.filter { agents.present.contains($0) || agents.installed[$0] == true }
+        return shown.isEmpty ? [.claude, .codex, .gemini] : shown
+    }
+
+    /// The file the switch edits, and which states that agent can report.
     private func location(_ agent: AgentKind) -> String {
+        guard let target = HookTarget.target(for: agent) else { return "" }
+        let path = target.path(home: NSHomeDirectory(), environment: ProcessInfo.processInfo.environment)
+        let home = NSHomeDirectory()
+        let shortPath = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
         switch agent {
-        case .claude: return "~/.claude/settings.json"
-        case .codex: return "~/.codex/config.toml (notify)"
-        case .gemini: return "~/.gemini/settings.json"
-        default: return ""
+        case .antigravity: return shortPath + " · app, IDE and agy · no \"needs you\""
+        case .cursor: return shortPath + " · editor and cursor-agent · no \"needs you\""
+        case .windsurf: return shortPath + " · no \"needs you\""
+        default: return shortPath
         }
     }
 }

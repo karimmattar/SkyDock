@@ -28,6 +28,9 @@ extension AgentKind {
         case .aider: return Color(.sRGB, red: 0.40, green: 0.85, blue: 0.55, opacity: 1)
         case .opencode: return Color(.sRGB, red: 0.95, green: 0.70, blue: 0.30, opacity: 1)
         case .copilot: return Color(.sRGB, red: 0.75, green: 0.55, blue: 1.0, opacity: 1)
+        case .windsurf: return Color(hex: 0x3DD6B5)
+        case .qwen: return Color(hex: 0x7A6CF0)
+        case .droid: return Color(hex: 0xF27B35)
         case .generic: return .white
         }
     }
@@ -42,6 +45,9 @@ extension AgentKind {
         case .aider: return "hammer"
         case .opencode: return "curlybraces"
         case .copilot: return "airplane"
+        case .windsurf: return "wind"
+        case .qwen: return "q.circle"
+        case .droid: return "gearshape.2"
         case .generic: return "cpu"
         }
     }
@@ -64,7 +70,8 @@ extension AgentKind {
         case .gemini: return ["com.google.GeminiMacOS"]
         case .antigravity: return ["com.google.antigravity", "com.google.antigravity-ide"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
-        case .aider, .opencode, .copilot, .generic: return []
+        case .windsurf: return ["com.exafunction.windsurf"]
+        case .aider, .opencode, .copilot, .qwen, .droid, .generic: return []
         }
     }
 

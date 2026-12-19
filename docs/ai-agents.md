@@ -2,7 +2,8 @@
 
 <p align="center"><img src="images/tab-agents.png" width="720" alt="The Agents tab: Agent Hub chats, with Terminal beside Chats and Automations, next to today's usage, a 7-day chart and plan limits"></p>
 
-See what **Claude Code**, **Codex** and **Gemini CLI** are doing in your terminal at a glance,
+See what **Claude Code**, **Codex**, **Gemini CLI** and other agents are doing in your terminal,
+your editor or the Antigravity app at a glance,
 get a tap on the shoulder the moment one needs you, and know how much of your plan you've used
 today, without a dashboard or an API key.
 
@@ -22,31 +23,45 @@ today, without a dashboard or an API key.
 ### Turn it on: one switch per agent
 
 1. Open **Settings → AI Agents**.
-2. Under **Terminal Sessions**, switch on **Claude Code**, **Codex** and/or **Gemini CLI**.
+2. Under **Terminal Sessions**, switch on the agents you use. Only agents that have run on this
+   Mac are listed.
 3. Start, or restart, your agent. That's it.
 
 You turn this on in Settings only: the notch never changes your agents' settings on its own.
 
 **What the switch does:** SkyDock adds a small hook to the agent's own settings file.
 
-| Agent | Settings file |
-|---|---|
-| Claude Code | `~/.claude/settings.json` |
-| Codex | `~/.codex/config.toml` |
-| Gemini CLI | `~/.gemini/settings.json` |
+| Agent | Where it runs | Settings file | Shows |
+|---|---|---|---|
+| Claude Code | Terminal, your editor, Claude's **Code** tab | `~/.claude/settings.json` | Every state |
+| Codex | Terminal, the Codex app | `~/.codex/hooks.json` | Every state |
+| Gemini CLI | Terminal | `~/.gemini/settings.json` | Every state |
+| Copilot CLI | Terminal | `~/.copilot/hooks/skydock.json` (its own file) | Every state |
+| Qwen Code | Terminal | `~/.qwen/settings.json` | Every state |
+| Droid | Terminal | `~/.factory/settings.json` | Every state |
+| Antigravity | The app, the IDE and `agy` | `~/.gemini/config/hooks.json` | Working, done, error |
+| Cursor | The editor and `cursor-agent` | `~/.cursor/hooks.json` | Working, done, error |
+| Windsurf | The editor (now Devin Desktop) | `~/.codeium/windsurf/hooks.json` | Working, done |
+
+Antigravity, Cursor and Windsurf don't tell their hooks when they're waiting for you, so they
+never show **Needs you**. Claude's chats and Cowork, the Gemini app and ChatGPT have no hooks,
+so SkyDock can't follow them.
 
 - Your other settings stay exactly as they are, and the file is backed up first.
 - Switch it off to take the hook out again.
 - The hook finishes within 2 seconds and never holds up your agent, even when SkyDock isn't
   running.
 - Gemini CLI keeps its hooks off until they're switched on, so SkyDock switches them on for you.
-- Codex already sending its updates to another app? Both keep working: SkyDock passes every
-  update on to that app. Switch SkyDock off and Codex's setting goes back to how it was.
+- Codex before 0.124 has no hooks, only a `notify` setting in `~/.codex/config.toml`, so it
+  shows only finished turns. Already sending those to another app? Both keep working: SkyDock
+  passes every update on to that app. Once Codex has hooks, switching SkyDock on again moves it
+  to `hooks.json` and puts your `notify` setting back as it was.
 - Moved SkyDock to another folder? It updates hooks that are already on when it next starts,
   so your agents never call a program that isn't there.
 
-Prefer Terminal? `skydock install-hooks claude` (or `codex`, `gemini`, `all`) does the same,
-and `--uninstall` takes the hooks out.
+Prefer Terminal? `skydock install-hooks claude` (or `codex`, `gemini`, `copilot`, `qwen`,
+`droid`, `antigravity`, `cursor`, `windsurf`, `all`) does the same, and `--uninstall` takes
+the hooks out.
 
 ### What you'll see
 
@@ -75,9 +90,10 @@ listed here: they're on the Chats page.
 
 ### Other agents
 
-Cursor, Aider, opencode, Copilot and others can report to SkyDock too. In the agent's hook or
-notification settings, run `skydock agent-hook <name>` with the event on standard input. This
-needs the [command line tool](automation.md#install-the-command-line-tool).
+Aider, opencode, Kiro, Cline and others can report to SkyDock too. In the agent's hook or
+notification settings, run `skydock agent-hook <name>` with the event on standard input (add
+`--event <name>` when the event doesn't say which one it is). This needs the
+[command line tool](automation.md#install-the-command-line-tool).
 
 ## Usage and limits
 
@@ -112,8 +128,8 @@ breakdowns (`--days 30` for a month, `--json` for scripts).
 
 In **Settings → AI Agents** you can choose:
 
-- **Terminal Sessions**: one switch each for Claude Code, Codex and Gemini CLI (off until you
-  turn them on).
+- **Terminal Sessions**: one switch for each agent that has run on this Mac (off until you
+  turn it on).
 - **Alert when an agent needs your input**: a sound (and a tap on the trackpad, if haptic
   feedback is on) when a terminal session or an [Agent Hub](agent-hub.md) chat waits for you.
   The Agent Hub's approval card shows either way.

@@ -118,8 +118,9 @@ struct SplitMix64: RandomNumberGenerator {
 
     @Test func emptyEnvironmentVariablesCountAsUnset() {
         let configs = Uninstaller.defaultAgentConfigs(home: "/Users/me", environment: ["CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""])
-        #expect(configs.map(\.path) == ["/Users/me/.claude/settings.json", "/Users/me/.codex/config.toml",
-                                        "/Users/me/.gemini/settings.json"])
+        #expect(Array(configs.map(\.path).prefix(4)) == ["/Users/me/.claude/settings.json", "/Users/me/.codex/config.toml",
+                                                         "/Users/me/.gemini/settings.json", "/Users/me/.codex/hooks.json"])
+        #expect(configs.contains(.init(agent: .copilot, path: "/Users/me/.copilot/hooks/skydock.json")))
     }
 }
 

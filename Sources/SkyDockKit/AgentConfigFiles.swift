@@ -1,7 +1,8 @@
 import Foundation
 
-/// Writing coding agents' config files (`~/.claude/settings.json`, `~/.codex/config.toml`,
-/// `~/.gemini/settings.json`), which belong to the person and to the agent, not to SkyDock.
+/// Writing coding agents' config files (`~/.claude/settings.json`, `~/.codex/hooks.json`,
+/// `~/.cursor/hooks.json` and the others in `HookTarget.all`), which belong to the person and
+/// to the agent, not to SkyDock.
 public enum AgentConfigFile {
     public enum WriteError: Error, Equatable, CustomStringConvertible {
         /// The file changed between reading it and writing it back (the agent itself, an editor
@@ -91,10 +92,8 @@ public enum AgentConfigRegistry {
 
     static func isConfigPath(_ path: String, for agent: AgentKind) -> Bool {
         guard path.hasPrefix("/"), !path.split(separator: "/").contains(where: { $0 == ".." }) else { return false }
-        switch agent {
-        case .claude, .gemini: return path.hasSuffix("/settings.json")
-        case .codex: return path.hasSuffix("/config.toml")
-        default: return false
-        }
+        if agent == .codex, path.hasSuffix("/config.toml") { return true }
+        guard let target = HookTarget.target(for: agent) else { return false }
+        return path.hasSuffix("/" + target.fileName)
     }
 }

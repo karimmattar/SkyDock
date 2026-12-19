@@ -4,7 +4,7 @@ import Foundation
 /// person turns on in Settings → AI Agents) and runs in the Agent Hub. The raw values are saved
 /// (usage records, settings, hook commands), so they never change.
 public enum AgentKind: String, Codable, CaseIterable, Sendable {
-    case claude, codex, gemini, antigravity, cursor, aider, opencode, copilot, generic
+    case claude, codex, gemini, antigravity, cursor, aider, opencode, copilot, windsurf, qwen, droid, generic
 
     public var displayName: String {
         switch self {
@@ -16,6 +16,9 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
         case .aider: return "Aider"
         case .opencode: return "opencode"
         case .copilot: return "Copilot"
+        case .windsurf: return "Windsurf"
+        case .qwen: return "Qwen Code"
+        case .droid: return "Droid"
         case .generic: return "Agent"
         }
     }
@@ -34,6 +37,9 @@ extension AgentKind {
         else if v.contains("aider") { self = .aider }
         else if v.contains("opencode") { self = .opencode }
         else if v.contains("copilot") { self = .copilot }
+        else if v.contains("windsurf") || v.contains("cascade") || v.contains("devin") { self = .windsurf }
+        else if v.contains("qwen") { self = .qwen }
+        else if v.contains("droid") || v.contains("factory") { self = .droid }
         else { self = AgentKind(rawValue: v) ?? .generic }
     }
 
@@ -48,10 +54,15 @@ extension AgentKind {
         case .aider: return ["aider"]
         case .opencode: return ["opencode"]
         case .copilot: return ["copilot"]
+        case .windsurf: return []
+        case .qwen: return ["qwen"]
+        case .droid: return ["droid"]
         case .generic: return []
         }
     }
 
     /// The agents whose settings SkyDock can add its hooks to.
-    public static let hookable: [AgentKind] = [.claude, .codex, .gemini]
+    /// Terminal agents first, then editors and apps; `HookTarget.all` says where each hook goes.
+    public static let hookable: [AgentKind] = [.claude, .codex, .gemini, .copilot, .qwen, .droid,
+                                               .antigravity, .cursor, .windsurf]
 }

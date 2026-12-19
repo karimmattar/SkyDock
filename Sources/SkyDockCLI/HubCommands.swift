@@ -13,7 +13,8 @@ let hubUsage = """
 AGENT HUB (Claude, GPT, Gemini and Antigravity through SkyDock's agent service)
   skydock chat new <claude|gpt|gemini|antigravity> [prompt…] [--folder PATH] [--mode MODE] [--model MODEL]
                    [--title TEXT] [--attach FILE]… [--wait]
-  skydock chat new gateway [prompt…] [--model skydock/auto|PROVIDER/MODEL]   (a chat with no folder, through the LLM gateway)
+  skydock chat new gateway [prompt…] [--model skydock/auto|PROVIDER/MODEL] [--profile MCP_PROFILE_ID]
+                   (no folder, through the LLM gateway; a profile's tools ask before each call)
   skydock chat send <chat> <prompt…> [--attach FILE]… [--wait]
   skydock chat list [--provider P] [--query TEXT] [--all] [--json]
   skydock chat show <chat> [--limit N] [--json]
@@ -130,12 +131,13 @@ func cmdChat(_ rest: [String]) {
 
     case "new", "start":
         if let first = a.positional.first?.lowercased(), first == "gateway" || first == "llm" {
-            // A chat with a model through the LLM gateway: no folder, agent or tools.
+            // A chat with a model through the LLM gateway: no folder or agent; tools only from --profile.
             var prompt = a.positional.dropFirst().joined(separator: " ")
             if prompt.isEmpty { prompt = readStdinIfPiped() }
             let params = JSONValue.object(dropNils: [
                 ("transport", "llm"), ("prompt", .string(prompt)), ("attachments", .array(files)), ("origin", "cli"),
                 ("title", a.options["title"].map(JSONValue.string)), ("model", a.options["model"].map(JSONValue.string)),
+                ("mcpProfileId", a.options["profile"].map(JSONValue.string)),
             ])
             let session = hubCall(DaemonMethod.sessionsCreate, params)["session"] ?? [:]
             let id = session["id"]?.stringValue ?? ""

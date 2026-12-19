@@ -146,13 +146,14 @@ public enum GatewayChat {
     }
 
     /// The system message: where the chat happens and today's date.
-    public static func systemPrompt(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+    public static func systemPrompt(now: Date = Date(), timeZone: TimeZone = .current, tools: Bool = false) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "EEEE, d MMMM yyyy"
         return "You are chatting with the person in SkyDock, an app on their Mac. Today is \(formatter.string(from: now)). "
             + "Answer in the person's language. Use Markdown where it helps: lists, tables and fenced code blocks."
+            + (tools ? " You can call tools when they help; the person approves each call, and may decline it." : "")
     }
 
     /// The `messages` of a turn: the system message, as much history as fits in `limit`
@@ -204,9 +205,13 @@ public enum GatewayChat {
     }
 
     /// A streaming Chat Completions request that asks for usage at the end.
-    public static func request(model: String, messages: [JSONValue]) -> JSONValue {
-        ["model": .string(model), "messages": .array(messages), "stream": true,
-         "stream_options": ["include_usage": true]]
+    public static func request(model: String, messages: [JSONValue], tools: [JSONValue] = []) -> JSONValue {
+        var request: JSONValue = ["model": .string(model), "messages": .array(messages), "stream": true,
+                                  "stream_options": ["include_usage": true]]
+        if !tools.isEmpty {
+            request = request.setting("tools", to: .array(tools)).setting("tool_choice", to: "auto")
+        }
+        return request
     }
 
     // MARK: Reading answers
@@ -219,6 +224,8 @@ public enum GatewayChat {
         case usage(GatewayUsage)
         case finished(reason: String)
         case failure(String)
+        /// A piece of a tool call: the first piece names it, later ones add to its arguments.
+        case toolCall(index: Int, id: String?, name: String?, arguments: String)
     }
 
     /// Reads the gateway's streamed chunks.
@@ -251,6 +258,11 @@ public enum GatewayChat {
                 deltas.append(.reasoning(reasoning))
             }
             if let text = delta?["content"]?.stringValue, !text.isEmpty { deltas.append(.text(text)) }
+            for (position, call) in (delta?["tool_calls"]?.arrayValue ?? []).enumerated() {
+                deltas.append(.toolCall(index: call["index"]?.intValue ?? position, id: call["id"]?.stringValue,
+                                        name: call[path: "function", "name"]?.stringValue,
+                                        arguments: call[path: "function", "arguments"]?.stringValue ?? ""))
+            }
             if let reason = choice["finish_reason"]?.stringValue { deltas.append(.finished(reason: reason)) }
         }
         if let usage = GatewayOpenAI.usage(chunk["usage"]) { deltas.append(.usage(usage)) }

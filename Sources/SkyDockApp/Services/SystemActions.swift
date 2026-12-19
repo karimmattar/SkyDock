@@ -85,11 +85,11 @@ final class SystemActions {
         switch mode {
         case .text:
             let lines = result.components(separatedBy: .newlines).count
-            announce("Copied text", body: lines > 1 ? "\(lines) lines" : AgentHookParser.summarize(result, limit: 60),
+            announce("Copied text", body: lines > 1 ? "\(lines) lines" : Format.summarize(result, limit: 60),
                      symbol: "text.viewfinder", style: .success)
         case .qrCode:
             let url = URL(string: result).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
-            announce("Copied QR code", body: AgentHookParser.summarize(result, limit: 60), symbol: "qrcode.viewfinder",
+            announce("Copied QR code", body: Format.summarize(result, limit: 60), symbol: "qrcode.viewfinder",
                      style: .success, action: url.map { .openURL($0) }, actionTitle: url == nil ? nil : "Open", duration: 6)
         }
     }

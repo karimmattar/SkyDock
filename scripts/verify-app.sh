@@ -30,7 +30,8 @@ plist_keys() {
 ALLOWED_KEYS="$(plist_keys "$ALLOWED")"
 [ -n "$ALLOWED_KEYS" ] || fail "can't read the allowed entitlements in $ALLOWED"
 
-BINARIES=("$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib")
+BINARIES=("$CONTENTS/MacOS/SkyDock" "$CONTENTS/MacOS/skydockd" "$CONTENTS/Helpers/skydock"
+          "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib")
 DEVELOPER_ID=0
 if codesign --display --verbose=2 "$APP" 2>&1 | grep -q '^Authority=Developer ID Application'; then
     DEVELOPER_ID=1

@@ -88,7 +88,6 @@ public final class UnixSocketServer {
 
     /// Accepts every connection that is waiting, then returns to the dispatch source.
     private func acceptPending(on listenFD: Int32) {
-        let ownUID = getuid()
         while true {
             let client = accept(listenFD, nil, nil)
             if client < 0 {
@@ -98,7 +97,7 @@ public final class UnixSocketServer {
             // Accepted sockets inherit O_NONBLOCK on BSD; serving relies on blocking reads with a timeout.
             _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL) & ~O_NONBLOCK)
 
-            if let uid = UnixSocket.peerUID(client), uid != ownUID {
+            if !UnixSocket.isSameUserPeer(client) {
                 close(client)
                 continue
             }

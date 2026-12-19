@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- SkyDock's agent service. SkyDock registers it with SMAppService when the Agent Hub is
+	     turned on, and unregisters it when the hub is turned off or SkyDock is uninstalled.
+	     It runs as the person who is logged in, only in their GUI session. -->
+	<key>Label</key>
+	<string>app.skydock.daemon</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/skydockd</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>skydockd</string>
+		<string>run</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- Restarted if it stops unexpectedly, or asks to be restarted (exit 75, after an
+	     update); not after a clean stop (the hub turned off). -->
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>app.skydock.SkyDock</string>
+	</array>
+</dict>
+</plist>

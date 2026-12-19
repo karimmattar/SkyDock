@@ -34,6 +34,8 @@ jobs:
     # rename them in both places.
     name: Core tests (Linux)
     runs-on: ubuntu-latest
+    # TODO(supply chain): pin by digest (swift:6.1@sha256:…) and let Dependabot's docker
+    # ecosystem bump it. This job only builds and tests; it has no secrets and no write token.
     container: swift:6.1
     timeout-minutes: 20
     permissions:
@@ -148,10 +150,21 @@ jobs:
           # The native (libproc) scan must find the test server, as lsof does.
           awk '/^lsof/ { exit } { print }' ports.txt | grep -q '^8765 '
       - name: Media bridge self-test
+        # The bridge prints {"type":"test","ok":…} and exits 0 when MediaRemote answered, or 3
+        # when it loaded but didn't answer in time (normal on a runner with no audio session).
+        # Anything else (2: MediaRemote missing, 255: the script refused or couldn't load the
+        # dylib, a signal: a crash) is a broken bridge.
         run: |
           set +e
-          /usr/bin/perl "$APP/Contents/Resources/media-bridge.pl" "$APP/Contents/Frameworks/libSkyDockMediaBridge.dylib" test
-          echo "bridge exit code: $?"
+          output="$(/usr/bin/perl "$APP/Contents/Resources/media-bridge.pl" "$APP/Contents/Frameworks/libSkyDockMediaBridge.dylib" test)"
+          code=$?
+          set -e
+          echo "$output"
+          echo "bridge exit code: $code"
+          case "$code" in
+            0|3) grep -q '"type":"test"' <<<"$output" || { echo "::error::The bridge exited $code without its test line"; exit 1; } ;;
+            *) echo "::error::The media bridge failed its self-test (exit $code)"; exit 1 ;;
+          esac
       - name: Render UI snapshots
         run: |
           "$APP/Contents/MacOS/SkyDock" --render-snapshots "$PWD/snapshots/${{ matrix.arch }}"
@@ -175,9 +188,15 @@ jobs:
           screencapture -x "snapshots/${{ matrix.arch }}/live-banner.png" || true
           "$CLI" timer 2m "CI timer"
           "$CLI" run --name "CI task" -- sleep 2
-          echo '{"hook_event_name":"Notification","session_id":"ci","cwd":"/tmp/demo","message":"Claude needs your permission"}' | "$CLI" agent-hook claude
+          "$CLI" open agents
           sleep 1
-          screencapture -x "snapshots/${{ matrix.arch }}/live-agent.png" || true
+          screencapture -x "snapshots/${{ matrix.arch }}/live-agents.png" || true
+          # On the Intel runner, close the island before opening another tab. Fading from the
+          # Agents tab to another tab makes SwiftUI draw with Metal, and Metal aborts on that
+          # runner's virtual GPU ("Target device architecture is nil",
+          # actions/runner-images#15251). Real Intel GPUs are not affected. Apple silicon still
+          # switches tabs with the island open.
+          if [ "${{ matrix.arch }}" = x86_64 ]; then "$CLI" collapse; sleep 1; fi
           "$CLI" open clipboard
           sleep 1.5
           screencapture -x "snapshots/${{ matrix.arch }}/live-expanded.png" || true
@@ -185,10 +204,11 @@ jobs:
           "$CLI" awake on
           "$CLI" awake off
           "$CLI" status
-          # Hooks must never hold up the agent that calls them, even if stdin never closes.
-          # (Process substitution, not a pipe: bash would wait for `sleep` before moving on.)
+          # A hook left by SkyDock 2.0 must still answer at once, quietly, so it never holds up
+          # the agent that calls it, even if stdin never closes. (Process substitution, not a
+          # pipe: bash would wait for `sleep` before moving on.)
           START=$(date +%s)
-          "$CLI" agent-hook claude < <(sleep 30)
+          test -z "$("$CLI" agent-hook claude < <(sleep 30))"
           test $(( $(date +%s) - START )) -le 5
           # A second launch must hand over to the running instance and exit.
           # (Its own line: bash -e ignores a failure on the left of &&.)
@@ -198,6 +218,12 @@ jobs:
           kill $APP_PID
           wait $APP_PID || true
           if "$CLI" ping >/dev/null 2>&1; then echo "::error::SkyDock still answers after quitting"; exit 1; fi
+      - name: Agent service
+        run: |
+          lipo -archs "$APP/Contents/MacOS/skydockd"
+          plutil -lint "$APP/Contents/Library/LaunchAgents/app.skydock.daemon.plist"
+          # In a temporary home with the built-in test agent: no provider, no Keychain, no ~/.skydock.
+          scripts/smoke-agent-service.sh "$APP/Contents/MacOS/skydockd" "$CLI"
       - name: Performance
         run: |
           # Fresh preferences so the welcome tour from the previous step doesn't skew the numbers.
@@ -226,11 +252,23 @@ jobs:
           ditto "$APP" "$INSTALLED"
           ICLI="$INSTALLED/Contents/Helpers/skydock"
           ln -sf "$ICLI" ~/.local/bin/skydock
-          echo '{"model":"opus"}' > ~/.claude/settings.json
-          "$ICLI" install-hooks claude
+          # A hook SkyDock 2.0 added to Claude Code, and the backup it kept.
+          LEGACY_HOOK='{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/local/bin/skydock agent-hook claude","timeout":5}]}]}}'
+          echo "$LEGACY_HOOK" > ~/.claude/settings.json
+          echo '{"model":"opus"}' > ~/.claude/settings.json.skydock-backup
+          mkdir -p ~/.skydock/logs && echo "log" > ~/.skydock/logs/skydockd.log
           printf 'export KEEP_ME=1\neval "$(skydock shell-init zsh)"   # ~/.zshrc\n' >> ~/.zshrc
           "$INSTALLED/Contents/MacOS/SkyDock" > uninstall-app.log 2>&1 &
           for i in $(seq 1 30); do "$ICLI" ping >/dev/null 2>&1 && break; sleep 1; done
+          # Terminal hooks are still supported (turned on in Settings), so starting doesn't take
+          # the old hook out: it points a hook whose skydock is gone (the app moved) at this
+          # copy's command, and keeps the rest of the file.
+          for i in $(seq 1 10); do grep -q /usr/local/bin/skydock ~/.claude/settings.json || break; sleep 1; done
+          refute grep -q /usr/local/bin/skydock ~/.claude/settings.json
+          grep -q "$HOME/.local/bin/skydock agent-hook claude" ~/.claude/settings.json
+          grep -q '"model"' ~/.claude/settings.json
+          # One that turns up later (a restored backup, say) is still found and removed by uninstalling.
+          echo "$LEGACY_HOOK" > ~/.claude/settings.json
           "$ICLI" notify "Uninstall test" --style info
           defaults write app.skydock.SkyDock SkyDock.ciMarker -bool true
           sleep 2
@@ -242,6 +280,7 @@ jobs:
           grep -q "Claude Code hooks in ~/.claude/settings.json" uninstall-plan.txt
           grep -q "Shell setup in ~/.zshrc" uninstall-plan.txt
           grep -q "skydock command: $HOME/.local/bin/skydock" uninstall-plan.txt
+          grep -q "Agent Hub agents, worktrees and logs: ~/.skydock" uninstall-plan.txt
           test -d "$INSTALLED"
           test -L ~/.local/bin/skydock
           grep -q agent-hook ~/.claude/settings.json
@@ -253,6 +292,7 @@ jobs:
           grep -q "✓ Move SkyDock to the Trash" uninstall-run.txt
           test ! -e "$INSTALLED"
           test ! -e ~/.local/bin/skydock
+          test ! -e ~/.skydock
           test ! -e ~/Library/"Application Support"/SkyDock
           test ! -e ~/Library/Preferences/app.skydock.SkyDock.plist
           test ! -e ~/Library/Caches/app.skydock.SkyDock
@@ -265,7 +305,25 @@ jobs:
           echo "Uninstall left nothing behind and kept everything else."
       - name: App log
         if: always()
-        run: cat app.log uninstall-app.log 2>/dev/null || true
+        run: |
+          cat app.log uninstall-app.log "$RUNNER_TEMP/skydock-agents/daemon.log" 2>/dev/null || true
+          # Crash reports from this job (ReportCrash can take a moment to write them), kept with
+          # the snapshots and printed here, so a crash on a runner shows where it happened.
+          mkdir -p "snapshots/${{ matrix.arch }}"
+          REPORTS=""
+          # Only a failed job waits for reports; a green one doesn't spend the time.
+          [ "${{ job.status }}" = success ] || for i in $(seq 1 15); do
+            REPORTS=$(find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -maxdepth 2 \
+              -iname 'skydock*' -mmin -60 2>/dev/null || true)
+            [ -n "$REPORTS" ] && break
+            sleep 1
+          done
+          for report in $REPORTS; do
+            echo "::group::$(basename "$report")"
+            cat "$report"
+            echo "::endgroup::"
+            cp "$report" "snapshots/${{ matrix.arch }}/"
+          done
       - name: Upload snapshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

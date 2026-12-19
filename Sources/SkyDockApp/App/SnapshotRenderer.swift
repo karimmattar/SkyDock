@@ -56,6 +56,7 @@ enum SnapshotRenderer {
         settings.prefs.onboardingCompleted = true
         // Rendering must never play a sound or tap the trackpad.
         settings.prefs.soundEffects = false
+        settings.prefs.agentSound = false
         settings.prefs.hapticFeedback = false
         let services = AppServices(settings: settings)
 
@@ -97,13 +98,14 @@ enum SnapshotRenderer {
                                             body: "Finished in 2m 14s · web-dashboard", style: .success, duration: 60,
                                             actionTitle: "Show", action: .custom("noop")))
         }))
-        scenarios.append(Scenario("05-compact-agent", notched, {
-            services.activities.dismissBanner()
-            services.agents.loadDemo()
-        }))
         for (index, tab) in DockTab.defaultOrder.enumerated() where tab != .mirror {
             scenarios.append(Scenario(String(format: "%02d-expanded-%@", 10 + index, tab.rawValue), notched, {
+                if index == 0 { services.activities.dismissBanner() }
                 if tab == .timer { services.timers.start(seconds: 18 * 60 + 42, label: "Focus") }
+                if tab == .agents {
+                    services.hub.loadDemo(approval: false)
+                    services.agents.loadDemo()
+                }
                 if tab == .notes { services.notes.text = "# Today\n- [ ] review PR #42\n- [x] deploy staging\n\nssh prod-api 'tail -f /var/log/app.log'" }
                 services.dock.expand(tab: tab, screen: displayID)
             }))
@@ -118,6 +120,32 @@ enum SnapshotRenderer {
             services.settings.prefs.islandSize = .large
             services.dock.expand(tab: .clipboard, screen: displayID)
         }))
+        // The agent hub: the compact pill, an approval, the Agents tab and a finished task.
+        scenarios.append(Scenario("33-compact-agent-hub", notched, hovering: true, {
+            services.settings.prefs.islandSize = .regular
+            services.dock.collapse()
+            services.activities.clearAll()
+            services.settings.prefs.agentHubEnabled = true
+            services.hub.loadDemo(approval: false)
+        }))
+        scenarios.append(Scenario("34-approval", notched, {
+            services.hub.loadDemo(approval: true)
+        }))
+        scenarios.append(Scenario("35-expanded-agents-hub", notched, {
+            services.hub.loadDemo(approval: false)
+            services.dock.expand(tab: .agents, screen: displayID)
+        }))
+        scenarios.append(Scenario("36-banner-agent-finished", notched, {
+            services.dock.collapse()
+            services.hub.loadDemo(approval: false, finished: true)
+        }))
+        // Coding agents in a terminal, reported by the hooks turned on in Settings → AI → Terminal.
+        scenarios.append(Scenario("37-expanded-agents-terminal", notched, {
+            services.activities.clearAll()
+            services.agents.loadDemo()
+            AgentHubCard.initialPage = .terminal
+            services.dock.expand(tab: .agents, screen: displayID)
+        }))
 
         if showcase {
             scenarios += showcaseScenarios(services: services, notched: notched, displayID: displayID)
@@ -125,6 +153,7 @@ enum SnapshotRenderer {
 
         for scenario in scenarios {
             let name = scenario.name
+            AgentHubCard.initialPage = nil
             scenario.setup()
             let model = NotchViewModel(displayID: displayID, geometry: scenario.geometry, dock: services.dock,
                                        activities: services.activities, settings: services.settings)
@@ -148,7 +177,11 @@ enum SnapshotRenderer {
         // Every Settings page, at the window's default size.
         let settingsSize = CGSize(width: 820, height: 600)
         services.uninstaller.loadDemo()
-        for (index, section) in SettingsSection.allCases.enumerated() {
+        // Pages keep the numbers the User Guide's pictures were named with; pages added later
+        // take free numbers after them.
+        let laterPages: [SettingsSection: Int] = [.gateway: 59, .aiTools: 68]
+        let numberedPages = SettingsSection.allCases.filter { laterPages[$0] == nil }
+        for section in SettingsSection.allCases {
             let navigation = SettingsNavigation()
             navigation.section = section
             let view = SettingsView(navigation: navigation)
@@ -156,7 +189,8 @@ enum SnapshotRenderer {
                 .environmentObject(services)
                 .frame(width: settingsSize.width, height: settingsSize.height)
                 .background(Color(nsColor: .windowBackgroundColor))
-            let name = String(format: "%02d-settings-%@.png", 40 + index, section.rawValue)
+            let number = laterPages[section] ?? 40 + (numberedPages.firstIndex(of: section) ?? 0)
+            let name = String(format: "%02d-settings-%@.png", number, section.rawValue)
             capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
         }
         // Dark Mode for the two windows people see first.
@@ -168,6 +202,86 @@ enum SnapshotRenderer {
                     .frame(width: settingsSize.width, height: settingsSize.height)
                     .background(Color(nsColor: .windowBackgroundColor)),
                 size: settingsSize, to: directory.appendingPathComponent("55-settings-general-dark.png"), appearance: .darkAqua)
+        // The Agents window: a chat waiting on an approval, an automation, and the New Chat sheet.
+        services.settings.prefs.agentHubEnabled = true
+        services.hub.loadDemo(approval: true)
+        let hubSize = CGSize(width: 1040, height: 700)
+        var hubWindows: [(name: String, model: HubWindowModel, dark: Bool)] = []
+        let chatModel = HubWindowModel()
+        chatModel.selectedChatID = services.hub.chats.first?.id
+        hubWindows.append(("91-hub-chat-dark", chatModel, true))
+        let automationModel = HubWindowModel()
+        automationModel.section = .automations
+        automationModel.selectedAutomationID = services.hub.automations.first?.id
+        hubWindows.append(("92-hub-automation", automationModel, false))
+        // The chat again with its Notes & Files panel open, in a wider window.
+        let notesModel = HubWindowModel()
+        notesModel.selectedChatID = services.hub.chats.first?.id
+        hubWindows.append(("94-hub-chat-notes", notesModel, false))
+        // The start screen (nothing chosen), and a chat with a model through the gateway.
+        hubWindows.append(("96-hub-start-dark", HubWindowModel(), true))
+        let gatewayModel = HubWindowModel()
+        gatewayModel.selectedChatID = AgentHub.demoGatewayChatID
+        hubWindows.append(("97-hub-gateway-chat", gatewayModel, false))
+        let hubDefaults = UserDefaults(suiteName: "app.skydock.snapshots.hub") ?? .standard
+        for window in hubWindows {
+            let showsNotes = window.name == "94-hub-chat-notes"
+            hubDefaults.set(showsNotes, forKey: "SkyDock.agentHub.showContext")
+            let size = showsNotes ? CGSize(width: 1240, height: 760) : hubSize
+            let view = HubWindowView(model: window.model, hub: services.hub)
+                .environmentObject(services.settings)
+                .environmentObject(services)
+                .defaultAppStorage(hubDefaults)
+                .frame(width: size.width, height: size.height)
+                .background(Color(nsColor: .windowBackgroundColor))
+            capture(view, size: size, to: directory.appendingPathComponent("\(window.name).png"),
+                    appearance: window.dark ? .darkAqua : .aqua)
+        }
+        hubDefaults.removePersistentDomain(forName: "app.skydock.snapshots.hub")
+        // A folder's project settings.
+        let projectSheet = ProjectSettingsSheet(path: AgentHub.demoProject.path, hub: services.hub) {}
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(projectSheet, size: fittingSize(of: projectSheet, width: 520),
+                to: directory.appendingPathComponent("82-hub-project.png"))
+        // ⌘K: recent chats and commands.
+        let search = HubSearchSheet(model: HubWindowModel(), hub: services.hub, services: services)
+            .environmentObject(services.settings)
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(search, size: CGSize(width: 620, height: 460), to: directory.appendingPathComponent("81-hub-search.png"))
+        // An answer's code block with its colours, and an edit as a diff, in Dark Mode.
+        let codeAndDiff = VStack(alignment: .leading, spacing: 14) {
+            CodeBlockView(code: AgentHub.demoCode, language: "swift")
+            ToolRow(entry: ToolEntry(json: ["toolCallId": "d1", "title": "Edit checkout.test.ts", "kind": "edit",
+                                            "status": "completed", "diffs": [AgentHub.demoDiff.json]]),
+                    expandedAtStart: true)
+        }
+        .padding(20)
+        .frame(width: 680)
+        .background(Color(nsColor: .windowBackgroundColor))
+        capture(codeAndDiff, size: fittingSize(of: codeAndDiff, width: 680),
+                to: directory.appendingPathComponent("99-hub-code-diff-dark.png"), appearance: .darkAqua)
+        // Settings → AI → Gateway → Usage, over a month of demo traffic.
+        let usageDefaults = UserDefaults(suiteName: "app.skydock.snapshots.usage") ?? .standard
+        usageDefaults.set(GatewayUsageWindow.week.rawValue, forKey: "gateway.usageWindow")
+        let usage = Form { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }
+            .formStyle(.grouped)
+            .environmentObject(services.settings)
+            .defaultAppStorage(usageDefaults)
+            .frame(width: 640, height: 720)
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(usage, size: CGSize(width: 640, height: 720), to: directory.appendingPathComponent("64-gateway-usage.png"))
+        usageDefaults.removePersistentDomain(forName: "app.skydock.snapshots.usage")
+        if let chat = services.hub.chats.first(where: { !$0.status.isActive && $0.origin == .user }) {
+            let handoff = HandoffSheet(chat: chat, hub: services.hub) { _ in }
+                .background(Color(nsColor: .windowBackgroundColor))
+            capture(handoff, size: fittingSize(of: handoff, width: 640), to: directory.appendingPathComponent("95-hub-handoff.png"))
+        }
+        let newChat = NewChatSheet(draft: NewChatDraft(folder: "/Users/dev/web-dashboard", attachments: []), hub: services.hub) { _ in }
+            .environmentObject(services.settings)
+            .environmentObject(services)
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(newChat, size: fittingSize(of: newChat, width: 520), to: directory.appendingPathComponent("93-hub-new-chat.png"))
+        services.hub.loadDemo(approval: false)
         // Uninstall: the confirmation, a run that needs attention, and Erase in Dark Mode.
         let sheets: [(name: String, phase: UninstallService.Phase, mode: UninstallService.Mode, dark: Bool)] = [
             ("56-uninstall-confirm", .idle, .uninstall, false),
@@ -217,6 +331,19 @@ enum SnapshotRenderer {
             }
             capture(view, size: size, to: directory.appendingPathComponent("\(bar.name).png"), appearance: bar.dark ? .darkAqua : .aqua)
         }
+        // Quick Ask: a question about code selected in Xcode, answered.
+        let quickAsk = QuickAskModel(services: services)
+        quickAsk.loadDemo(answered: true)
+        let quickAskHeight = QuickAskView.height(for: quickAsk)
+        let quickAskView = ZStack {
+            LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            QuickAskView(model: quickAsk, blending: .withinWindow)
+                .frame(height: quickAskHeight)
+                .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
+        }
+        capture(quickAskView, size: CGSize(width: QuickAskView.width + 120, height: quickAskHeight + 100),
+                to: directory.appendingPathComponent("98-quick-ask-dark.png"), appearance: .darkAqua)
         // For the demo video: the bar where it opens, under the notch, in the same 16:9 desktop
         // frame as the island renders.
         var desktopBars = 0
@@ -251,7 +378,7 @@ enum SnapshotRenderer {
         // too long to type-check, and the build fails.
         var rendered: Int = scenarios.count + sheets.count + tourCount
         rendered += SettingsSection.allCases.count + 1
-        rendered += bars.count + desktopBars
+        rendered += bars.count + desktopBars + hubWindows.count + 5
         print("Rendered \(rendered) snapshots to \(directory.path)")
     }
 
@@ -321,12 +448,6 @@ enum SnapshotRenderer {
                 reset()
                 send(IPCCommand.activityUpdate, ["id": "deploy", "title": "Deploying api", "subtitle": "Step 3 of 5",
                                                  "progress": "0.6"])
-            },
-            Scenario("81-banner-agent", notched) {
-                reset()
-                send(IPCCommand.agent, ["agent": "claude", "state": "waiting", "session": "demo",
-                                        "cwd": "/Users/demo/src/web-dashboard",
-                                        "message": "Claude needs your permission to use Bash"])
             },
             Scenario("82-banner-dev-server", notched) {
                 reset()

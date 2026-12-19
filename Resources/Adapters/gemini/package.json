@@ -1,0 +1,8 @@
+{
+  "name": "skydock-adapter-gemini",
+  "private": true,
+  "description": "The gemini agent adapter SkyDock installs and keeps up to date",
+  "dependencies": {
+    "@google/gemini-cli": "0.73.0"
+  }
+}

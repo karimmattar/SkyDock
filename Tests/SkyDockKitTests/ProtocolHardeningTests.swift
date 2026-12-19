@@ -118,8 +118,9 @@ struct SplitMix64: RandomNumberGenerator {
 
     @Test func emptyEnvironmentVariablesCountAsUnset() {
         let configs = Uninstaller.defaultAgentConfigs(home: "/Users/me", environment: ["CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""])
-        #expect(configs.map(\.path) == ["/Users/me/.claude/settings.json", "/Users/me/.codex/config.toml",
-                                        "/Users/me/.gemini/settings.json"])
+        #expect(Array(configs.map(\.path).prefix(4)) == ["/Users/me/.claude/settings.json", "/Users/me/.codex/config.toml",
+                                                         "/Users/me/.gemini/settings.json", "/Users/me/.codex/hooks.json"])
+        #expect(configs.contains(.init(agent: .copilot, path: "/Users/me/.copilot/hooks/skydock.json")))
     }
 }
 
@@ -259,14 +260,10 @@ struct SplitMix64: RandomNumberGenerator {
         #expect(URLCommand.request(from: URL(string: "skydock://timer/25m")!)?.params["seconds"] == "1500")
     }
 
-    @Test func linkAgentSessionsCarryNoFolderAndStayApart() throws {
-        let request = try #require(URLCommand.request(from: URL(string:
-            "skydock://agent?agent=claude&state=waiting&session=abc&cwd=/Applications/Calculator.app")!))
-        #expect(request.params["cwd"] == nil)
-        #expect(request.params["session"] == "url:abc")
-        let event = try #require(AgentEvent(ipcParams: request.params))
-        #expect(event.cwd == nil && event.sessionID == "url:abc")
-        #expect(URLCommand.request(from: URL(string: "skydock://agent?state=done")!)?.params["session"] == "url:link")
+    @Test func linksCantReportAgentStatus() {
+        // Agent events come only from hooks on this Mac, never from a link a web page opens.
+        #expect(URLCommand.request(from: URL(string:
+            "skydock://agent?agent=claude&state=waiting&session=abc&cwd=/Applications/Calculator.app")!) == nil)
     }
 
     @Test func linkActivitiesCantReachOtherActivities() {

@@ -93,7 +93,7 @@ for arch in $ARCHS; do
     swift build -c release --arch "$arch" -Xswiftc -Osize "${LINK_SDK[@]}"
     BIN_PATH="$(swift build -c release --arch "$arch" -Xswiftc -Osize "${LINK_SDK[@]}" --show-bin-path)"
     mkdir -p "$STAGE/$arch"
-    for product in SkyDockApp skydock libSkyDockMediaBridge.dylib; do
+    for product in SkyDockApp skydock skydockd libSkyDockMediaBridge.dylib; do
         cp "$BIN_PATH/$product" "$STAGE/$arch/$product"
         lipo "$STAGE/$arch/$product" -verify_arch "$arch" \
             || { echo "error: $BIN_PATH/$product is not built for $arch" >&2; exit 70; }
@@ -114,6 +114,9 @@ log "Assembling app bundle"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Frameworks" "$CONTENTS/Resources"
 lipo_merge SkyDockApp "$CONTENTS/MacOS/SkyDock"
 lipo_merge skydock "$CONTENTS/Helpers/skydock"
+# The agent service, run by launchd from the LaunchAgent below (BundleProgram is relative to
+# the bundle). It keeps agent runs going while the app restarts.
+lipo_merge skydockd "$CONTENTS/MacOS/skydockd"
 lipo_merge libSkyDockMediaBridge.dylib "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
 
 # The SDK the app records, per architecture (see LINK_SDK). With MIN_SDK set (CI sets 26), an
@@ -127,11 +130,21 @@ if [ -n "${MIN_SDK:-}" ]; then
     done
 fi
 install_name_tool -id "@rpath/libSkyDockMediaBridge.dylib" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
-strip -x "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" 2>/dev/null || true
+strip -x "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" "$CONTENTS/MacOS/skydockd" 2>/dev/null || true
 
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$CONTENTS/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 cp Resources/media-bridge.pl "$CONTENTS/Resources/media-bridge.pl"
+# The agent adapters SkyDock installs: each one's tested version and lockfile (no packages).
+mkdir -p "$CONTENTS/Resources/Adapters"
+for provider in claude gpt gemini; do
+    mkdir -p "$CONTENTS/Resources/Adapters/$provider"
+    cp "Resources/Adapters/$provider/package.json" "Resources/Adapters/$provider/package-lock.json" \
+        "$CONTENTS/Resources/Adapters/$provider/"
+done
+mkdir -p "$CONTENTS/Library/LaunchAgents"
+cp Resources/app.skydock.daemon.plist "$CONTENTS/Library/LaunchAgents/app.skydock.daemon.plist"
+plutil -lint "$CONTENTS/Library/LaunchAgents/app.skydock.daemon.plist" >/dev/null
 
 # 3. Icon: 1024 px master -> iconset -> icns.
 ICONSET="$DIST/AppIcon.iconset"
@@ -144,7 +157,7 @@ done
 iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
 rm -rf "$ICONSET" "$STAGE"
 
-for binary in "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"; do
+for binary in "$CONTENTS/MacOS/SkyDock" "$CONTENTS/MacOS/skydockd" "$CONTENTS/Helpers/skydock" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"; do
     log "$(basename "$binary"): $(lipo -archs "$binary")"
 done
 fi # REPACKAGE
@@ -163,6 +176,9 @@ else
 fi
 codesign "${SIGN_FLAGS[@]}" "$CONTENTS/Frameworks/libSkyDockMediaBridge.dylib"
 codesign "${SIGN_FLAGS[@]}" --identifier app.skydock.cli "$CONTENTS/Helpers/skydock"
+# The agent service needs no entitlements: it isn't sandboxed (agents work in your project
+# folders), and the hardened runtime doesn't limit the agent processes it starts.
+codesign "${SIGN_FLAGS[@]}" --identifier app.skydock.daemon "$CONTENTS/MacOS/skydockd"
 codesign "${APP_FLAGS[@]}" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 ARCHS="$ARCHS" scripts/verify-app.sh "$APP"

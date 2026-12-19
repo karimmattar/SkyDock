@@ -5,7 +5,39 @@ import UniformTypeIdentifiers
 import SkyDockKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, timers, actions, shortcuts, permissions, storage, about
+    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, agentHub, gateway, timers, actions, shortcuts, permissions, storage, about
+    /// AI → Tools (MCP). Added after the others so the pages before keep their snapshot numbers.
+    case aiTools
+
+    /// The pages under one AI entry in the sidebar, in the order of its picker. `agentHub` is the
+    /// first, so it stands for the entry.
+    static let aiPages: [SettingsSection] = [.agentHub, .gateway, .aiTools, .agents]
+
+    var isAIPage: Bool { Self.aiPages.contains(self) }
+
+    /// The sidebar: every page, with the AI pages as one entry where the first of them was.
+    static var sidebar: [SettingsSection] {
+        var seenAI = false
+        return allCases.filter { section in
+            guard section.isAIPage else { return true }
+            defer { seenAI = true }
+            return !seenAI
+        }.map { $0.isAIPage ? .agentHub : $0 }
+    }
+
+    /// The entry a page is under in the sidebar.
+    var sidebarEntry: SettingsSection { isAIPage ? .agentHub : self }
+
+    /// The page's name in the AI picker.
+    var aiTitle: String {
+        switch self {
+        case .agentHub: return "Agents"
+        case .gateway: return "Gateway"
+        case .aiTools: return "Tools"
+        case .agents: return "Terminal"
+        default: return title
+        }
+    }
 
     var id: String { rawValue }
 
@@ -18,7 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .activities: return "Live Activities"
         case .clipboard: return "Clipboard"
         case .developer: return "Developer"
-        case .agents: return "AI Agents"
+        case .agents, .agentHub, .gateway, .aiTools: return "AI"
         case .timers: return "Timers"
         case .actions: return "Quick Actions"
         case .shortcuts: return "Shortcuts"
@@ -37,7 +69,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .activities: return "capsule.inset.filled"
         case .clipboard: return "doc.on.clipboard"
         case .developer: return "terminal"
-        case .agents: return "sparkles"
+        case .agents, .agentHub, .gateway, .aiTools: return "sparkles"
         case .timers: return "timer"
         case .actions: return "bolt"
         case .shortcuts: return "keyboard"
@@ -57,7 +89,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .activities: return "capsule.inset.filled"
         case .clipboard: return "doc.on.clipboard.fill"
         case .developer: return "terminal.fill"
-        case .agents: return "sparkles"
+        case .agents, .agentHub, .gateway, .aiTools: return "sparkles"
         case .timers: return "timer"
         case .actions: return "bolt.fill"
         case .shortcuts: return "keyboard.fill"
@@ -78,7 +110,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         // A part's page wears the part's color.
         case .clipboard: return FeatureArea.clipboard.tint
         case .developer: return FeatureArea.dev.tint
-        case .agents: return FeatureArea.agents.tint
+        case .agents, .agentHub, .gateway, .aiTools: return FeatureArea.agents.tint
         case .timers: return FeatureArea.timers.tint
         case .actions: return FeatureArea.actions.tint
         case .shortcuts: return Color(nsColor: .systemGray)
@@ -106,7 +138,20 @@ struct SettingsTile: View {
 }
 
 final class SettingsNavigation: ObservableObject {
-    @Published var section: SettingsSection? = .general
+    @Published var section: SettingsSection? = .general {
+        didSet { if let section, section.isAIPage { lastAIPage = section } }
+    }
+    /// The AI page last shown, so the sidebar's AI entry opens it again.
+    private(set) var lastAIPage: SettingsSection = .agentHub
+
+    /// The sidebar's selection: the AI pages are one entry.
+    var sidebarSelection: SettingsSection? {
+        get { section?.sidebarEntry }
+        set {
+            guard newValue != section?.sidebarEntry else { return }
+            section = newValue == .agentHub ? lastAIPage : newValue
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -133,10 +178,11 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 760, minHeight: 520)
+        .capsuleButtons()
     }
 
     private var sidebar: some View {
-        List(SettingsSection.allCases, selection: $navigation.section) { section in
+        List(SettingsSection.sidebar, selection: $navigation.sidebarSelection) { section in
             Label {
                 Text(section.title)
             } icon: {
@@ -182,7 +228,7 @@ struct SettingsView: View {
         case .activities: ActivitiesSettings()
         case .clipboard: ClipboardSettings()
         case .developer: DeveloperSettings()
-        case .agents: AgentSettings(agents: services.agents)
+        case .agents, .agentHub, .gateway, .aiTools: AISettings(navigation: navigation)
         case .timers: TimerSettings()
         case .actions: QuickActionsSettings()
         case .shortcuts: ShortcutSettings()
@@ -354,7 +400,7 @@ struct GeneralSettings: View {
                           isOn: $settings.prefs.hideInFullscreen)
             }
             SettingsGroup(title: "Command-line tool",
-                          footer: "The skydock command lets scripts, shells and AI agents talk to the island: skydock notify, skydock run, skydock timer, skydock agent-hook…") {
+                          footer: "The skydock command lets scripts, shells and AI agents talk to the island: skydock notify, skydock run, skydock timer, skydock chat…") {
                 SettingRow(title: cliPath == nil ? "Not installed" : "Installed at \(cliPath!)",
                            subtitle: cliMessage) {
                     if cliPath == nil {
@@ -427,11 +473,15 @@ struct BehaviorSettings: View {
             SettingsGroup(title: "Opening") {
                 ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
                 SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
-                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200).accessibilityLabel("Hover delay")
+                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200)
+                        .accessibilityLabel("Hover delay")
+                        .accessibilityValue("\(Int(settings.prefs.hoverDelay * 1000)) milliseconds")
                 }
                 .disabled(!settings.prefs.openOnHover)
                 SettingRow(title: "Close delay", subtitle: "\(Int(settings.prefs.collapseDelay * 1000)) ms after the pointer leaves") {
-                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200).accessibilityLabel("Close delay")
+                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200)
+                        .accessibilityLabel("Close delay")
+                        .accessibilityValue("\(Int(settings.prefs.collapseDelay * 1000)) milliseconds")
                 }
             }
             SettingsGroup(title: "Tabs") {
@@ -515,7 +565,9 @@ struct ActivitiesSettings: View {
             }
             SettingsGroup(title: "Details") {
                 SettingRow(title: "Banner duration", subtitle: String(format: "%.1f s", settings.prefs.bannerDuration)) {
-                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200).accessibilityLabel("Banner duration")
+                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200)
+                        .accessibilityLabel("Banner duration")
+                        .accessibilityValue(String(format: "%.1f seconds", settings.prefs.bannerDuration))
                 }
                 ToggleRow(title: "Keep showing media while paused", isOn: $settings.prefs.showMediaWhenPaused)
                 SettingRow(title: "Announce meetings", subtitle: "\(settings.prefs.meetingLeadMinutes) minutes before they start") {
@@ -610,6 +662,8 @@ struct ClipboardSettings: View {
                             settings.prefs.clipboardExcludedApps.removeAll { $0 == bundle }
                         } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
+                        .help("Record from this app again")
+                        .accessibilityLabel("Stop excluding \(NSWorkspace.shared.appName(bundleID: bundle) ?? bundle)")
                     }
                 }
                 HStack {
@@ -698,7 +752,7 @@ struct DeveloperSettings: View {
     }
 
     private var setupLine: String {
-        let quoted = HookInstaller.shellQuote(cliPath)
+        let quoted = Format.shellQuoted(cliPath)
         switch shell {
         case .zsh: return "eval \"$(\(quoted) shell-init zsh)\"   # ~/.zshrc"
         case .bash: return "eval \"$(\(quoted) shell-init bash)\"   # ~/.bashrc"
@@ -723,38 +777,50 @@ struct DeveloperSettings: View {
 struct AgentSettings: View {
     @ObservedObject var agents: AgentService
     @EnvironmentObject var settings: SettingsStore
-    @State private var message: String?
+    /// What the last switch did, in the CLI's words (or why it couldn't).
+    @State private var result: String?
     @State private var busy: AgentKind?
+    @State private var makingPlugin = false
 
     var body: some View {
         SettingsPage {
-            SettingsGroup(title: "Hooks", footer: message ?? "Hooks finish within 2 seconds and never block your agent, even when SkyDock isn't running. Your other settings are kept, and the file is backed up first.") {
-                ForEach([AgentKind.claude, .codex, .gemini], id: \.self) { agent in
+            SettingsGroup(title: "Terminal Sessions", footer: footer) {
+                ForEach(shownAgents, id: \.self) { agent in
                     SettingRow(title: agent.displayName, subtitle: location(agent)) {
                         if busy == agent {
                             ProgressView().controlSize(.small)
                         } else {
-                            Toggle(agent.displayName, isOn: Binding(get: { agents.installed[agent] ?? false }, set: { install in
-                                busy = agent
-                                agents.setHooks(agent, installed: install) { _, text in
-                                    busy = nil
-                                    message = text
-                                }
-                            }))
-                            .toggleStyle(.switch)
-                            .labelsHidden()
+                            Toggle(agent.displayName, isOn: hooks(for: agent))
+                                .toggleStyle(.switch)
+                                .labelsHidden()
                         }
                     }
                 }
-                SettingRow(title: "Other agents (Cursor, Aider, opencode, Copilot…)",
+                if hasClaudeApp {
+                    SettingRow(title: "Claude Cowork",
+                               subtitle: "Cowork runs hooks only from a plugin. Make it here, then upload it once in Claude → Customize → Plugins. Claude's chats have no hooks.") {
+                        if makingPlugin {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Make Plugin…") { makeCoworkPlugin() }
+                        }
+                    }
+                }
+                SettingRow(title: "Other agents (Aider, opencode, Kiro, Cline…)",
                            subtitle: "In the agent's hook or notification settings, run skydock agent-hook <name> with the event JSON on stdin.") {
                     EmptyView()
                 }
             }
-            SettingsGroup(title: "Notifications") {
-                ToggleRow(title: "When an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
-                ToggleRow(title: "When an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
-                ToggleRow(title: "Play a sound", isOn: $settings.prefs.agentSound)
+            SettingsGroup(title: "Notifications",
+                          footer: "For terminal sessions and for chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → AI → Agents.") {
+                // One switch per behavior: "needs your input" alerts (sound and haptic), the
+                // "finished" banner, and whether either of them makes a sound.
+                ToggleRow(title: "Alert when an agent needs your input",
+                          subtitle: "When a session or a chat waits for you. The Agent Hub's approval card shows either way.",
+                          isOn: $settings.prefs.agentNotifyOnWaiting)
+                ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
+                ToggleRow(title: "Play a sound", subtitle: "With either of the two above.", isOn: $settings.prefs.agentSound)
+                    .disabled(!settings.prefs.agentNotifyOnWaiting && !settings.prefs.agentNotifyOnDone)
             }
             SettingsGroup(title: "Usage & Limits",
                           footer: "Read only on this Mac, from ~/.claude/projects and ~/.codex/sessions; nothing is sent anywhere. The dollar figure is what the same tokens would cost at public API prices, not what your plan charges. Also in Terminal: skydock usage") {
@@ -770,12 +836,62 @@ struct AgentSettings: View {
         .onAppear { agents.refreshInstallState() }
     }
 
+    private var footer: String {
+        if let result { return result }
+        return "See in the notch when an agent in a terminal, an editor or the Antigravity app is working, needs you, or finishes. "
+            + "Only agents that have run on this Mac are listed. "
+            + "Turning one on adds SkyDock's hook to that agent's settings file and keeps everything else in it; "
+            + "the file is backed up first. Hooks finish within 2 seconds and never hold up the agent, even when SkyDock isn't running. "
+            + "Restart a running agent for the change to reach it."
+    }
+
+    private func hooks(for agent: AgentKind) -> Binding<Bool> {
+        Binding(get: { agents.installed[agent] ?? false }, set: { install in
+            busy = agent
+            result = nil
+            agents.setHooks(agent, installed: install) { _, text in
+                busy = nil
+                let fallback = install ? "\(agent.displayName) sessions now show in the notch." : "\(agent.displayName)'s hooks are removed."
+                result = text.isEmpty ? fallback : text
+            }
+        })
+    }
+
+    /// Claude's Mac app is installed, so its Cowork tasks can be followed through the plugin.
+    private var hasClaudeApp: Bool {
+        AgentKind.claude.appBundleIdentifiers.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+    }
+
+    /// Writes the Cowork plugin, shows it in Finder and opens Claude's page for uploading it.
+    private func makeCoworkPlugin() {
+        makingPlugin = true
+        result = nil
+        agents.makeCoworkPlugin { path, text in
+            makingPlugin = false
+            result = text
+            guard let path else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            if let page = URL(string: CoworkPlugin.uploadPage) { NSWorkspace.shared.open(page) }
+        }
+    }
+
+    /// The agents with a switch: those that have run on this Mac, and any whose hook is on.
+    private var shownAgents: [AgentKind] {
+        let shown = AgentKind.hookable.filter { agents.present.contains($0) || agents.installed[$0] == true }
+        return shown.isEmpty ? [.claude, .codex, .gemini] : shown
+    }
+
+    /// The file the switch edits, and which states that agent can report.
     private func location(_ agent: AgentKind) -> String {
+        guard let target = HookTarget.target(for: agent) else { return "" }
+        let path = target.path(home: NSHomeDirectory(), environment: ProcessInfo.processInfo.environment)
+        let home = NSHomeDirectory()
+        let shortPath = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
         switch agent {
-        case .claude: return "~/.claude/settings.json"
-        case .codex: return "~/.codex/config.toml (notify)"
-        case .gemini: return "~/.gemini/settings.json"
-        default: return ""
+        case .antigravity: return shortPath + " · app, IDE and agy · no \"needs you\""
+        case .cursor: return shortPath + " · editor and cursor-agent · no \"needs you\""
+        case .windsurf: return shortPath + " · no \"needs you\""
+        default: return shortPath
         }
     }
 }
@@ -790,16 +906,16 @@ struct TimerSettings: View {
         SettingsPage {
             SettingsGroup(title: "Pomodoro") {
                 SettingRow(title: "Focus", subtitle: "\(Int(settings.prefs.pomodoro.focusMinutes)) min") {
-                    Stepper("Focus", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
+                    Stepper("Focus minutes", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
                 }
                 SettingRow(title: "Short break", subtitle: "\(Int(settings.prefs.pomodoro.shortBreakMinutes)) min") {
-                    Stepper("Short break", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
+                    Stepper("Short break minutes", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
                 }
                 SettingRow(title: "Long break", subtitle: "\(Int(settings.prefs.pomodoro.longBreakMinutes)) min") {
-                    Stepper("Long break", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
+                    Stepper("Long break minutes", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
                 }
                 SettingRow(title: "Long break after", subtitle: "\(settings.prefs.pomodoro.sessionsBeforeLongBreak) focus sessions") {
-                    Stepper("Long break after", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
+                    Stepper("Focus sessions before a long break", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
                 }
             }
             SettingsGroup(title: "Presets", footer: "Minutes, separated by commas (up to 8).") {
@@ -885,6 +1001,7 @@ struct QuickActionsSettings: View {
             } cancel: {
                 editing = nil
             }
+            .capsuleButtons()
         }
     }
 
@@ -894,8 +1011,10 @@ struct QuickActionsSettings: View {
         return HStack(spacing: 2) {
             Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
                 .buttonStyle(.borderless).disabled(index == 0)
+                .help("Move up").accessibilityLabel("Move \(action.title) up")
             Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
                 .buttonStyle(.borderless).disabled(index >= actions.count - 1)
+                .help("Move down").accessibilityLabel("Move \(action.title) down")
         }
     }
 
@@ -937,6 +1056,7 @@ struct QuickActionEditor: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(action.title.trimmed.isEmpty || action.value.trimmed.isEmpty)
             }
+            .sheetButtonSize()
         }
         .padding(20)
         .frame(width: 460)
@@ -948,7 +1068,7 @@ struct QuickActionEditor: View {
 struct ShortcutSettings: View {
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var services: AppServices
-    private static let islandKeys = [["⌘1 … ⌘9", "Switch tabs"], ["Esc", "Close the island"], ["⌘W", "Close the island"], ["⌘,", "Settings"]]
+    private static let islandKeys = [["⌘1 … ⌘9", "Switch tabs (⌘0: the tenth)"], ["Esc", "Close the island"], ["⌘W", "Close the island"], ["⌘,", "Settings"]]
 
     var body: some View {
         SettingsPage {
@@ -971,6 +1091,13 @@ struct ShortcutSettings: View {
                         Toggle("Open the Command Bar", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
                     }
                 }
+                SettingRow(title: "Quick Ask", subtitle: "Ask a model through your Gateway from any app, with the text you selected. Needs Agents turned on; reading the selection needs Accessibility.") {
+                    HStack {
+                        KeyRecorder(combo: $settings.prefs.quickAskHotkey)
+                        Toggle("Quick Ask", isOn: $settings.prefs.quickAskHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                    }
+                }
+                .disabled(!settings.prefs.agentHubEnabled)
                 SettingRow(title: "Paste as plain text", subtitle: "Pastes without formatting and keeps the original on the clipboard. Needs Accessibility.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.plainPasteHotkey)
@@ -981,7 +1108,8 @@ struct ShortcutSettings: View {
                     }
                 }
             }
-            SettingsGroup(title: "While the island is open") {
+            SettingsGroup(title: "While the island is open",
+                          footer: "After you open the island with the shortcut or click it. When it opens on hover, your other app keeps the keyboard until you click the island.") {
                 ForEach(Self.islandKeys, id: \.self) { item in
                     HStack {
                         Text(item[0]).font(.system(.body, design: .monospaced)).frame(width: 90, alignment: .leading)

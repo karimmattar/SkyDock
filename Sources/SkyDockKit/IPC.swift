@@ -38,6 +38,7 @@ public enum IPCCommand {
     public static let activityStart = "activity.start"
     public static let activityUpdate = "activity.update"
     public static let activityEnd = "activity.end"
+    /// A coding agent's terminal session changed state (`skydock agent-hook`).
     public static let agent = "agent"
     public static let commandFinished = "command.finished"
     public static let timerStart = "timer.start"

@@ -2,16 +2,23 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-/// Live status of AI coding agents (Claude Code, Codex, Gemini CLI, Cursor…) fed by hooks,
-/// with their token usage and plan limits read from local logs.
+/// The Agents tab: the Agent Hub's chats and automations, coding agents running in a terminal
+/// (when their hooks are on in Settings → AI → Terminal), and the agents' token usage and plan
+/// limits read from local logs.
 struct AgentsTab: View {
     @ObservedObject var agents: AgentService
     @ObservedObject var usage: UsageService
+    @ObservedObject var hub: AgentHub
+    /// Opens Settings → AI → Terminal, where terminal sessions are turned on.
+    var openAgentSettings: () -> Void = {}
+    @EnvironmentObject var settings: SettingsStore
 
     var body: some View {
-        HStack(spacing: 12) {
-            sessionsCard.frame(maxWidth: .infinity)
-            AgentSidePanel(agents: agents, usage: usage).frame(width: 218)
+        HStack(spacing: DS.Space.m) {
+            AgentHubCard(hub: hub, agents: agents, openAgentSettings: openAgentSettings).frame(maxWidth: .infinity)
+            if settings.prefs.agentUsageEnabled {
+                AgentSidePanel(usage: usage).frame(width: 218)
+            }
         }
         .onAppear {
             agents.subscribe()
@@ -23,87 +30,79 @@ struct AgentsTab: View {
             usage.unsubscribe()
         }
     }
+}
 
-    private var sessionsCard: some View {
-        Card(padding: 10) {
-            VStack(alignment: .leading, spacing: 6) {
-                SectionLabel(title: "Sessions", symbol: "sparkles", trailing: AnyView(
-                    Group {
-                        if agents.sessions.contains(where: { $0.state == .done || $0.state == .ended || $0.state == .error }) {
-                            Button("Clear finished") { agents.clearFinished() }
-                                .buttonStyle(.plain)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.islandTertiary)
-                        }
-                    }
-                ))
-                if agents.sessions.isEmpty {
-                    if agents.detected.isEmpty {
-                        EmptyStateView(symbol: "sparkles",
-                                       title: "No agent sessions yet",
-                                       message: "Install the hooks on the right, then start Claude Code, Codex or Gemini CLI. SkyDock shows when they're working, need you, or finish.")
-                    } else {
-                        detectedList
-                    }
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 4) {
-                            ForEach(agents.sessions) { session in
-                                AgentSessionRow(session: session, agents: agents)
-                            }
-                        }
-                    }
-                    .scrollBounceDisabled()
+// MARK: - Terminal sessions
+
+/// Coding agents running in a terminal, as their hooks report them. Read-only here: the hooks
+/// are turned on and off in Settings → AI → Terminal.
+struct TerminalSessionsPage: View {
+    @ObservedObject var agents: AgentService
+    var openAgentSettings: () -> Void
+
+    private var hooksOn: Bool { agents.installed.values.contains(true) }
+
+    var body: some View {
+        if !agents.sessions.isEmpty {
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    ForEach(agents.sessions) { session in TerminalSessionRow(session: session, agents: agents) }
                 }
             }
-        }
-    }
-
-    private var detectedList: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Running now (no hooks yet — install them for live status):")
-                .font(.caption)
-                .foregroundStyle(Color.islandTertiary)
-            ForEach(agents.detected) { process in
-                HStack(spacing: 8) {
-                    AgentIcon(kind: process.agent, size: 18)
-                    Text(process.agent.displayName).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
-                    if let cwd = process.cwd {
-                        Text((cwd as NSString).lastPathComponent).font(.subheadline).foregroundStyle(Color.islandSecondary)
+            .scrollBounceDisabled()
+            .scrollEdgeFade()
+        } else if !agents.detected.isEmpty {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                Text(hooksOn ? "Running now. Each shows here once it reports in (restart it if it started before its hook was on)."
+                             : "Running now. To see when they're working or need you, turn on Terminal Sessions in Settings → AI → Terminal.")
+                    .font(.caption)
+                    .foregroundStyle(Color.islandTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(agents.detected) { process in
+                    HStack(spacing: DS.Space.s) {
+                        AgentIcon(kind: process.agent, size: 16)
+                        Text(process.agent.displayName).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
+                        if let cwd = process.cwd {
+                            Text((cwd as NSString).lastPathComponent).font(.caption).foregroundStyle(Color.islandSecondary).lineLimit(1)
+                        }
+                        Spacer(minLength: DS.Space.xs)
+                        Text(verbatim: "pid \(process.pid)")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(Color.islandTertiary)
                     }
-                    Spacer()
-                    Text(verbatim: "pid \(process.pid)").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.islandTertiary)
+                    .padding(.horizontal, 6)
+                    .accessibilityElement(children: .combine)
+                }
+                Spacer(minLength: 0)
+                if !hooksOn {
+                    PillButton(title: "Open Settings", symbol: "gearshape", action: openAgentSettings)
                 }
             }
-            Spacer(minLength: 0)
+        } else if hooksOn {
+            EmptyStateView(symbol: "terminal", title: "No terminal sessions right now",
+                           message: "Start Claude Code, Codex or Gemini CLI in a terminal. SkyDock shows when it's working, needs you, or finishes.")
+        } else {
+            EmptyStateView(symbol: "terminal", title: "Terminal sessions are off",
+                           message: "Turn them on in Settings → AI → Terminal to follow Claude Code, Codex and Gemini CLI from the notch.",
+                           actionTitle: "Open Settings", action: openAgentSettings)
         }
     }
 }
 
-struct AgentSessionRow: View {
+/// One terminal session, in the same shape as a chat row.
+struct TerminalSessionRow: View {
     let session: AgentSession
     let agents: AgentService
     @State private var hovering = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            // The app's own icon stands on its own; a symbol sits on a soft circle of its color.
-            if session.agent.appIcon != nil {
-                AgentIcon(kind: session.agent, size: 30)
-            } else {
-                ZStack {
-                    Circle().fill(session.agent.tint.opacity(0.16)).frame(width: 30, height: 30)
-                    AgentIcon(kind: session.agent, size: 22)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(session.project)
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(Color.islandPrimary)
-                        .lineLimit(1)
-                    StatePill(state: session.state)
-                }
+        HStack(spacing: DS.Space.s) {
+            SessionStatusIcon(agent: session.agent, state: session.state, size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(session.project)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Color.islandPrimary)
+                    .lineLimit(1)
                 // What an agent waiting on you needs is the line that matters: give it room.
                 Text(detail)
                     .font(.caption)
@@ -111,39 +110,50 @@ struct AgentSessionRow: View {
                     .lineLimit(session.state == .waiting || session.state == .error ? 2 : 1)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: DS.Space.xs)
             if hovering {
                 HStack(spacing: 0) {
-                    // Sessions without a folder (from a link, or an agent that didn't say) have nothing to open.
+                    // Sessions without a folder (an agent that didn't say) have nothing to open.
                     if session.cwd?.isEmpty == false {
                         IconButton(symbol: "folder", size: 11, help: "Show folder") { agents.openFolder(session) }
                         IconButton(symbol: "chevron.left.forwardslash.chevron.right", size: 11, help: "Open in editor") { agents.openInEditor(session) }
                     }
                     IconButton(symbol: "xmark", size: 10, tint: .islandTertiary, help: "Dismiss") { agents.dismiss(session) }
                 }
+            } else if session.state == .waiting {
+                Text("Needs you").font(.caption2.weight(.bold)).foregroundStyle(Color.warning)
             } else {
-                Text(session.stateChanged, style: .relative)
-                    .font(.system(.caption, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.islandTertiary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 70, alignment: .trailing)
+                // "10 min ago", like the chat rows: the system's relative
+                // style ("10 min, 4 sec") ticks every second and gets cut off.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(HubFormat.relative(session.stateChanged, now: context.date))
+                        .font(.system(.caption2, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.islandTertiary)
+                        .lineLimit(1)
+                }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .padding(.vertical, DS.Space.xs)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(session.state.needsAttention ? Color.warning.opacity(0.1) : (hovering ? Color.white.opacity(0.06) : Color.white.opacity(0.03)))
+            RoundedRectangle.continuous(9)
+                .fill(session.state.needsAttention ? Color.warning.opacity(0.1) : (hovering ? Color.islandFill : Color.clear))
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { agents.openInEditor(session) }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(session.agent.displayName), \(session.project), \(SessionStatusIcon.title(session.state))")
+        .accessibilityAction(named: "Show Folder") { agents.openFolder(session) }
+        .accessibilityAction(named: "Open in Editor") { agents.openInEditor(session) }
+        .accessibilityAction(named: "Dismiss") { agents.dismiss(session) }
     }
 
     private var detail: String {
         var parts: [String] = [session.agent.displayName]
+        // "Needs you" already shows at the row's end.
+        if session.state != .waiting { parts.append(SessionStatusIcon.title(session.state)) }
         switch session.state {
         case .working:
             if let tool = session.tool { parts.append(tool) } else if let message = session.message { parts.append(message) }
@@ -156,28 +166,44 @@ struct AgentSessionRow: View {
     }
 }
 
-struct StatePill: View {
+/// An agent's icon in a ring for its session's state, like `ChatStatusIcon`.
+struct SessionStatusIcon: View {
+    let agent: AgentKind
     let state: AgentState
+    var size: CGFloat = 22
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
-        HStack(spacing: 4) {
+        ZStack {
+            Circle().fill(agent.tint.opacity(0.14))
             switch state {
-            case .working:
-                SpinnerView(color: NSColor(DockTab.agents.tint)).frame(width: 8, height: 8)
-            case .waiting:
-                PulsingDot(color: .warning).frame(width: 6, height: 6)
-            default:
-                Circle().fill(color).frame(width: 6, height: 6)
+            case .waiting: Circle().strokeBorder(Color.warning, lineWidth: 1.5)
+            case .working: SpinnerView(color: NSColor(agent.tint))
+            case .error: Circle().strokeBorder(Color.failure.opacity(0.8), lineWidth: 1.5)
+            case .done: Circle().strokeBorder(Color.success.opacity(0.7), lineWidth: 1.5)
+            default: EmptyView()
             }
-            Text(title).font(.caption.weight(.bold))
+            AgentIcon(kind: agent, size: size * 0.64)
         }
-        .foregroundStyle(color)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(Capsule().fill(color.opacity(0.14)))
+        .frame(width: size, height: size)
+        .overlay(alignment: .topTrailing) {
+            if differentiateWithoutColor, let glyph = Self.glyph(state) {
+                StatusGlyph(symbol: glyph.symbol, tint: glyph.tint, size: size * 0.45)
+            }
+        }
+        .accessibilityHidden(true)
     }
 
-    private var title: String {
+    static func glyph(_ state: AgentState) -> (symbol: String, tint: Color)? {
+        switch state {
+        case .waiting: return ("hand.raised.fill", .warning)
+        case .error: return ("exclamationmark", .failure)
+        case .done: return ("checkmark", .success)
+        default: return nil
+        }
+    }
+
+    static func title(_ state: AgentState) -> String {
         switch state {
         case .idle: return "Ready"
         case .working: return "Working"
@@ -187,50 +213,17 @@ struct StatePill: View {
         case .ended: return "Ended"
         }
     }
-
-    private var color: Color {
-        switch state {
-        case .idle: return .islandSecondary
-        case .working: return DockTab.agents.tint
-        case .waiting: return .warning
-        case .done: return .success
-        case .error: return .failure
-        case .ended: return .islandTertiary
-        }
-    }
 }
 
-/// The right-hand card: usage and limits, or hook installation.
+/// The right-hand card: the agents' usage and plan limits.
 struct AgentSidePanel: View {
-    @ObservedObject var agents: AgentService
     @ObservedObject var usage: UsageService
-    @EnvironmentObject var settings: SettingsStore
-    @State private var page: Page?
-
-    enum Page: String, CaseIterable {
-        case usage = "Usage", hooks = "Hooks"
-    }
-
-    /// Usage first once any hook is installed; until then, hooks are the next step.
-    private var shown: Page {
-        guard settings.prefs.agentUsageEnabled else { return .hooks }
-        if let page { return page }
-        return agents.installed.values.contains(true) || usage.report?.isEmpty == false ? .usage : .hooks
-    }
 
     var body: some View {
         Card(padding: 10) {
             VStack(alignment: .leading, spacing: 7) {
-                if settings.prefs.agentUsageEnabled {
-                    PageSwitcher(pages: Page.allCases.map(\.rawValue), selection: Binding(
-                        get: { shown.rawValue }, set: { page = Page(rawValue: $0) }))
-                } else {
-                    SectionLabel(title: "Hooks", symbol: "link")
-                }
-                switch shown {
-                case .usage: UsageSummary(usage: usage)
-                case .hooks: HooksList(agents: agents)
-                }
+                SectionLabel(title: "Usage", symbol: "chart.bar")
+                UsageSummary(usage: usage)
             }
         }
     }
@@ -240,12 +233,13 @@ struct AgentSidePanel: View {
 struct PageSwitcher: View {
     let pages: [String]
     @Binding var selection: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(pages, id: \.self) { page in
                 let selected = page == selection
-                Button { withAnimation(DS.Motion.selection) { selection = page } } label: {
+                Button { withAnimation(reduceMotion ? nil : DS.Motion.selection) { selection = page } } label: {
                     Text(page)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(selected ? Color.islandPrimary : Color.islandTertiary)
@@ -388,57 +382,5 @@ struct LimitRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(agent.displayName) \(title), \(value)" + (resets.map { ", resets \(UsageService.resetText($0))" } ?? ""))
-    }
-}
-
-/// One-click hook installation for the supported CLIs.
-struct HooksList: View {
-    @ObservedObject var agents: AgentService
-    @EnvironmentObject var settings: SettingsStore
-    @State private var busy: AgentKind?
-    @State private var message: String?
-
-    private static let supported: [AgentKind] = [.claude, .codex, .gemini]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ForEach(Self.supported, id: \.self) { agent in
-                HStack(spacing: 8) {
-                    AgentIcon(kind: agent, size: 16)
-                    Text(agent.displayName).font(.subheadline.weight(.medium)).foregroundStyle(Color.islandPrimary).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if busy == agent {
-                        SpinnerView(color: .white).frame(width: 12, height: 12)
-                    } else {
-                        Toggle(agent.displayName, isOn: Binding(get: { agents.installed[agent] ?? false }, set: { set(agent, $0) }))
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
-                            .labelsHidden()
-                            .tint(DockTab.agents.tint)
-                            .help((agents.installed[agent] ?? false) ? "Remove SkyDock hooks" : "Install SkyDock hooks")
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-            // The built-in hint is Markdown (the command in code style); messages are shown as is.
-            Group {
-                if let message {
-                    Text(verbatim: message)
-                } else {
-                    Text("Cursor & others: run `skydock agent-hook <name>` from their hook settings.")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(message == nil ? Color.islandTertiary : Color.islandSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func set(_ agent: AgentKind, _ install: Bool) {
-        busy = agent
-        agents.setHooks(agent, installed: install) { success, text in
-            busy = nil
-            message = success ? text : "⚠️ " + text
-        }
     }
 }

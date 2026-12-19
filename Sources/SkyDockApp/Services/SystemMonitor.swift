@@ -270,6 +270,25 @@ enum ProcessList {
         return length > 0 ? String(cString: buffer) : nil
     }
 
+    /// The process that started `pid`, or nil when it can't be read.
+    static func parentPID(of pid: Int32) -> Int32? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return Int32(bitPattern: info.pbsi_ppid)
+    }
+
+    /// True when `pid` was started, directly or through its parents, by a process named `name`.
+    static func descends(_ pid: Int32, from name: String, levels: Int = 8) -> Bool {
+        var current = pid
+        for _ in 0..<levels {
+            guard let parent = parentPID(of: current), parent > 1, parent != current else { return false }
+            if self.name(of: parent) == name { return true }
+            current = parent
+        }
+        return false
+    }
+
     /// Current working directory of a process (same user only).
     static func cwd(of pid: Int32) -> String? {
         var info = proc_vnodepathinfo()
@@ -338,6 +357,11 @@ final class BatteryMonitor: ObservableObject {
     init(activities: ActivityCenter, settings: SettingsStore) {
         self.activities = activities
         self.settings = settings
+    }
+
+    deinit {
+        // The power-source callback holds this object unretained.
+        if let source = runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .defaultMode) }
     }
 
     var hasBattery: Bool { state != nil }

@@ -87,8 +87,15 @@ final class LockedBox<Value>: @unchecked Sendable {
         #expect(slowFinished.wait(timeout: .now() + 5) == .success)
         #expect(slowResponse.value?.ok == true)
 
-        // The slot is free again.
-        #expect(try UnixSocket.send(IPCRequest(command: "fast"), to: path).ok)
+        // The slot is free again. The server gives it back just after it closes the slow
+        // connection, which can be a moment after the client has read its answer, so allow
+        // that moment (a request in it is answered "busy").
+        var freed = false
+        for _ in 0..<100 where !freed {
+            freed = try UnixSocket.send(IPCRequest(command: "fast"), to: path).ok
+            if !freed { Thread.sleep(forTimeInterval: 0.01) }
+        }
+        #expect(freed)
     }
 
     /// The race behind a busy answer, made deterministic: the server has already answered and

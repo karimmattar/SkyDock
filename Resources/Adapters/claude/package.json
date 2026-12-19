@@ -1,0 +1,8 @@
+{
+  "name": "skydock-adapter-claude",
+  "private": true,
+  "description": "The claude agent adapter SkyDock installs and keeps up to date",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.117.1"
+  }
+}

@@ -130,7 +130,7 @@ final class QuickActionsService: ObservableObject {
         case .shell:
             runShell(action, command: value)
         case .shortcut:
-            runShell(action, command: "/usr/bin/shortcuts run " + HookInstaller.shellQuote(value))
+            runShell(action, command: "/usr/bin/shortcuts run " + Format.shellQuoted(value))
         }
     }
 
@@ -155,7 +155,7 @@ final class QuickActionsService: ObservableObject {
                                             leading: .symbol(result.succeeded ? "checkmark.circle.fill" : "xmark.octagon.fill",
                                                              result.succeeded ? .success : .failure),
                                             title: result.succeeded ? "\(action.title) done" : "\(action.title) failed (\(result.status))",
-                                            body: output.isEmpty ? Format.duration(elapsed) : AgentHookParser.summarize(output, limit: 120),
+                                            body: output.isEmpty ? Format.duration(elapsed) : Format.summarize(output, limit: 120),
                                             style: result.succeeded ? .success : .error, duration: result.succeeded ? 4 : 8))
             }
         }
@@ -249,7 +249,8 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .accessibility:
             return [("System HUD replacement", prefs.replaceSystemHUD),
                     ("Paste clipboard items", prefs.clipboardPasteOnSelect),
-                    ("Paste as plain text", prefs.plainPasteHotkeyEnabled)]
+                    ("Paste as plain text", prefs.plainPasteHotkeyEnabled),
+                    ("Selected text in Quick Ask", prefs.agentHubEnabled && prefs.quickAskHotkeyEnabled)]
         case .calendar:
             return [("Meetings on Home", tabs.contains(.home) || prefs.isActivityEnabled(.meeting))]
         case .reminders:
@@ -448,10 +449,19 @@ final class HotkeyManager {
         case clipboard = 2
         case commandBar = 3
         case plainPaste = 4
+        // The approval card's answers: registered only while the card shows.
+        case allowOnce = 5
+        case allowSession = 6
+        case deny = 7
+        case quickAsk = 8
     }
 
     var handler: ((Action) -> Void)?
+    /// Called with an automation's id when its keyboard shortcut is pressed.
+    var automationHandler: ((String) -> Void)?
     private var refs: [Action: EventHotKeyRef] = [:]
+    private var automationRefs: [UInt32: (ref: EventHotKeyRef, automationID: String)] = [:]
+    private static let firstAutomationID: UInt32 = 100
     private var eventHandler: EventHandlerRef?
     private static let signature: OSType = 0x534B_444B // "SKDK"
 
@@ -463,12 +473,26 @@ final class HotkeyManager {
             var hotKeyID = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
-            guard status == noErr, hotKeyID.signature == HotkeyManager.signature,
-                  let action = HotkeyManager.Action(rawValue: hotKeyID.id) else { return OSStatus(eventNotHandledErr) }
+            guard status == noErr, hotKeyID.signature == HotkeyManager.signature else { return OSStatus(eventNotHandledErr) }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(context).takeUnretainedValue()
-            DispatchQueue.main.async { manager.handler?(action) }
+            let id = hotKeyID.id
+            if let action = HotkeyManager.Action(rawValue: id) {
+                DispatchQueue.main.async { manager.handler?(action) }
+                return noErr
+            }
+            guard id >= HotkeyManager.firstAutomationID else { return OSStatus(eventNotHandledErr) }
+            DispatchQueue.main.async {
+                if let automationID = manager.automationRefs[id]?.automationID { manager.automationHandler?(automationID) }
+            }
             return noErr
         }, 1, &spec, context, &eventHandler)
+    }
+
+    deinit {
+        // The Carbon handler holds this object unretained: remove it and every registration.
+        if let eventHandler { RemoveEventHandler(eventHandler) }
+        refs.values.forEach { UnregisterEventHotKey($0) }
+        automationRefs.values.forEach { UnregisterEventHotKey($0.ref) }
     }
 
     func register(_ action: Action, combo: KeyCombo?) {
@@ -485,6 +509,27 @@ final class HotkeyManager {
         } else {
             Log.app.error("Hotkey \(combo.displayString) could not be registered (\(status)) — probably in use by another app")
         }
+    }
+
+    /// Replaces the automations' shortcuts. Returns the ids whose shortcut couldn't be registered.
+    @discardableResult
+    func registerAutomations(_ shortcuts: [(automationID: String, combo: KeyCombo)]) -> [String] {
+        for entry in automationRefs.values { UnregisterEventHotKey(entry.ref) }
+        automationRefs.removeAll()
+        var failed: [String] = []
+        for (offset, shortcut) in shortcuts.enumerated() where shortcut.combo.isValid {
+            let number = Self.firstAutomationID + UInt32(offset)
+            var ref: EventHotKeyRef?
+            let id = EventHotKeyID(signature: Self.signature, id: number)
+            let status = RegisterEventHotKey(shortcut.combo.keyCode, shortcut.combo.modifiers, id, GetApplicationEventTarget(), 0, &ref)
+            if status == noErr, let ref {
+                automationRefs[number] = (ref, shortcut.automationID)
+            } else {
+                failed.append(shortcut.automationID)
+                Log.app.error("Automation shortcut \(shortcut.combo.displayString) could not be registered (\(status))")
+            }
+        }
+        return failed
     }
 }
 
@@ -587,7 +632,7 @@ enum CLIInstaller {
                 return (true, "Installed at \(systemPath)")
             }
         }
-        let quoted = HookInstaller.shellQuote(cli).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let quoted = Format.shellQuoted(cli).replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let script = "do shell script \"mkdir -p /usr/local/bin && ln -sf \(quoted) /usr/local/bin/skydock\" with administrator privileges"
         var error: NSDictionary?
         NSAppleScript(source: script)?.executeAndReturnError(&error)

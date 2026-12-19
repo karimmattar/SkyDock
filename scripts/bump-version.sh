@@ -1,6 +1,7 @@
 #!/bin/bash
 # Starts a new SkyDock version: sets the version, raises the build number by one and adds an
-# "Unreleased" section to CHANGELOG.md for you to fill in.
+# "Unreleased" section to CHANGELOG.md for you to fill in (or names the "## [Unreleased]"
+# section already there).
 #
 # Usage: scripts/bump-version.sh <major.minor.patch>      e.g. scripts/bump-version.sh 2.1.0
 #
@@ -34,10 +35,12 @@ fi
 
 perl -pi -e "s/(static let version = \")[^\"]*(\")/\${1}$NEW\${2}/; s/(static let build = \")[^\"]*(\")/\${1}$NEXT_BUILD\${2}/" "$INFO"
 
-# New section above the newest release, and a link for it with the others at the bottom.
+# Notes already written under "## [Unreleased]" become the new version's section; otherwise a
+# new section goes above the newest release. Either way, a link joins the others at the bottom.
 NEW="$NEW" perl -0pi -e '
     my $v = $ENV{NEW};
-    s/^(## \[)/## [$v] - Unreleased\n\n### Added\n- \n\n### Changed\n- \n\n### Fixed\n- \n\n$1/m;
+    s/^## \[Unreleased\][^\n]*/## [$v] - Unreleased/m
+        or s/^(## \[)/## [$v] - Unreleased\n\n### Added\n- \n\n### Changed\n- \n\n### Fixed\n- \n\n$1/m;
     s/^(\[[0-9.]+\]: )/[$v]: https:\/\/github.com\/karimmattar\/SkyDock\/releases\/tag\/v$v\n$1/m;
 ' CHANGELOG.md
 

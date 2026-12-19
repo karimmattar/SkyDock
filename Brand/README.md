@@ -4,9 +4,12 @@ Everything here is rendered from code by `scripts/brand/render.py`, so a change 
 or a shape is one edit and one run. Don't edit the PNG files by hand.
 
 ```sh
+brew install cairo                      # the library cairosvg draws with
 python3 -m venv .venv && .venv/bin/pip install cairosvg pillow numpy
 .venv/bin/python scripts/brand/render.py
 ```
+
+`.venv/` is git-ignored, so the environment stays on your Mac.
 
 ## The idea
 
@@ -53,9 +56,11 @@ The sky and clouds give the name its picture and keep the mark light and friendl
 | Ink | `#0B1B3F` | Text on light backgrounds |
 | Night | `#0A1024` → `#1A2A66` | Dark-mode banner sky |
 
-Inside the app, SkyDock follows the system: it uses the user's accent color and semantic
-colors for controls and text, and the brand blue only where the brand appears (the icon,
-onboarding and About). That keeps it at home next to Apple's own apps.
+Inside the app, SkyDock follows the system for controls and text: Settings and the tour use the
+accent color chosen in System Settings, and status uses the semantic colors. Each part of the
+island has its own color, and the brand blue (Sky) appears where the brand does (the icon,
+onboarding, About) and on plain notices. [docs/DesignSystem.md](../docs/DesignSystem.md#color)
+has the full rules.
 
 ## Type
 

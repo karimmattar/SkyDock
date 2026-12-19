@@ -1,7 +1,10 @@
 import Foundation
 
-/// Adds/removes SkyDock hooks in coding-agent config files without disturbing
-/// anything else in them (key order, unrelated hooks, formatting of values).
+/// Adds and removes SkyDock's hooks in coding agents' settings files without disturbing
+/// anything else in them (key order, unrelated hooks, formatting of values). The person turns
+/// them on and off in Settings → AI → Terminal (or with `skydock install-hooks`); SkyDock never
+/// adds them on its own. When the app moves, hooks that are already on are pointed at the new
+/// `skydock` so agents never call a missing program.
 public enum HookInstaller {
     /// Marker used to recognize hooks we installed.
     public static let marker = "agent-hook"
@@ -26,11 +29,37 @@ public enum HookInstaller {
         ("SessionEnd", nil),
     ]
 
+    /// Codex's `hooks.json` (0.124 and later). Codex reads matchers as patterns, so none is
+    /// written: a group without one runs for every tool.
+    public static let codexEvents: [(event: String, matcher: String?)] = [
+        ("SessionStart", nil),
+        ("UserPromptSubmit", nil),
+        ("PreToolUse", nil),
+        ("PermissionRequest", nil),
+        ("Stop", nil),
+        ("SessionEnd", nil),
+    ]
+
+    /// Qwen Code and Droid take Claude Code's events; a group without a matcher runs for every tool.
+    public static let claudeStyleEvents: [(event: String, matcher: String?)] = [
+        ("SessionStart", nil),
+        ("UserPromptSubmit", nil),
+        ("PreToolUse", nil),
+        ("Notification", nil),
+        ("Stop", nil),
+        ("SessionEnd", nil),
+    ]
+
+    /// Antigravity (app, IDE and `agy`). It has no event for waiting on the person.
+    public static let antigravityEvents: [(event: String, matcher: String?)] = [
+        ("SessionStart", nil),
+        ("PreInvocation", nil),
+        ("PreToolUse", "*"),
+        ("Stop", nil),
+    ]
+
     /// Quotes a path for use inside a shell command string.
-    public static func shellQuote(_ s: String) -> String {
-        if s.allSatisfy({ $0.isLetter || $0.isNumber || "/._-+:@".contains($0) }) && !s.isEmpty { return s }
-        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
+    public static func shellQuote(_ s: String) -> String { Format.shellQuoted(s) }
 
     public static func hookCommand(cliPath: String, agent: AgentKind) -> String {
         "\(shellQuote(cliPath)) \(marker) \(agent.rawValue)"
@@ -38,13 +67,18 @@ public enum HookInstaller {
 
     /// The events SkyDock listens to in an agent's JSON settings.
     public static func events(for agent: AgentKind) -> [(event: String, matcher: String?)] {
-        agent == .gemini ? geminiEvents : claudeEvents
+        HookTarget.target(for: agent)?.events ?? claudeEvents
     }
 
     /// How long the agent waits for a hook. The CLI exits within 2 seconds, so this is a backstop.
-    /// Gemini CLI reads hook timeouts in milliseconds, Claude Code in seconds.
+    /// Gemini CLI reads hook timeouts in milliseconds, the others in seconds; Codex caps its
+    /// session-end hooks at 3 seconds.
     static func timeout(for agent: AgentKind) -> String {
-        agent == .gemini ? "5000" : "5"
+        switch agent {
+        case .gemini: return "5000"
+        case .codex: return "3"
+        default: return "5"
+        }
     }
 
     /// Returns true when the settings already contain a working SkyDock hook for every event.
@@ -387,6 +421,17 @@ public enum HookInstaller {
 }
 
 extension HookInstaller {
+    /// Whether `codex --version` output (`codex-cli 0.130.0`) names a Codex with hooks, which
+    /// came in 0.124. Nil when there's no version in it.
+    public static func codexVersionSupportsHooks(_ output: String) -> Bool? {
+        for word in output.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }) {
+            let parts = word.trimmingCharacters(in: CharacterSet(charactersIn: "v")).split(separator: ".")
+            guard parts.count >= 2, let major = Int(parts[0]), let minor = Int(parts[1]) else { continue }
+            return major > 0 || minor >= 124
+        }
+        return nil
+    }
+
     /// True when SkyDock's Codex hook passes events on to another notify program.
     public static func codexKeepsOtherProgram(config: String) -> Bool {
         guard let items = codexNotify(in: config.components(separatedBy: "\n"))?.items else { return false }

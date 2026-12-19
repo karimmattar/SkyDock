@@ -6,7 +6,13 @@ SkyDock is built to keep your information on your Mac.
 - **Nothing leaves your Mac** except an optional once-a-day check for a new version. It asks
   GitHub for the latest release, with no personal information. Turn it off in **Settings →
   General**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
-  Spotify's own app does.
+  Spotify's own app does. With the [Agent Hub](agent-hub.md) on, the agents you start talk to
+  their own providers, as they do in Terminal, and a remote agent you add sees the chats you start
+  with it. To install Claude Code, Codex and Gemini CLI, SkyDock downloads them from npm, and
+  Node.js from nodejs.org if your Mac needs it. Those downloads send no personal information.
+  [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli) The [LLM Gateway](gateway.md),
+  when you turn it on, sends the requests your apps give it to the providers you added, and
+  keeps only their token counts and costs, never what was said.
 - **Other accounts can't read your data.** Clipboard history, the Shelf and Notes are stored in
   your Library folder with permissions that keep other user accounts on the Mac out. Like any
   file in your Library, apps you run yourself can read them.
@@ -17,7 +23,8 @@ SkyDock is built to keep your information on your Mac.
 - **Screen tools look only where you point.** Copy Text and Scan QR Code see only the area you
   select, read it on your Mac, and delete the capture straight away.
 - **AI usage stays local.** The usage panel reads the logs Claude Code and Codex already keep on
-  your Mac; no sign-in, no API key, nothing sent.
+  your Mac; no sign-in, no API key, nothing sent. Terminal session status goes from your
+  agents' hooks to SkyDock over a socket only your account can open.
 - **Copied links can be cleaned** of tracking tags, and the clipboard can empty itself after a
   few minutes or when you lock the screen ([how](clipboard.md#privacy)).
 - **Every permission is optional** ([what each one does](permissions.md)).
@@ -29,15 +36,17 @@ SkyDock is built to keep your information on your Mac.
 
 | What | Where |
 |---|---|
-| Clipboard history, Shelf and Notes | `~/Library/Application Support/SkyDock` |
+| Clipboard history, Shelf, Notes, and Agent Hub chats and automations | `~/Library/Application Support/SkyDock` |
 | Settings | `~/Library/Preferences/app.skydock.SkyDock.plist` |
 | Caches and window positions | Your Library's Caches and Saved Application State folders |
 | Crash reports, if any | `~/Library/Logs/DiagnosticReports` |
+| Agent Hub worktrees, the agent service's logs, the agents SkyDock installed, and adapters you put in `bin` | `~/.skydock` |
+| Agent Hub API keys and tokens | Your Keychain |
 
 It also lists anything SkyDock added to your Mac:
 - Open at Login.
 - The `skydock` command.
-- Coding-agent hooks, and the backups made before adding them.
+- Coding-agent hooks you turned on in Settings → AI → Terminal, and their backups.
 - Shell lines for long-command alerts.
 
 <p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>
@@ -69,13 +78,18 @@ The thorough way, which leaves nothing behind:
 
 SkyDock then shows each step as it goes:
 - Turns off Open at Login.
-- Removes the `skydock` command, its hooks from your coding agents and its line from your
-  shell files. Your own settings in those files stay.
+- Stops the Agent Hub's agent service and removes its keys from your Keychain.
+- Removes the `skydock` command, SkyDock's hooks in your coding agents' settings and its line
+  from your shell files. Your own settings in those files stay.
 - Resets its privacy permissions.
 - Moves itself to the Trash.
 - Deletes its data the moment it quits.
 
 If a step needs an administrator, macOS asks for your password once.
+
+Added SkyDock's plugin to Claude for Cowork tasks? It lives on your Claude account, so remove
+it in Claude under **Customize → Plugins**. Until you do, it does nothing: without SkyDock on
+the Mac, its hook exits straight away.
 
 <p align="center">
   <img src="images/uninstall-progress.png" width="560" alt="Uninstall in progress, with each step ticked off">

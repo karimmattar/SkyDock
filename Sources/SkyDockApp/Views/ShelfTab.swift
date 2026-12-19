@@ -8,7 +8,11 @@ struct ShelfTab: View {
     @ObservedObject var shelf: ShelfStore
     @ObservedObject var model: NotchViewModel
     @EnvironmentObject var dock: DockController
+    @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var services: AppServices
     @State private var selection: Set<UUID> = []
+    /// "Clear All" was clicked once: the next click clears (the island's confirm-in-place).
+    @State private var confirmClear = false
 
     private var isDragging: Bool { dock.isFileDragActive || model.isDropTargeted }
 
@@ -20,7 +24,16 @@ struct ShelfTab: View {
                 files
             }
             if isDragging {
-                airDropZone.frame(width: 150)
+                VStack(spacing: 8) {
+                    airDropZone
+                    if settings.prefs.agentHubEnabled {
+                        FileDropZone(title: "Ask an Agent", symbol: "sparkles", tint: DockTab.agents.tint, compact: true) { urls in
+                            dock.isFileDragActive = false
+                            services.hub.compose(with: urls)
+                        }
+                    }
+                }
+                .frame(width: 150)
             } else if !shelf.items.isEmpty {
                 sidebar.frame(width: 118)
             }
@@ -29,7 +42,7 @@ struct ShelfTab: View {
 
     private var dropZone: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(isDragging ? DockTab.shelf.tint : Color.white.opacity(0.18),
+            .strokeBorder(isDragging ? DockTab.shelf.tint : Color.islandStroke,
                           style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(isDragging ? DockTab.shelf.tint.opacity(0.12) : Color.islandCard))
@@ -80,6 +93,13 @@ struct ShelfTab: View {
                                 selection = selection == [item.id] ? [] : [item.id]
                             }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(selection.contains(item.id) ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction {
+                            if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
+                        }
+                        .accessibilityAction(named: "Open") { shelf.open(item) }
+                        .accessibilityAction(named: "Remove from shelf") { shelf.remove(item) }
                         .onDrag {
                             shelf.removeAfterDragOut(item)
                             return NSItemProvider(contentsOf: item.url) ?? NSItemProvider()
@@ -105,6 +125,9 @@ struct ShelfTab: View {
         Button("Copy Path") { shelf.copyPath(item) }
         Button("AirDrop…") { shelf.airDrop(targets) }
         Button(targets.count > 1 ? "Compress \(targets.count) Items" : "Compress") { shelf.compress(targets) }
+        if settings.prefs.agentHubEnabled {
+            Button("Ask an Agent…") { services.hub.compose(with: targets.map(\.url)) }
+        }
         Divider()
         Button(targets.count > 1 ? "Remove \(targets.count) Items from Shelf" : "Remove from Shelf") {
             targets.forEach(shelf.remove)
@@ -135,15 +158,22 @@ struct ShelfTab: View {
             sidebarButton("Copy", symbol: "doc.on.doc") { shelf.copyFiles(currentSelection) }
             sidebarButton("Compress", symbol: "doc.zipper") { shelf.compress(currentSelection ?? shelf.items) }
             Spacer(minLength: 0)
-            sidebarButton(currentSelection == nil ? "Clear All" : "Remove", symbol: "trash", tint: .failure) {
+            sidebarButton(currentSelection == nil ? (confirmClear ? "Click to Confirm" : "Clear All") : "Remove",
+                          symbol: confirmClear ? "trash.fill" : "trash", tint: .failure) {
                 if let chosen = currentSelection {
                     chosen.forEach(shelf.remove)
                     selection.removeAll()
-                } else {
+                } else if confirmClear {
+                    confirmClear = false
                     shelf.clear()
+                } else {
+                    confirmClear = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { confirmClear = false }
                 }
             }
+            .accessibilityHint(currentSelection == nil && !confirmClear ? "Asks again before removing every file from the shelf" : "")
         }
+        .onChange(of: selection) { _ in confirmClear = false }
     }
 
     private func sidebarButton(_ title: String, symbol: String, tint: Color = .islandPrimary, action: @escaping () -> Void) -> some View {
@@ -187,7 +217,7 @@ struct ShelfTile: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? DockTab.shelf.tint.opacity(0.3) : (hovering ? Color.white.opacity(0.08) : .clear))
+                .fill(selected ? DockTab.shelf.tint.opacity(0.3) : (hovering ? Color.islandFill : .clear))
         )
         .onHover { hovering = $0 }
         .help(item.path)
@@ -199,17 +229,30 @@ struct ShelfTile: View {
 struct AirDropDropZone: View {
     let tint: Color
     let onDrop: ([URL]) -> Void
+
+    var body: some View {
+        FileDropZone(title: "AirDrop", symbol: "airplayaudio", tint: tint, onDrop: onDrop)
+    }
+}
+
+/// A target in the open island that takes dropped files (AirDrop, Ask an Agent).
+struct FileDropZone: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    var compact = false
+    let onDrop: ([URL]) -> Void
     @State private var targeted = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
             .fill(targeted ? tint.opacity(0.28) : Color.islandCard)
             .overlay(
-                VStack(spacing: 6) {
-                    Image(systemName: "airplayaudio")
-                        .font(.largeTitle.weight(.medium))
+                VStack(spacing: compact ? 3 : 6) {
+                    Image(systemName: symbol)
+                        .font((compact ? Font.title2 : Font.largeTitle).weight(.medium))
                         .foregroundStyle(targeted ? tint : Color.islandSecondary)
-                    Text("AirDrop").font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
+                    Text(title).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
                 }
             )
             .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in

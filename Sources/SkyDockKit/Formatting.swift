@@ -1,6 +1,23 @@
 import Foundation
 
 public enum Format {
+    /// `s` quoted for a shell command line (left as is when it needs no quotes).
+    public static func shellQuoted(_ s: String) -> String {
+        if s.allSatisfy({ $0.isLetter || $0.isNumber || "/._-+:@".contains($0) }) && !s.isEmpty { return s }
+        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// One line from possibly long, multi-line text, cut to `limit` characters with an ellipsis.
+    public static func summarize(_ text: String, limit: Int = 80) -> String {
+        let oneLine = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard oneLine.count > limit else { return oneLine }
+        return String(oneLine.prefix(limit - 1)) + "…"
+    }
+
     /// `1.2 GB`, `512 KB` (decimal units, like Finder and Activity Monitor).
     public static func bytes(_ value: Double) -> String {
         let units = ["B", "KB", "MB", "GB", "TB", "PB"]

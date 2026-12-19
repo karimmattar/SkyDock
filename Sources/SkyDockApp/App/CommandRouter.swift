@@ -91,12 +91,17 @@ final class CommandRouter {
                                                              Color.style(style)),
                                             title: title, body: message, style: style,
                                             duration: style == .error ? 8 : 5))
-            Feedback.sound(style == .error ? "Basso" : "Glass", enabled: trusted && services.settings.prefs.soundEffects)
+            // Links (any web page) can't play sounds; the CLI and shell integration can.
+            if trusted {
+                Feedback.sound(style == .error ? "Basso" : "Glass", enabled: services.settings.prefs.soundEffects)
+            }
             return .success()
 
         case IPCCommand.agent:
+            // Only from this Mac's hooks: a web page can't make an agent look like it needs you.
+            guard trusted else { return .failure("Agent events come from agent hooks only") }
             guard let event = AgentEvent(ipcParams: p) else { return .failure("Invalid agent event") }
-            services.agents.handle(event, quietly: !trusted)
+            services.agents.handle(event)
             return .success()
 
         case IPCCommand.commandFinished:
@@ -251,6 +256,7 @@ final class CommandRouter {
             "clipboardItems": String(services.clipboard.items.count),
             "shelfItems": String(services.shelf.items.count),
             "agentSessions": String(services.agents.sessions.count),
+            "agentChats": String(services.hub.chats.count),
         ]
         if let current = services.activities.current {
             data["current"] = [current.kind.rawValue, current.title].compactMap { $0 }.joined(separator: ": ")

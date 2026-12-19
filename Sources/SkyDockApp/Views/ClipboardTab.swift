@@ -80,6 +80,8 @@ struct ClipboardTab: View {
                                 }
                                 .accessibilityAddTraits(item.id == selected?.id ? [.isButton, .isSelected] : .isButton)
                                 .accessibilityAction { choose(item) }
+                                .accessibilityAction(named: item.pinned ? "Unpin" : "Pin") { clipboard.togglePin(item) }
+                                .accessibilityAction(named: "Delete") { clipboard.delete(item) }
                         }
                     }
                     .padding(.bottom, 8)
@@ -135,7 +137,7 @@ struct ClipboardRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.white.opacity(0.09) : .clear))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Color.islandFill : .clear))
         .contentShape(Rectangle())
     }
 
@@ -153,7 +155,7 @@ struct ClipboardRow: View {
             let rgba = RGBA(hex: hex)
             RoundedRectangle(cornerRadius: 5)
                 .fill(rgba.map { Color(.sRGB, red: $0.r, green: $0.g, blue: $0.b, opacity: $0.a) } ?? .gray)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.25), lineWidth: 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.islandStroke, lineWidth: 0.5))
                 .frame(width: 16, height: 16)
         default:
             if item.kind == .hexColor, let rgba = item.text.flatMap(RGBA.init(hex:)) {
@@ -173,7 +175,7 @@ struct ClipboardRow: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.islandSecondary)
             .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.islandCard))
     }
 }
 
@@ -276,18 +278,23 @@ struct ClipboardDetail: View {
                 RoundedRectangle(cornerRadius: 10)
                     .fill(Color(.sRGB, red: rgba.r, green: rgba.g, blue: rgba.b, opacity: rgba.a))
                     .frame(width: 46, height: 46)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.2), lineWidth: 0.5))
-                VStack(alignment: .leading, spacing: 3) {
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.islandStroke, lineWidth: 0.5))
+                // Each value is its own copy button, a full hit target tall.
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach([rgba.hexString, rgba.rgbString, rgba.hslString], id: \.self) { value in
                         Button {
                             clipboard.copyText(value)
                         } label: {
                             Text(value).font(.system(.caption, design: .monospaced)).foregroundStyle(Color.islandPrimary)
+                                .padding(.horizontal, 4)
+                                .frame(minHeight: DS.Size.minHitTarget)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: 6))
                         .help("Copy \(value)")
+                        .accessibilityLabel("Copy \(value)")
                     }
                 }
+                .padding(.leading, -4)
             }
         }
     }
@@ -319,7 +326,7 @@ struct ClipboardDetail: View {
                             .foregroundStyle(Color.islandPrimary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.white.opacity(0.09)))
+                            .background(Capsule().fill(Color.islandFill))
                         }
                         .buttonStyle(.plain)
                     }

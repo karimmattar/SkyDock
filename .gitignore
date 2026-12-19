@@ -14,8 +14,10 @@ dist/
 .vscode/
 .idea/
 
-# Python bytecode (scripts/docs)
+# Python (scripts/brand, scripts/docs)
 __pycache__/
 
 # Private audit notes, kept on this Mac only
 /audit/
+*.pyc
+.venv/

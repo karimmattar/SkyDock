@@ -319,7 +319,7 @@ public enum DaemonConnectionError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .notRunning: return "SkyDock's agent service isn't running. Turn it on in SkyDock: Settings → Agent Hub."
+        case .notRunning: return "SkyDock's agent service isn't running. Turn it on in SkyDock: Settings → AI → Agents."
         case let .failed(message): return message
         }
     }

@@ -80,6 +80,9 @@ too.
 | Chat with Claude, GPT, Gemini or Antigravity about a project | [Agent Hub → Chats](agent-hub.md#chats) |
 | Approve what an agent wants to do without switching apps | [Agent Hub → Approvals](agent-hub.md#approvals-in-the-notch) |
 | Have an agent review my code every evening | [Agent Hub → Automations](agent-hub.md#automations) |
+| Ask a model about text I selected, from any app | [Agent Hub → Quick Ask](agent-hub.md#quick-ask-from-any-app) |
+| Use all my AI providers from Claude Code or Codex with one key | [LLM Gateway](gateway.md#claude-code-codex-and-other-apps) |
+| See what my AI providers cost this week | [LLM Gateway → Usage](gateway.md#usage) |
 | Open apps and run Mac commands from the keyboard | [Command Bar](command-bar.md) |
 | Copy text out of a picture or a video call | [Command Bar → Screen tools](command-bar.md#screen-tools) |
 | Paste without the formatting | [Clipboard → Paste as plain text](clipboard.md#paste-as-plain-text) |

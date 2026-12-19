@@ -13,9 +13,9 @@ notch, and agents that work for you on a schedule.
   agent does: its answers, plan, each tool it uses and every request it makes. Fork, resume,
   stop, archive, rename and delete chats, and find them by project, date or search. Deleting a
   chat also deletes the agent's own copy where the agent supports it. Switch it on in
-  **Settings → Agent Hub**.
+  **Settings → AI → Agents**.
 - **Choose the model.** Pick a model per chat from the chat's toolbar, set a default model for
-  each agent in **Settings → Agent Hub**, or give an automation its own. The choices come
+  each agent in **Settings → AI → Agents**, or give an automation its own. The choices come
   from the agent itself. When an agent answers that it can't use its model (as Codex does
   when your plan doesn't include it), the chat says so and how to pick another, and an
   automation's run counts as failed.
@@ -46,15 +46,15 @@ notch, and agents that work for you on a schedule.
   try several providers in order and move on when one is busy, at a limit or down, before any
   text arrives. Set requests, tokens and budgets per provider. Keys stay in your Keychain, one
   per provider; the log keeps token counts and costs, never what was said. Off until you turn
-  it on in **Settings → LLM Gateway** or with `skydock gateway on`. [Guide](docs/gateway.md)
+  it on in **Settings → AI → Gateway** or with `skydock gateway on`. [Guide](docs/gateway.md)
 - **Claude Code through the gateway.** The gateway also speaks Anthropic's Messages API
   (`/v1/messages`), so Claude Code and other Anthropic apps can use it with
   `ANTHROPIC_BASE_URL=http://127.0.0.1:4141`. Claude models get requests exactly as sent; other
   providers get them translated, and their answers come back in Anthropic's format. In
-  **Settings → Agent Hub → Agents**, Claude chats and automations can sign in with **SkyDock
+  **Settings → AI → Agents**, Claude chats and automations can sign in with **SkyDock
   gateway** too, optionally sending every model to one route (`skydock providers auth claude
   chats gateway --model skydock/smart`).
-- **Gateway usage.** **Settings → LLM Gateway → Usage** shows requests, tokens, cost and speed
+- **Gateway usage.** **Settings → AI → Gateway → Usage** shows requests, tokens, cost and speed
   for the last 24 hours, 7 days or 30 days, with a bar for each hour or day and a line for each
   provider. The last 24 hours' cost also shows next to the menu bar icon (switch it off under
   **Usage**). Also `skydock gateway usage [24h|7d|30d]`.
@@ -95,7 +95,7 @@ notch, and agents that work for you on a schedule.
   Codex and Gemini CLI at the versions this release was tested with, and updates them when
   you update SkyDock. Every package is checked against its fingerprint and none runs an install
   script. SkyDock uses your Node.js 22 or later, or downloads its own. See each agent's version
-  and progress in **Settings → Agent Hub**, with **Install**, **Update** and **Try Again**, or
+  and progress in **Settings → AI → Agents**, with **Install**, **Update** and **Try Again**, or
   switch off **Install and update agents for me** to install only when you ask.
 - **Antigravity.** Chat with Google's Antigravity CLI using your Google account, with its
   models and its plan, default, accept-edits and auto modes.
@@ -154,12 +154,16 @@ notch, and agents that work for you on a schedule.
   `notify` hook over and puts back any program you had there.
 
 ### Changed
+- **Settings → AI** holds everything AI on one page, with **Agents**, **Gateway**, **Tools**
+  and **Terminal** in a picker at the top, instead of three pages (AI Agents, Agent Hub and LLM
+  Gateway). MCP servers, profiles and secrets have their own **Tools** part. Links to a page
+  from elsewhere in SkyDock open the right part.
 - Uninstalling SkyDock, and **Erase All Data**, also stop the agent service and remove its
   chats, `~/.skydock`, the agents SkyDock installed and SkyDock's Keychain items.
 - The Agents tab shows your Agent Hub chats and automations beside AI usage and limits, and
   your terminal sessions on a **Terminal** page once their hooks are on.
 - **Terminal sessions are turned on in Settings only.** The switches for Claude Code, Codex
-  and Gemini CLI moved from the Agents tab to **Settings → AI Agents → Terminal Sessions**,
+  and Gemini CLI moved from the Agents tab to **Settings → AI → Terminal → Terminal Sessions**,
   so the notch never changes your agents' settings. `skydock install-hooks` works as before.
 - The Agents tab's Terminal page doesn't list agents the Agent Hub runs: those are chats.
 - `skydock status` also reports `agentChats` (Agent Hub chats) beside `agentSessions`.

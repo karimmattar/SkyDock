@@ -33,7 +33,7 @@ USAGE
   skydock install-hooks <agent|all> [--uninstall] [--dry-run]
                                                     Follow agents in the notch: claude, codex, gemini,
                                                     copilot, qwen, droid, antigravity, cursor,
-                                                    windsurf (also in Settings → AI Agents)
+                                                    windsurf (also in Settings → AI → Terminal)
   skydock shell-init <zsh|bash|fish>                Notify when long commands finish
   skydock uninstall [--erase]                       Open SkyDock's confirmation to uninstall it (or, with
                                                     --erase, to erase its data and start fresh)

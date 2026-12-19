@@ -62,8 +62,11 @@ struct HubSearchSheet: View {
             Item(id: "gateway", title: "LLM Gateway Settings", detail: "Providers, keys, routes and limits", symbol: "point.3.connected.trianglepath.dotted") {
                 services.openSettings(.gateway)
             },
-            Item(id: "hub-settings", title: "Agent Hub Settings", detail: "Agents, sign-in, approvals and MCP tools", symbol: "gearshape") {
+            Item(id: "hub-settings", title: "Agent Settings", detail: "Agents, sign-in, approvals and automations", symbol: "gearshape") {
                 services.openSettings(.agentHub)
+            },
+            Item(id: "tools-settings", title: "MCP Tools Settings", detail: "MCP servers, profiles and secrets", symbol: "wrench.and.screwdriver") {
+                services.openSettings(.aiTools)
             },
         ]
         if let chat = hub.chats.first(where: { $0.id == model.selectedChatID }), chat.hasFolder, chat.transport == .acp {

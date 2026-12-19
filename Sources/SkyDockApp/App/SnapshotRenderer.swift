@@ -139,7 +139,7 @@ enum SnapshotRenderer {
             services.dock.collapse()
             services.hub.loadDemo(approval: false, finished: true)
         }))
-        // Coding agents in a terminal, reported by the hooks turned on in Settings → AI Agents.
+        // Coding agents in a terminal, reported by the hooks turned on in Settings → AI → Terminal.
         scenarios.append(Scenario("37-expanded-agents-terminal", notched, {
             services.activities.clearAll()
             services.agents.loadDemo()
@@ -179,7 +179,7 @@ enum SnapshotRenderer {
         services.uninstaller.loadDemo()
         // Pages keep the numbers the User Guide's pictures were named with; pages added later
         // take free numbers after them.
-        let laterPages: [SettingsSection: Int] = [.gateway: 59]
+        let laterPages: [SettingsSection: Int] = [.gateway: 59, .aiTools: 68]
         let numberedPages = SettingsSection.allCases.filter { laterPages[$0] == nil }
         for section in SettingsSection.allCases {
             let navigation = SettingsNavigation()
@@ -260,7 +260,7 @@ enum SnapshotRenderer {
         .background(Color(nsColor: .windowBackgroundColor))
         capture(codeAndDiff, size: fittingSize(of: codeAndDiff, width: 680),
                 to: directory.appendingPathComponent("99-hub-code-diff-dark.png"), appearance: .darkAqua)
-        // Settings → LLM Gateway → Usage, over a month of demo traffic.
+        // Settings → AI → Gateway → Usage, over a month of demo traffic.
         let usageDefaults = UserDefaults(suiteName: "app.skydock.snapshots.usage") ?? .standard
         usageDefaults.set(GatewayUsageWindow.week.rawValue, forKey: "gateway.usageWindow")
         let usage = Form { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }

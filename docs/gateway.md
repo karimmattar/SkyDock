@@ -12,7 +12,7 @@ next one.
 - Works with local models (Ollama, LM Studio) too, and `skydock/local` keeps a request on your Mac.
 
 The gateway runs in SkyDock's agent service, so turn on the [Agent Hub](agent-hub.md) first.
-Its address is off until you turn it on in **Settings → LLM Gateway**. SkyDock's own
+Its address is off until you turn it on in **Settings → AI → Gateway**. SkyDock's own
 [chats with a model](agent-hub.md#start-a-chat) (no folder) use your providers, routes and
 limits either way, without the address or its key.
 
@@ -20,7 +20,7 @@ limits either way, without the address or its key.
 
 ## Set it up
 
-1. Open **Settings → LLM Gateway** and switch on **Run the gateway**.
+1. Open **Settings → AI → Gateway** and switch on **Run the gateway**.
 2. **Add Provider** and pick yours. Paste its API key when asked; SkyDock lists its models.
 3. Copy the **Base URL** (`http://127.0.0.1:4141/v1`) and the **API key** into your app.
 
@@ -92,7 +92,7 @@ env_key = "SKYDOCK_KEY"           # the environment variable holding your gatewa
 wire_api = "responses"
 ```
 
-To run SkyDock's own Claude Code or Codex chats this way, set **Settings → Agent Hub → Agents →
+To run SkyDock's own Claude Code or Codex chats this way, set **Settings → AI → Agents →
 Chats sign in with** to **SkyDock gateway** ([more](agent-hub.md#subscription-or-api-key)).
 
 ## Providers
@@ -152,7 +152,7 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 
 ## Usage
 
-**Settings → LLM Gateway → Usage** shows what went through the gateway in the last 24 hours, 7
+**Settings → AI → Gateway → Usage** shows what went through the gateway in the last 24 hours, 7
 days or 30 days: requests (and how many failed), tokens in and out, cost, and speed (time to
 the first token and tokens a second). A bar for each hour or day shows when, and each provider
 gets a line, with its models when you hover it. It counts everything: apps using the address,

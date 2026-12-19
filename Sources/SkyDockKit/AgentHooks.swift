@@ -1,7 +1,7 @@
 import Foundation
 
 // Terminal sessions of coding agents (Claude Code, Codex, Gemini CLI, Cursor…), reported by the
-// hooks SkyDock adds to their settings when the person turns them on in Settings → AI Agents.
+// hooks SkyDock adds to their settings when the person turns them on in Settings → AI → Terminal.
 // Each hook runs `skydock agent-hook <agent>`, which turns the agent's payload into an
 // `AgentEvent` and sends it to the app.
 

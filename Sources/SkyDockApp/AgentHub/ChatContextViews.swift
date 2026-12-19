@@ -526,7 +526,7 @@ struct NoteEditorSheet: View {
         .confirmationDialog("This looks like a password or API key.", isPresented: $confirmSecret) {
             Button("Save Anyway", role: .destructive, action: save)
         } message: {
-            Text("Notes reach every agent they're shared with. Keep keys in Settings → Agent Hub instead, where they stay in your Keychain.")
+            Text("Notes reach every agent they're shared with. Keep keys in Settings → AI instead, where they stay in your Keychain.")
         }
     }
 
@@ -761,7 +761,7 @@ struct HandoffSheet: View {
                     if status.canSignInInTerminal { Button("Sign In…") { hub.signIn(target) } }
                 }
             } else if let status, status.state == .missing {
-                StatusNote(text: "\(target.agentName) isn't installed. Install it in Settings → Agent Hub.")
+                StatusNote(text: "\(target.agentName) isn't installed. Install it in Settings → AI → Agents.")
                     .font(.callout)
             }
 

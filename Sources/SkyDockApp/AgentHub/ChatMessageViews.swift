@@ -367,6 +367,7 @@ struct ToolRow: View {
                             } label: { Image(systemName: "arrow.right.circle") }
                             .buttonStyle(.borderless)
                             .help("Show in Finder")
+                            .accessibilityLabel("Show in Finder")
                         }
                     }
                     .padding(.leading, 21)

@@ -77,4 +77,17 @@ public enum QuickAsk {
         if !live.isEmpty { parts.append(liveText) }
         return Answer(text: parts.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines), problem: problem)
     }
+    /// The answer's start as one plain line, for VoiceOver to read when it's in: no Markdown marks,
+    /// whitespace folded, cut at a word near `limit` characters.
+    public static func preview(_ text: String, limit: Int = 200) -> String {
+        let marks = CharacterSet(charactersIn: "#*_`>|~")
+        let plain = String(String.UnicodeScalarView(text.unicodeScalars.filter { !marks.contains($0) }))
+        let words = plain.split(whereSeparator: { $0.isWhitespace })
+        var line = ""
+        for word in words {
+            if !line.isEmpty, line.count + 1 + word.count > limit { return line + "…" }
+            line += (line.isEmpty ? "" : " ") + word
+        }
+        return line.count > limit ? String(line.prefix(limit)) + "…" : line
+    }
 }

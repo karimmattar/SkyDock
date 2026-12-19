@@ -404,6 +404,11 @@ struct HubChatRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(chat.agentName), \(chat.title), \(chat.projectName)\(waiting ? ", needs you" : "")")
         .accessibilityAction(named: "Open") { hub.openChat(chat.id) }
+        .accessibilityActions {
+            // The hover Stop button, for VoiceOver, which never hovers. Delete stays out: here it is a
+            // second click away, and the chat window's list asks before deleting.
+            if chat.status.isActive { Button("Stop") { hub.cancel(chat) } }
+        }
     }
 
     private var subtitle: String {
@@ -529,7 +534,17 @@ struct HubAutomationRow: View {
         .onHover { hovering = $0 }
         .onTapGesture { hub.openAutomationsHandler?(item.id) }
         .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Run Now") { hub.runAutomation(item) }
+        .accessibilityActions {
+            if let sessionID = item.lastRun?.sessionID {
+                Button(item.isRunning ? "Live Output" : "Last Run's Output") { hub.openChat(sessionID) }
+            }
+            if item.isRunning, let runID = item.activeRunID {
+                Button("Stop") { hub.cancelRun(runID) }
+            } else {
+                Button("Run Now") { hub.runAutomation(item) }
+            }
+            Button(automation.enabled ? "Pause" : "Resume") { hub.setAutomation(item, enabled: !automation.enabled) }
+        }
     }
 }
 

@@ -333,8 +333,9 @@ struct NoteRow: View {
                     HStack(spacing: 2) {
                         Button(action: pin) { Image(systemName: note.pinned ? "pin.slash" : "pin") }
                             .help(note.pinned ? "Unpin" : "Pin: agents get it up front")
-                        Button(action: edit) { Image(systemName: "pencil") }.help("Edit")
-                        Button(action: delete) { Image(systemName: "trash") }.help("Delete")
+                            .accessibilityLabel(note.pinned ? "Unpin" : "Pin")
+                        Button(action: edit) { Image(systemName: "pencil") }.help("Edit").accessibilityLabel("Edit")
+                        Button(action: delete) { Image(systemName: "trash") }.help("Delete").accessibilityLabel("Delete")
                     }
                     .buttonStyle(.borderless)
                     .font(.caption)

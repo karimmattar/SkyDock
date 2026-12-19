@@ -815,10 +815,13 @@ private struct GatewayRouteEditor: View {
             Spacer(minLength: 0)
             Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
                 .buttonStyle(.borderless).disabled(index == 0).help("Try earlier")
+                .accessibilityLabel("Try \(target.model) earlier")
             Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
                 .buttonStyle(.borderless).disabled(index == route.targets.count - 1).help("Try later")
+                .accessibilityLabel("Try \(target.model) later")
             Button(role: .destructive) { route.targets.remove(at: index) } label: { Image(systemName: "minus.circle") }
                 .buttonStyle(.borderless).help("Remove")
+                .accessibilityLabel("Remove \(target.model)")
         }
     }
 

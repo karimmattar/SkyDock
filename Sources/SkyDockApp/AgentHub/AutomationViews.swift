@@ -591,6 +591,7 @@ struct CopyRow: View {
                 Button { revealed.toggle() } label: { Image(systemName: revealed ? "eye.slash" : "eye") }
                     .buttonStyle(.borderless)
                     .help(revealed ? "Hide" : "Show")
+                    .accessibilityLabel(revealed ? "Hide \(title.lowercased())" : "Show \(title.lowercased())")
             }
             CopyButton(text: { value }, label: "Copy \(title.lowercased())", concealed: secret)
         }

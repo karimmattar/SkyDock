@@ -87,6 +87,10 @@ SkyDock then shows each step as it goes:
 
 If a step needs an administrator, macOS asks for your password once.
 
+Added SkyDock's plugin to Claude for Cowork tasks? It lives on your Claude account, so remove
+it in Claude under **Customize → Plugins**. Until you do, it does nothing: without SkyDock on
+the Mac, its hook exits straight away.
+
 <p align="center">
   <img src="images/uninstall-progress.png" width="560" alt="Uninstall in progress, with each step ticked off">
 </p>

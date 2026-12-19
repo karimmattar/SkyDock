@@ -44,8 +44,24 @@ You turn this on in Settings only: the notch never changes your agents' settings
 | Windsurf | The editor (now Devin Desktop) | `~/.codeium/windsurf/hooks.json` | Working, done |
 
 Antigravity, Cursor and Windsurf don't tell their hooks when they're waiting for you, so they
-never show **Needs you**. Claude's chats and Cowork, the Gemini app and ChatGPT have no hooks,
-so SkyDock can't follow them.
+never show **Needs you**. Claude's chats, the Gemini app and ChatGPT have no hooks, so SkyDock
+can't follow them.
+
+### Claude's Cowork tasks
+
+Cowork doesn't read `~/.claude/settings.json`: it runs hooks only from plugins, on your Mac.
+SkyDock makes that plugin for you, and you add it to Claude once.
+
+1. In **Settings → AI → Terminal**, click **Make Plugin…** beside **Claude Cowork**. SkyDock
+   saves **SkyDock for Claude.zip** in Downloads and opens Claude's plugin page.
+2. In Claude, choose **Add → Upload plugin** and pick the zip.
+
+Cowork tasks then show in the notch as Claude Code sessions: working, needs you and done. The
+plugin stays on your Claude account, so it also reaches Claude Code in Terminal; SkyDock
+counts each session once. On a Mac without SkyDock it does nothing. To stop, remove it in
+Claude under **Customize → Plugins**.
+
+Prefer Terminal? `skydock cowork-plugin` writes the same zip (`--output` to put it elsewhere).
 
 - Your other settings stay exactly as they are, and the file is backed up first.
 - Switch it off to take the hook out again.

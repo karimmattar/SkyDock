@@ -34,6 +34,8 @@ USAGE
                                                     Follow agents in the notch: claude, codex, gemini,
                                                     copilot, qwen, droid, antigravity, cursor,
                                                     windsurf (also in Settings → AI → Terminal)
+  skydock cowork-plugin [--output PATH]             Make the plugin that shows Claude's Cowork tasks in
+                                                    the notch (upload it in Claude → Customize → Plugins)
   skydock shell-init <zsh|bash|fish>                Notify when long commands finish
   skydock uninstall [--erase]                       Open SkyDock's confirmation to uninstall it (or, with
                                                     --erase, to erase its data and start fresh)
@@ -599,6 +601,48 @@ func cmdInstallHooks(_ rest: [String]) {
     }
 }
 
+/// Writes the Claude plugin that follows Cowork tasks (see `CoworkPlugin`) as a zip, ready to
+/// upload in Claude. SkyDock can't add a plugin to Claude itself.
+func cmdCoworkPlugin(_ rest: [String]) {
+    let a = Arguments(rest)
+    let output = a.options["output"].map { ($0 as NSString).expandingTildeInPath }
+        ?? home() + "/Downloads/SkyDock for Claude.zip"
+    let fm = FileManager.default
+    let staging = fm.temporaryDirectory.appendingPathComponent("skydock-plugin-\(UUID().uuidString)")
+    let folder = staging.appendingPathComponent(CoworkPlugin.name)
+    defer { try? fm.removeItem(at: staging) }
+    do {
+        for file in CoworkPlugin.files(cliPath: invokedExecutablePath()) {
+            let url = folder.appendingPathComponent(file.path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(file.contents.utf8).write(to: url)
+        }
+        try fm.createDirectory(atPath: (output as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        if fm.fileExists(atPath: output) { try fm.removeItem(atPath: output) }
+    } catch {
+        fail("could not write the plugin: \(error)")
+    }
+    // The plugin folder as the zip's single top-level entry, as Claude's upload expects.
+    let zip = Process()
+    zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+    zip.arguments = ["-q", "-r", "-X", output, CoworkPlugin.name]
+    zip.currentDirectoryURL = staging
+    do {
+        try zip.run()
+        zip.waitUntilExit()
+    } catch {
+        fail("could not run /usr/bin/zip: \(error)")
+    }
+    guard zip.terminationStatus == 0 else { fail("zip failed (status \(zip.terminationStatus))") }
+    printOut("""
+    Wrote \(tilde(output))
+    To follow Cowork tasks in the notch, add it to Claude once:
+      1. In Claude, open Customize → Plugins (\(CoworkPlugin.uploadPage)).
+      2. Choose Add → Upload plugin, and pick the zip.
+    Remove it there to stop. It does nothing on a Mac without SkyDock.
+    """)
+}
+
 // MARK: uninstall
 
 /// Asks the app to show its uninstall (or erase) confirmation, launching it first if needed.
@@ -657,6 +701,7 @@ case "usage", "tokens", "cost": cmdUsage(rest)
 case "ping": requireOK(send(IPCCommand.ping))
 case "agent-hook": cmdAgentHook(rest)
 case "install-hooks": cmdInstallHooks(rest)
+case "cowork-plugin": cmdCoworkPlugin(rest)
 case "command-finished": cmdCommandFinished(rest)
 case "shell-init": cmdShellInit(rest)
 case "uninstall": cmdUninstall(rest)

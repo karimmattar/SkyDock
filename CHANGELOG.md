@@ -148,6 +148,10 @@ notch, and agents that work for you on a schedule.
   editor and `cursor-agent`) and **Windsurf**, beside Claude Code, Codex and Gemini CLI. Only
   agents that have run on your Mac get a switch. Also `skydock install-hooks <agent>`.
   [Guide](docs/ai-agents.md#follow-agents-in-your-terminal)
+- **Claude's Cowork tasks in the notch.** Cowork runs hooks only from plugins, so SkyDock
+  makes one: click **Make Plugin…** in **Settings → AI → Terminal** (or run
+  `skydock cowork-plugin`), then upload the zip once in Claude under **Customize → Plugins**.
+  [Guide](docs/ai-agents.md#claudes-cowork-tasks)
 - **Codex shows what it's doing.** With Codex 0.124 or later (and in the Codex app), SkyDock
   uses Codex's hooks, so the notch shows when it's working, which tool it's using and when it
   needs your approval, not only finished turns. Turning the switch on again moves an older

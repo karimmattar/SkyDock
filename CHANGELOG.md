@@ -2,10 +2,12 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-19
 
 Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, approvals in the
-notch, and agents that work for you on a schedule.
+notch, and agents that work for you on a schedule. A local LLM gateway puts all your AI
+providers behind one address on your Mac, with fallback, limits and a usage dashboard, and
+Quick Ask (⌃⌥A) asks a model about the text you selected in any app.
 
 ### Added
 - **Agent Hub.** Start chats with **Claude**, **GPT** (Codex), **Gemini** and **Antigravity** in
@@ -480,6 +482,7 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
+[3.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v3.0.0
 [2.1.1]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.1
 [2.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.0
 [2.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.0.0

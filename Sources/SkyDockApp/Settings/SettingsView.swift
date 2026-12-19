@@ -6,6 +6,38 @@ import SkyDockKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general, appearance, behavior, tabs, activities, clipboard, developer, agents, agentHub, gateway, timers, actions, shortcuts, permissions, storage, about
+    /// AI → Tools (MCP). Added after the others so the pages before keep their snapshot numbers.
+    case aiTools
+
+    /// The pages under one AI entry in the sidebar, in the order of its picker. `agentHub` is the
+    /// first, so it stands for the entry.
+    static let aiPages: [SettingsSection] = [.agentHub, .gateway, .aiTools, .agents]
+
+    var isAIPage: Bool { Self.aiPages.contains(self) }
+
+    /// The sidebar: every page, with the AI pages as one entry where the first of them was.
+    static var sidebar: [SettingsSection] {
+        var seenAI = false
+        return allCases.filter { section in
+            guard section.isAIPage else { return true }
+            defer { seenAI = true }
+            return !seenAI
+        }.map { $0.isAIPage ? .agentHub : $0 }
+    }
+
+    /// The entry a page is under in the sidebar.
+    var sidebarEntry: SettingsSection { isAIPage ? .agentHub : self }
+
+    /// The page's name in the AI picker.
+    var aiTitle: String {
+        switch self {
+        case .agentHub: return "Agents"
+        case .gateway: return "Gateway"
+        case .aiTools: return "Tools"
+        case .agents: return "Terminal"
+        default: return title
+        }
+    }
 
     var id: String { rawValue }
 
@@ -18,9 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .activities: return "Live Activities"
         case .clipboard: return "Clipboard"
         case .developer: return "Developer"
-        case .agents: return "AI Agents"
-        case .agentHub: return "Agent Hub"
-        case .gateway: return "LLM Gateway"
+        case .agents, .agentHub, .gateway, .aiTools: return "AI"
         case .timers: return "Timers"
         case .actions: return "Quick Actions"
         case .shortcuts: return "Shortcuts"
@@ -39,9 +69,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .activities: return "capsule.inset.filled"
         case .clipboard: return "doc.on.clipboard"
         case .developer: return "terminal"
-        case .agents: return "sparkles"
-        case .agentHub: return "bubble.left.and.text.bubble.right"
-        case .gateway: return "point.3.connected.trianglepath.dotted"
+        case .agents, .agentHub, .gateway, .aiTools: return "sparkles"
         case .timers: return "timer"
         case .actions: return "bolt"
         case .shortcuts: return "keyboard"
@@ -61,9 +89,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .activities: return "capsule.inset.filled"
         case .clipboard: return "doc.on.clipboard.fill"
         case .developer: return "terminal.fill"
-        case .agents: return "sparkles"
-        case .agentHub: return "bubble.left.and.text.bubble.right.fill"
-        case .gateway: return "point.3.connected.trianglepath.dotted"
+        case .agents, .agentHub, .gateway, .aiTools: return "sparkles"
         case .timers: return "timer"
         case .actions: return "bolt.fill"
         case .shortcuts: return "keyboard.fill"
@@ -84,7 +110,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         // A part's page wears the part's color.
         case .clipboard: return FeatureArea.clipboard.tint
         case .developer: return FeatureArea.dev.tint
-        case .agents, .agentHub, .gateway: return FeatureArea.agents.tint
+        case .agents, .agentHub, .gateway, .aiTools: return FeatureArea.agents.tint
         case .timers: return FeatureArea.timers.tint
         case .actions: return FeatureArea.actions.tint
         case .shortcuts: return Color(nsColor: .systemGray)
@@ -112,7 +138,20 @@ struct SettingsTile: View {
 }
 
 final class SettingsNavigation: ObservableObject {
-    @Published var section: SettingsSection? = .general
+    @Published var section: SettingsSection? = .general {
+        didSet { if let section, section.isAIPage { lastAIPage = section } }
+    }
+    /// The AI page last shown, so the sidebar's AI entry opens it again.
+    private(set) var lastAIPage: SettingsSection = .agentHub
+
+    /// The sidebar's selection: the AI pages are one entry.
+    var sidebarSelection: SettingsSection? {
+        get { section?.sidebarEntry }
+        set {
+            guard newValue != section?.sidebarEntry else { return }
+            section = newValue == .agentHub ? lastAIPage : newValue
+        }
+    }
 }
 
 struct SettingsView: View {
@@ -143,7 +182,7 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        List(SettingsSection.allCases, selection: $navigation.section) { section in
+        List(SettingsSection.sidebar, selection: $navigation.sidebarSelection) { section in
             Label {
                 Text(section.title)
             } icon: {
@@ -189,9 +228,7 @@ struct SettingsView: View {
         case .activities: ActivitiesSettings()
         case .clipboard: ClipboardSettings()
         case .developer: DeveloperSettings()
-        case .agents: AgentSettings(agents: services.agents)
-        case .agentHub: AgentHubSettings(hub: services.hub)
-        case .gateway: GatewaySettings(hub: services.hub)
+        case .agents, .agentHub, .gateway, .aiTools: AISettings(navigation: navigation)
         case .timers: TimerSettings()
         case .actions: QuickActionsSettings()
         case .shortcuts: ShortcutSettings()
@@ -764,7 +801,7 @@ struct AgentSettings: View {
                 }
             }
             SettingsGroup(title: "Notifications",
-                          footer: "For terminal sessions and for chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → Agent Hub.") {
+                          footer: "For terminal sessions and for chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → AI → Agents.") {
                 // One switch per behavior: "needs your input" alerts (sound and haptic), the
                 // "finished" banner, and whether either of them makes a sound.
                 ToggleRow(title: "Alert when an agent needs your input",

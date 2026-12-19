@@ -32,7 +32,7 @@ USAGE
   skydock usage [--days N] [--json]                 AI agent tokens, API value and plan limits, from local logs
   skydock install-hooks <claude|codex|gemini|all> [--uninstall] [--dry-run]
                                                     Follow terminal sessions in the notch (also in
-                                                    Settings → AI Agents)
+                                                    Settings → AI → Terminal)
   skydock shell-init <zsh|bash|fish>                Notify when long commands finish
   skydock uninstall [--erase]                       Open SkyDock's confirmation to uninstall it (or, with
                                                     --erase, to erase its data and start fresh)

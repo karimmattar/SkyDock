@@ -1,7 +1,7 @@
 import Foundation
 
 /// AI coding agents SkyDock shows usage for, follows in the terminal (through the hooks the
-/// person turns on in Settings → AI Agents) and runs in the Agent Hub. The raw values are saved
+/// person turns on in Settings → AI → Terminal) and runs in the Agent Hub. The raw values are saved
 /// (usage records, settings, hook commands), so they never change.
 public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case claude, codex, gemini, antigravity, cursor, aider, opencode, copilot, generic

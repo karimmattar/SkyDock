@@ -1,7 +1,7 @@
 import SwiftUI
 import SkyDockKit
 
-// Settings → LLM Gateway → Usage: requests, tokens, cost and speed over the last 24 hours, 7
+// Settings → AI → Gateway → Usage: requests, tokens, cost and speed over the last 24 hours, 7
 // days or 30 days, for everything that went through the gateway (apps, chats with a model,
 // Quick Ask, and agents signed in with the gateway). Built from the metadata-only log.
 

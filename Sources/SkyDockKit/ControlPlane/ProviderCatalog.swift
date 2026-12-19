@@ -312,7 +312,7 @@ public enum ModelRefusal {
     public static func message(provider: AgentProvider, model: String) -> String {
         "\(provider.agentName) can't use the model “\(model)” with this account. "
             + "Choose another model for this chat from the model menu, or set the one new chats start with "
-            + "in Settings → Agent Hub (or run: skydock providers model \(provider.rawValue) <model>)."
+            + "in Settings → AI → Agents (or run: skydock providers model \(provider.rawValue) <model>)."
     }
 }
 

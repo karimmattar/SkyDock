@@ -499,7 +499,7 @@ func adapterLine(_ adapter: AdapterStatus) -> String? {
         let version = adapter.installedVersion ?? "?"
         return adapter.needsInstall ? "SkyDock's adapter \(version); \(adapter.testedVersion ?? "") is next"
             : "SkyDock's adapter \(version)"
-    case .custom: return "your own command (Settings → Agent Hub)"
+    case .custom: return "your own command (Settings → AI → Agents)"
     case .pinned: return "your own adapter in ~/.skydock/bin"
     case .system:
         return adapter.testedVersion.map { "found on your PATH (SkyDock's \($0) isn't installed)" } ?? "found on your PATH"

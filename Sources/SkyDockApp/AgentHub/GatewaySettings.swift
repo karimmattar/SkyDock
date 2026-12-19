@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-// Settings → LLM Gateway: an OpenAI-compatible address on this Mac in front of the person's own
+// Settings → AI → Gateway: an OpenAI-compatible address on this Mac in front of the person's own
 // provider keys, with fallback between providers and limits on each.
 
 /// A provider as the agent service reports it, with its key state and usage.

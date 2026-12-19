@@ -104,7 +104,7 @@ struct HubStartView: View {
         switch target {
         case let .gateway(id):
             if gateway != nil, gatewayModels.isEmpty {
-                return "Add a provider in Settings → LLM Gateway to chat with a model."
+                return "Add a provider in Settings → AI → Gateway to chat with a model."
             }
             let first = gateway.flatMap { GatewayChat.firstProvider(forModel: id, in: $0.config)?.name }
             let tools = toolProfile.map { "tools from \($0.name), and asks you before each call" } ?? "no tools"
@@ -217,7 +217,7 @@ struct HubStartView: View {
                 }
             }
             Divider()
-            Button("Edit Profiles…") { services.openSettings(.agentHub) }
+            Button("Edit Profiles…") { services.openSettings(.aiTools) }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "wrench.and.screwdriver")

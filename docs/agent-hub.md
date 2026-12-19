@@ -39,7 +39,7 @@ SkyDock was tested with, and updates them when you update SkyDock.
   Otherwise it downloads Node.js from nodejs.org, checks it, and keeps it for SkyDock only.
 - **Size.** The first install downloads about 850 MB, most of it Claude Code and Codex
   themselves, into `~/.skydock`. If SkyDock needs its own Node.js, that adds about 200 MB.
-- **You decide.** **Settings → Agent Hub → Agents** shows each agent's version and progress.
+- **You decide.** **Settings → AI → Agents** shows each agent's version and progress.
   To install only when you click **Install**, switch off **Install and update agents for me**.
 - **Your own copy.** To run a version you installed yourself, put it (or a link to it) in
   `~/.skydock/bin`. SkyDock uses it instead of its own.
@@ -61,9 +61,9 @@ click **Check**.
 
 ## Turn it on
 
-<p align="center"><img src="images/settings-agent-hub.png" width="680" alt="Settings, Agent Hub page: the service is running and Claude, GPT, Gemini and Antigravity are ready"></p>
+<p align="center"><img src="images/settings-agent-hub.png" width="680" alt="Settings, AI page, Agents: the service is running and Claude, GPT, Gemini and Antigravity are ready"></p>
 
-1. Open **Settings → Agent Hub** and switch on **Run agents from SkyDock**.
+1. Open **Settings → AI → Agents** and switch on **Run agents from SkyDock**.
 2. If macOS asks, allow SkyDock in **System Settings → General → Login Items**. This lets
    SkyDock's agent service start on its own, so chats and automations keep going while
    SkyDock restarts or updates.
@@ -119,7 +119,7 @@ first chip under the box, and press **↵**.
 
 - **A model through your [LLM Gateway](gateway.md)** (`Auto`, a route such as `smart`, or any
   provider's model): a chat with **no folder**, for questions, writing and explanations. It
-  uses the providers, keys, routes and limits in **Settings → LLM Gateway**, whether or not the
+  uses the providers, keys, routes and limits in **Settings → AI → Gateway**, whether or not the
   gateway's own address is switched on. Attach images or text files to ask about them. These
   chats are listed under **No folder**. By default they have no tools; to give one tools, see
   [Tools in chats with a model](#tools-in-chats-with-a-model).
@@ -316,7 +316,7 @@ says which agent, which project, and exactly what it wants to do.
 - The Allow buttons wait a moment after the card appears, so a keystroke meant for something
   else can't approve anything.
 - Several agents waiting? They queue up, oldest first, and the card shows **1 of 3**.
-- Prefer clicking? Switch off **Answer with keyboard shortcuts** in **Settings → Agent Hub**.
+- Prefer clicking? Switch off **Answer with keyboard shortcuts** in **Settings → AI → Agents**.
 
 ## In the notch
 
@@ -395,7 +395,7 @@ Nobody is watching an automation, so you decide up front what it may do:
 ## MCP tools
 
 MCP servers give agents extra tools, such as your issue tracker or a database. Add them once in
-**Settings → Agent Hub → MCP servers**, as a command or a web address. Then group them into
+**Settings → AI → Tools → MCP servers**, as a command or a web address. Then group them into
 **profiles** (for example, "DB Read-Only") and pick a profile per chat or automation. The
 profile marked as default is used when you don't choose one.
 
@@ -452,7 +452,7 @@ model is told when you decline, and carries on without it.
 
 SkyDock speaks A2A, the open protocol agents use to talk to each other.
 
-- **Use a remote agent:** in **Settings → Agent Hub → Remote agents**, click **Add Remote
+- **Use a remote agent:** in **Settings → AI → Agents → Remote agents**, click **Add Remote
   Agent…** and enter its address. It then appears in **New Chat** and in automations.
 - **Share your automations:** switch on **Accept A2A requests**. Automations you mark **Offer
   it to remote agents (A2A)** can then be started by other agents with the token shown. It
@@ -531,7 +531,7 @@ them.
 
 | You see | Try this |
 |---|---|
-| "The agent service isn't running" | **Settings → Agent Hub → Restart**. Still stuck? **Show Log**. |
+| "The agent service isn't running" | **Settings → AI → Agents → Restart**. Still stuck? **Show Log**. |
 | An agent shows **Not installed** | Click **Install** beside it. For Antigravity, [install it from Google](#install-antigravity), then click **Check**. |
 | An install failed | Check your internet connection, then click **Try Again**. What npm said is in `~/.skydock/logs/adapters.log`. |
 | Gemini says "This client is no longer supported" | Gemini CLI no longer takes a personal Google sign-in. Save a Gemini API key, or use Antigravity. |
@@ -539,7 +539,7 @@ them.
 | An agent says it needs an API key, though you're signed in | **Chats sign in with** (or **Automations sign in with**) is set to **API key**. Choose **My subscription sign-in**. |
 | An automation stopped "at its budget" | It reached its **Spending limit**. Raise it, or switch it off. |
 | An agent "runs with … which isn't there any more" | The program it needs (usually Node.js) moved or was removed. Click **Install** (or reinstall your own copy), then **Check**. |
-| A chat says the agent "can't use the model" or "didn't switch to the model" | That model isn't available to your account. Pick another one in the chat's model menu, and set a **Default model** in **Settings → Agent Hub**. |
+| A chat says the agent "can't use the model" or "didn't switch to the model" | That model isn't available to your account. Pick another one in the chat's model menu, and set a **Default model** in **Settings → AI → Agents**. |
 | An automation says it isn't in a git repository | Choose **The folder itself** under **Isolation**, or use a repository |
 
 ## Permissions

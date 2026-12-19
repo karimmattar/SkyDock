@@ -29,7 +29,7 @@ struct DetectedAgentProcess: Identifiable, Equatable {
 }
 
 /// Tracks coding agents running in a terminal (Claude Code, Codex, Gemini CLI, Cursor…), as
-/// reported by the hooks the person turns on in Settings → AI Agents, and shows "working / needs
+/// reported by the hooks the person turns on in Settings → AI → Terminal, and shows "working / needs
 /// you / done" in the notch. Chats SkyDock runs itself belong to the Agent Hub (`AgentHub`).
 ///
 /// SkyDock never adds hooks on its own: only the switches in Settings (or `skydock
@@ -339,7 +339,7 @@ final class AgentService: ObservableObject {
     }
 
     /// Runs `skydock install-hooks <agent>` (or `--uninstall`) using the bundled CLI. Called only
-    /// from Settings → AI Agents, and to repoint hooks that are already on after the app moved.
+    /// from Settings → AI → Terminal, and to repoint hooks that are already on after the app moved.
     func setHooks(_ agent: AgentKind, installed install: Bool, completion: @escaping (Bool, String) -> Void) {
         guard let cli = AppPaths.preferredCLIPath else {
             completion(false, "The skydock command-line tool is missing from the app bundle.")

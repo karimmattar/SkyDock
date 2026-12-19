@@ -21,7 +21,7 @@ today, without a dashboard or an API key.
 
 ### Turn it on: one switch per agent
 
-1. Open **Settings → AI Agents**.
+1. Open **Settings → AI → Terminal**.
 2. Under **Terminal Sessions**, switch on **Claude Code**, **Codex** and/or **Gemini CLI**.
 3. Start, or restart, your agent. That's it.
 
@@ -108,9 +108,9 @@ breakdowns (`--days 30` for a month, `--json` for scripts).
 
 ## Settings
 
-<p align="center"><img src="images/settings-agents.png" width="680" alt="SkyDock Settings, AI Agents page: terminal sessions, notifications, and usage and limits"></p>
+<p align="center"><img src="images/settings-agents.png" width="680" alt="SkyDock Settings, AI page, Terminal: terminal sessions, notifications, and usage and limits"></p>
 
-In **Settings → AI Agents** you can choose:
+In **Settings → AI → Terminal** you can choose:
 
 - **Terminal Sessions**: one switch each for Claude Code, Codex and Gemini CLI (off until you
   turn them on).

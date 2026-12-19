@@ -193,7 +193,7 @@ final class A2ADriver: AgentDriver, @unchecked Sendable {
         guard let id = chat.a2aAgentID, let record = try store.a2aAgent(id: id) else {
             throw AgentError.notFound("The remote agent for this chat")
         }
-        guard record.enabled else { throw AgentError.invalid("“\(record.name)” is turned off in Settings → Agent Hub → Remote agents.") }
+        guard record.enabled else { throw AgentError.invalid("“\(record.name)” is turned off in Settings → AI → Agents → Remote agents.") }
         return record
     }
 

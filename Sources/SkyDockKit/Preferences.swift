@@ -247,6 +247,8 @@ public struct Preferences: Codable, Equatable {
     public var agentHubEnabled = false
     /// ⌘↵ / ⇧⌘↵ / ⌘⌫ answer the approval card while it shows.
     public var permissionHotkeysEnabled = true
+    /// The LLM gateway's last 24 hours (cost, else requests) next to the menu bar icon.
+    public var gatewayUsageInMenuBar = true
 
     // Timers
     public var pomodoro = PomodoroConfig()

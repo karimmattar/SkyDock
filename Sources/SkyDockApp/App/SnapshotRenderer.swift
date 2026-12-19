@@ -260,6 +260,17 @@ enum SnapshotRenderer {
         .background(Color(nsColor: .windowBackgroundColor))
         capture(codeAndDiff, size: fittingSize(of: codeAndDiff, width: 680),
                 to: directory.appendingPathComponent("99-hub-code-diff-dark.png"), appearance: .darkAqua)
+        // Settings → LLM Gateway → Usage, over a month of demo traffic.
+        let usageDefaults = UserDefaults(suiteName: "app.skydock.snapshots.usage") ?? .standard
+        usageDefaults.set(GatewayUsageWindow.week.rawValue, forKey: "gateway.usageWindow")
+        let usage = Form { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }
+            .formStyle(.grouped)
+            .environmentObject(services.settings)
+            .defaultAppStorage(usageDefaults)
+            .frame(width: 640, height: 720)
+            .background(Color(nsColor: .windowBackgroundColor))
+        capture(usage, size: CGSize(width: 640, height: 720), to: directory.appendingPathComponent("64-gateway-usage.png"))
+        usageDefaults.removePersistentDomain(forName: "app.skydock.snapshots.usage")
         if let chat = services.hub.chats.first(where: { !$0.status.isActive && $0.origin == .user }) {
             let handoff = HandoffSheet(chat: chat, hub: services.hub) { _ in }
                 .background(Color(nsColor: .windowBackgroundColor))

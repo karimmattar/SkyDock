@@ -122,6 +122,14 @@ struct GatewayDaemonTests {
         })
         #expect(records.first?.provider == "fake" && records.first?.model == "fake-1")
         #expect(records.first?.inputTokens == 12 && records.first?.outputTokens == 3)
+        // The usage report adds up the same log.
+        for window in ["24h", "7d", "30d"] {
+            let usage = try (try await test.call(DaemonMethod.gatewayUsage, ["window": .string(window)]))["report"]!
+                .decode(GatewayUsageReport.self)
+            #expect(usage.window.rawValue == window && usage.total.requests == 1 && usage.total.tokens == 15)
+            #expect(usage.providers.map(\.id) == ["fake"] && usage.providers.first?.models.first?.model == "fake-1")
+            #expect(usage.buckets.last?.requests == 1 && !usage.truncated)
+        }
         for suffix in ["", "-wal"] {
             let file = (try? Data(contentsOf: URL(fileURLWithPath: test.daemon.store.path + suffix))) ?? Data()
             #expect(file.range(of: Data("a private sentence".utf8)) == nil)

@@ -102,6 +102,7 @@ struct GatewaySettings: View {
                 endpointGroup(status)
                 providersGroup(status)
                 routesGroup(status)
+                GatewayUsageGroup(hub: hub, providers: status.providers)
                 activityGroup(status)
             } else {
                 SettingsGroup(title: "LLM Gateway") {

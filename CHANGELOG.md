@@ -54,6 +54,10 @@ notch, and agents that work for you on a schedule.
   **Settings → Agent Hub → Agents**, Claude chats and automations can sign in with **SkyDock
   gateway** too, optionally sending every model to one route (`skydock providers auth claude
   chats gateway --model skydock/smart`).
+- **Gateway usage.** **Settings → LLM Gateway → Usage** shows requests, tokens, cost and speed
+  for the last 24 hours, 7 days or 30 days, with a bar for each hour or day and a line for each
+  provider. The last 24 hours' cost also shows next to the menu bar icon (switch it off under
+  **Usage**). Also `skydock gateway usage [24h|7d|30d]`.
 - **Tools in chats with a model.** Pick an MCP profile from the chip next to the model on the
   start screen, and chats with a model can use its servers: SkyDock runs them, offers their
   tools to the model and asks you before each call (Allow, Always Allow for the chat, or Don't

@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-// Settings → AI → Gateway: an OpenAI-compatible address on this Mac in front of the person's own
-// provider keys, with fallback between providers and limits on each.
+// Settings → AI → Models: the person's own model providers and keys (the LLM gateway), with
+// fallback between providers and limits on each. SkyDock's chats use them directly; other apps
+// can too, through an OpenAI-compatible address on this Mac that's off until turned on.
 
 /// A provider as the agent service reports it, with its key state and usage.
 struct GatewayProviderInfo: Decodable, Identifiable, Equatable {
@@ -87,25 +88,26 @@ struct GatewaySettings: View {
     @State private var keyProvider: GatewayProviderInfo?
     @State private var editingRoute: GatewayRoute?
     @State private var removingProvider: GatewayProviderInfo?
+    @State private var choosingModel: GatewayProviderInfo?
     @State private var confirmNewToken = false
 
     var body: some View {
         SettingsPage {
             if !settings.prefs.agentHubEnabled {
-                SettingsGroup(title: "LLM Gateway") {
-                    SettingRow(title: "The gateway runs in SkyDock's agent service",
-                               subtitle: "Turn on the Agent Hub to use it.") {
-                        Button("Open Agent Hub") { services.openSettings(.agentHub) }
+                SettingsGroup(title: "Models") {
+                    SettingRow(title: "Models run in SkyDock's agent service",
+                               subtitle: "Turn on “Run agents from SkyDock” in Agents to use them.") {
+                        Button("Agents") { services.openSettings(.agentHub) }
                     }
                 }
             } else if let status {
-                endpointGroup(status)
                 providersGroup(status)
                 routesGroup(status)
                 GatewayUsageGroup(hub: hub, providers: status.providers)
+                endpointGroup(status)
                 activityGroup(status)
             } else {
-                SettingsGroup(title: "LLM Gateway") {
+                SettingsGroup(title: "Models") {
                     Text(hub.isConnected ? "Loading…" : "Available while the agent service runs.").foregroundStyle(.secondary)
                 }
             }
@@ -118,6 +120,13 @@ struct GatewaySettings: View {
             GatewayProviderEditor(provider: provider, isNew: status?.config.provider(provider.id) == nil) { saved in
                 editingProvider = nil
                 if let saved { saveProvider(saved) }
+            }
+            .capsuleButtons()
+        }
+        .sheet(item: $choosingModel) { provider in
+            DefaultModelPicker(provider: provider) { model in
+                choosingModel = nil
+                if let model { setDefaultModel(provider.id, model) }
             }
             .capsuleButtons()
         }
@@ -136,10 +145,10 @@ struct GatewaySettings: View {
             }
             .capsuleButtons()
         }
-        .confirmationDialog("Make a new gateway key?", isPresented: $confirmNewToken) {
+        .confirmationDialog("Make a new key for other apps?", isPresented: $confirmNewToken) {
             Button("New Key", role: .destructive) { loadToken(rotate: true) }
         } message: {
-            Text("Apps that use the gateway with the current key stop working until you give them the new one.")
+            Text("Apps that use these models with the current key stop working until you give them the new one.")
         }
         .confirmationDialog(removingProvider.map { "Remove “\($0.name)”?" } ?? "",
                             isPresented: Binding(get: { removingProvider != nil }, set: { if !$0 { removingProvider = nil } })) {
@@ -156,9 +165,9 @@ struct GatewaySettings: View {
 
     @ViewBuilder
     private func endpointGroup(_ status: GatewayStatusInfo) -> some View {
-        SettingsGroup(title: "LLM Gateway",
-                      footer: "One OpenAI-compatible address for apps and tools on this Mac, in front of your own provider keys. Only this Mac can reach it, and only with the key. SkyDock keeps when each request ran, its model, tokens and cost, never what was said.") {
-            ToggleRow(title: "Run the gateway", subtitle: "Apps that speak the OpenAI API can use every provider below.",
+        SettingsGroup(title: "Let other apps use these models",
+                      footer: "One OpenAI-compatible address for apps and tools on this Mac, in front of your own provider keys, with the routes above. Only this Mac can reach it, and only with the key. SkyDock's own chats don't need it. SkyDock keeps when each request ran, its model, tokens and cost, never what was said.") {
+            ToggleRow(title: "Share with apps on this Mac", subtitle: "Apps that speak the OpenAI API, and agents set to sign in with SkyDock's models.",
                       isOn: Binding(get: { status.enabled }, set: { on in
                           var config = status.config
                           config.enabled = on
@@ -197,7 +206,7 @@ struct GatewaySettings: View {
     @ViewBuilder
     private func providersGroup(_ status: GatewayStatusInfo) -> some View {
         SettingsGroup(title: "Providers",
-                      footer: "One key per provider, in your Keychain. Anthropic, OpenAI and Gemini share the key your agents use. When a provider is busy, at one of your limits, or down, requests move to the next one in their route before any text arrives.") {
+                      footer: "Chat with these models in SkyDock: Quick Ask, and New Chat in the Agents window. One key per provider, in your Keychain; Anthropic, OpenAI and Gemini share the key your agents use. When a provider is busy, at one of your limits, out of credits or down, requests move to the next one in their route before any text arrives.") {
             if status.providers.isEmpty {
                 Text("Add the providers you have accounts with, or a local server such as Ollama.")
                     .foregroundStyle(.secondary)
@@ -247,6 +256,8 @@ struct GatewaySettings: View {
             }))
             .toggleStyle(.switch).labelsHidden()
             Menu {
+                Button("Choose Default Model…") { choosingModel = provider }
+                    .disabled(provider.models.count < 2)
                 Button("Edit…") { editingProvider = config.provider(provider.id) }
                 Button(provider.keySet ? "Change API Key…" : "Add API Key…") { keyProvider = provider }
                 Button("Refresh Models") { refreshModels(provider.id) }
@@ -271,7 +282,7 @@ struct GatewaySettings: View {
     @ViewBuilder
     private func routesGroup(_ status: GatewayStatusInfo) -> some View {
         SettingsGroup(title: "Routes",
-                      footer: "Ask for skydock/<name> and the gateway tries its models in order. skydock/auto (every provider's default model) and skydock/local (only this Mac) work without a route. Apps can also ask for provider/model directly.") {
+                      footer: "Ask for skydock/<name> and SkyDock tries its models in order. skydock/auto (every provider's default model) and skydock/local (only this Mac) work without a route. Apps can also ask for provider/model directly.") {
             ForEach(status.config.routes, id: \.name) { route in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -304,8 +315,8 @@ struct GatewaySettings: View {
     private func activityGroup(_ status: GatewayStatusInfo) -> some View {
         SettingsGroup(title: "Recent requests", footer: recent.isEmpty ? nil : "~ marks counts SkyDock estimated because the provider didn't report them.") {
             if recent.isEmpty {
-                Text(status.running ? "No requests yet. Point an app at the base URL with the API key above."
-                                    : "Requests show here once the gateway runs.")
+                Text(status.running ? "No requests yet. Chat with a model in SkyDock, or point an app at the base URL with the API key above."
+                                    : "No requests yet. Chat with a model in SkyDock to see them here.")
                     .foregroundStyle(.secondary)
                 if status.running, let url = status.url {
                     CopyRow(title: "Try it", value: "curl \(url)/chat/completions -H \"Authorization: Bearer $SKYDOCK_KEY\" "
@@ -429,7 +440,7 @@ struct GatewaySettings: View {
                 apply(value)
                 then?()
             case let .failure(error):
-                hub.reportError("Couldn't save the gateway settings", error)
+                hub.reportError("Couldn't save the model settings", error)
                 load()
             }
         }
@@ -520,6 +531,13 @@ struct GatewaySettings: View {
         }
     }
 
+    /// Makes `model` the provider's default: the first of its models.
+    private func setDefaultModel(_ id: String, _ model: String) {
+        guard var provider = status?.config.provider(id) else { return }
+        provider.models = [model] + provider.models.filter { $0 != model }
+        saveProvider(provider)
+    }
+
     private func saveRoute(_ route: GatewayRoute, replacing name: String) {
         guard let status else { return }
         var config = status.config
@@ -583,7 +601,7 @@ private struct GatewayProviderEditor: View {
                 Section {
                     TextField("Models", text: $modelsText, prompt: Text("model-a, model-b"), axis: .vertical)
                         .lineLimit(1...4)
-                    Text("The first is the default. Refresh Models fills this in from the provider.")
+                    Text("The first is the default; Choose Default Model… in the provider's menu picks one from a list. Refresh Models fills this in from the provider.")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
                     Text("Models")
@@ -843,5 +861,66 @@ private struct GatewayRouteEditor: View {
 
     private var built: GatewayRoute {
         GatewayRoute(name: route.name.trimmingCharacters(in: .whitespaces).lowercased(), targets: route.targets)
+    }
+}
+
+/// Picks a provider's default model from its list, which can run to hundreds (OpenRouter).
+private struct DefaultModelPicker: View {
+    let provider: GatewayProviderInfo
+    let done: (String?) -> Void
+    @State private var query = ""
+    @State private var selection: String?
+
+    private var matches: [String] {
+        let words = query.lowercased().split(separator: " ")
+        guard !words.isEmpty else { return provider.models }
+        return provider.models.filter { model in
+            let name = model.lowercased()
+            return words.allSatisfy { name.contains($0) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                GatewayProviderMark(preset: provider.preset, isLocal: provider.isLocal, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Default Model").font(.title2.weight(.semibold))
+                    Text("\(provider.name) · \(provider.models.count) models").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            TextField("Search models", text: $query, prompt: Text(provider.preset == "openrouter" ? "Search, e.g. free or claude" : "Search"))
+                .textFieldStyle(.roundedBorder)
+            List(matches, id: \.self, selection: $selection) { model in
+                HStack {
+                    Text(model).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    if model == provider.models.first {
+                        Text("Default").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .tag(model)
+            }
+            .listStyle(.bordered(alternatesRowBackgrounds: true))
+            .frame(minHeight: 260)
+            .overlay {
+                if matches.isEmpty { Text("No models match.").foregroundStyle(.secondary) }
+            }
+            if provider.preset == "openrouter" {
+                Text("Models ending in “:free” need no credits. openrouter/auto picks a model for each request.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { done(nil) }
+                    .keyboardShortcut(.cancelAction)
+                Button("Make Default") { done(selection) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selection == nil || selection == provider.models.first)
+            }
+        }
+        .padding(20)
+        .frame(width: 460, height: 480)
+        .onAppear { selection = provider.models.first }
     }
 }

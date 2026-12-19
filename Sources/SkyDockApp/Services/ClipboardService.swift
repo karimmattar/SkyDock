@@ -352,7 +352,7 @@ final class ClipboardService: ObservableObject {
         let limit = settings.prefs.clipboardStorageLimitMB
         activities.post(Banner(key: "clipboard", leading: .symbol("externaldrive.fill.badge.exclamationmark", .warning),
                                title: "Clipboard history is full",
-                               body: "This copy wasn't saved: history is at its \(limit) MB limit. Delete items, or change what happens in Settings → Clipboard.",
+                               body: "This copy wasn't saved: history is at its \(limit) MB limit. Delete items, or change what happens in Settings → Features → Clipboard History.",
                                style: .warning, duration: 6))
     }
 
@@ -443,7 +443,7 @@ final class ClipboardService: ObservableObject {
         case let .refusedLimit(limit):
             activities.post(Banner(key: "clipboard", leading: .symbol("pin.fill", .warning),
                                    title: "\(limit) items are already pinned",
-                                   body: "Unpin one first, or raise the limit in Settings → Clipboard.", style: .warning, duration: 5))
+                                   body: "Unpin one first, or raise the limit in Settings → Features → Clipboard History.", style: .warning, duration: 5))
             return
         case .notFound:
             return

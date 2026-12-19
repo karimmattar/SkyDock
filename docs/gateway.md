@@ -1,4 +1,4 @@
-# LLM Gateway
+# Models and the LLM Gateway
 
 One address on your Mac, in front of your own AI provider accounts. Point any app, script or
 tool that speaks the OpenAI or Anthropic API at it, Claude Code and Codex included, and it can use every
@@ -11,17 +11,21 @@ next one.
 - Limits and budgets per provider, so a script can't run up a bill or burn a free tier.
 - Works with local models (Ollama, LM Studio) too, and `skydock/local` keeps a request on your Mac.
 
-The gateway runs in SkyDock's agent service, so turn on the [Agent Hub](agent-hub.md) first.
-Its address is off until you turn it on in **Settings → AI → Gateway**. SkyDock's own
-[chats with a model](agent-hub.md#start-a-chat) (no folder) use your providers, routes and
-limits either way, without the address or its key.
+In SkyDock this is **Settings → AI → Models**: your providers, their keys and default models,
+routes and limits. SkyDock's own [chats with a model](agent-hub.md#start-a-chat) (no folder) and
+Quick Ask use them directly. The gateway is the same models shared with other apps, through an
+address that's off until you switch on **Share with apps on this Mac** under **Let other apps
+use these models**. Models run in SkyDock's agent service, so turn on the
+[Agent Hub](agent-hub.md) (**Run agents from SkyDock**) first.
 
-<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, LLM Gateway page: the gateway switch, base URL, key and port, and the first providers"></p>
+<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, AI page, Models: providers and routes"></p>
 
 ## Set it up
 
-1. Open **Settings → AI → Gateway** and switch on **Run the gateway**.
-2. **Add Provider** and pick yours. Paste its API key when asked; SkyDock lists its models.
+1. Open **Settings → AI → Models**, click **Add Provider** and pick yours. Paste its API key
+   when asked; SkyDock lists its models. To pick the model it uses by default, choose **Choose
+   Default Model…** from the provider's **⋯** menu and search the list.
+2. Under **Let other apps use these models**, switch on **Share with apps on this Mac**.
 3. Copy the **Base URL** (`http://127.0.0.1:4141/v1`) and the **API key** into your app.
 
 In Terminal:
@@ -112,7 +116,8 @@ doesn't pool accounts or rotate keys to get around a provider's limits.
 Model names aren't built into SkyDock: **Refresh Models** asks the provider for its current
 list, and the first model is the provider's default. OpenRouter lists its newest model first,
 so for OpenRouter SkyDock starts with its Auto router (`openrouter/auto`) instead. To change the
-default, move another model to the front of the list in **Edit…**.
+default, choose **Choose Default Model…** from the provider's **⋯** menu and search for the
+model (on OpenRouter, `free` finds the models that need no credits).
 
 ## Choosing a model
 
@@ -159,7 +164,7 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 
 ## Usage
 
-**Settings → AI → Gateway → Usage** shows what went through the gateway in the last 24 hours, 7
+**Settings → AI → Models → Usage** shows what went through the gateway in the last 24 hours, 7
 days or 30 days: requests (and how many failed), tokens in and out, cost, and speed (time to
 the first token and tokens a second). A bar for each hour or day shows when, and each provider
 gets a line, with its models when you hover it. It counts everything: apps using the address,

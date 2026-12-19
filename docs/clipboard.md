@@ -87,7 +87,7 @@ Click a tool to see the result. Then click **Copy Result** to copy it, or **Back
 
 ## Storage
 
-History keeps to three limits, all in **Settings → Clipboard → Storage**:
+History keeps to three limits, all in **Settings → Features → Clipboard History → Storage**:
 
 - **Storage limit**: 500 MB for everything together, pinned items included.
 - **Pinned items**: up to 50.
@@ -103,7 +103,7 @@ deleted to make room.
 
 <p align="center"><img src="images/settings-clipboard.png" width="680" alt="SkyDock Settings, Clipboard page"></p>
 
-In **Settings → Clipboard**:
+In **Settings → Features → Clipboard History**:
 
 | Setting | Default |
 |---|---|

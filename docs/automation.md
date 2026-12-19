@@ -71,7 +71,7 @@ longer than 10 seconds finishes. The banner shows whether it worked, how long it
 | bash | `eval "$(skydock shell-init bash)"` | `~/.bashrc` |
 | fish | `skydock shell-init fish \| source` | `~/.config/fish/config.fish` |
 
-**Settings → Developer** shows the line for your shell, with a **Copy** button.
+**Settings → Features → Developer Tools** shows the line for your shell, with a **Copy** button.
 
 - **Nothing pops up while you're looking at the terminal.** You only hear back when you've
   switched away. To change that, turn off **Only notify when the terminal isn't focused**.
@@ -114,7 +114,7 @@ skydock usage --json                   # for scripts and dashboards
 `skydock usage` reads Claude Code's and Codex's logs on this Mac directly, so it works even when
 SkyDock isn't running. [More about AI usage →](ai-agents.md#usage-and-limits)
 
-To follow coding agents you run in a terminal, turn on their hooks in Settings → AI → Terminal, or:
+To follow coding agents you run in a terminal, turn on their hooks in Settings → AI → Agents → Terminal, or:
 
 ```sh
 skydock install-hooks claude           # or codex, gemini, all

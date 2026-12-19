@@ -32,7 +32,7 @@ SkyDock shows only your own processes.
 <p align="center"><img src="images/banner-dev-server.png" width="520" alt="Node.js on :5173 banner with an Open button"></p>
 
 Start a dev server and a banner offers to **Open** it. Turn this off with **Announce new dev
-servers** in **Settings → Developer**.
+servers** in **Settings → Features → Developer Tools**.
 
 ## SSH hosts
 
@@ -56,14 +56,14 @@ going dark.
 
   <p align="center"><img src="images/activity-keep-awake.png" width="520" alt="Keeping awake, with a countdown"></p>
 
-- **Keep the display on too** is on by default. Turn it off in **Settings → Developer** to let
+- **Keep the display on too** is on by default. Turn it off in **Settings → Features → Developer Tools** to let
   the screen sleep while your Mac keeps working. The change applies the next time you turn
   Keep Awake on.
 - Keep Awake ends when you quit SkyDock.
 
 ## Settings
 
-In **Settings → Developer**:
+In **Settings → Features → Developer Tools**:
 
 | Setting | Default |
 |---|---|

@@ -20,8 +20,8 @@ SkyDock turns your notch into a live island that changes with what you're doing.
 ## Open and close it
 
 - **Hover** over the notch. It opens after a short pause; you can change the pause in
-  **Settings → Island Behavior**. Move the pointer away and it closes.
-- **Prefer clicking?** Turn off **Open on hover** in **Settings → Island Behavior**, then
+  **Settings → Island**. Move the pointer away and it closes.
+- **Prefer clicking?** Turn off **Open on hover** in **Settings → Island**, then
   click the notch to open it.
 - **From the keyboard:** <kbd>⌃⌥Space</kbd> opens or closes the island from any app. You can
   change it in **Settings → Shortcuts**.
@@ -43,8 +43,9 @@ telling you it's about to open.
 
 ## Get around
 
-- **Tabs** run along the top: **Home, Shelf, Clipboard, Dev, Agents, Timer, System, Actions,
-  Notes** and **Mirror**. Click one to switch.
+- **Tabs** run along the top, one for each feature that's on. A new install starts with **Home,
+  Shelf, Clipboard, Agents** and **Timer**; **Dev, System, Actions, Notes** and **Mirror** come
+  with their features in **Settings → Features**. Click a tab to switch.
 - **When you opened the island with <kbd>⌃⌥Space</kbd>, or clicked in it**, press
   <kbd>⌘1</kbd>…<kbd>⌘9</kbd> to switch tabs (<kbd>⌘0</kbd> for the tenth), <kbd>⌘,</kbd> for
   Settings and <kbd>Esc</kbd> or <kbd>⌘W</kbd> to close. Opened by hovering, the app you're in
@@ -53,9 +54,10 @@ telling you it's about to open.
   chat needs you (a dot while agents work), a colored dot on Timer while a timer runs, and a
   gray dot on Shelf while files are parked there. VoiceOver reads what each one means.
 
-Choose which tabs you see, and their order, in **Settings → Tabs**. Hidden tabs keep working
-in the background; for example, the clipboard keeps recording. Choose the tab the island
-opens to in **Settings → Island Behavior**.
+A tab comes and goes with its feature: switch features on and off in **Settings → Features**.
+To hide a tab but keep its feature working (the clipboard keeps recording, for example), click
+the feature and switch off its tab under **In the island**. Reorder tabs, and choose the tab the
+island opens to, in **Settings → Island**.
 
 ## Live activities and banners
 
@@ -67,9 +69,9 @@ one, and a small gray dot tells you there's more.
 
 ## Size, color and motion
 
-In **Settings → Appearance** you can choose:
+In **Settings → Island** you can choose:
 
-- **Expanded size**: Compact, Regular or Large.
+- **Size when open**: Compact, Regular or Large.
 - **Animation**: Bouncy, Smooth or Snappy.
 - **Drop shadow**.
 
@@ -101,7 +103,7 @@ Live activities appear there just as they do around a real notch.
 </p>
 
 In
-**Settings → General → Displays**:
+**Settings → Island → Displays**:
 
 - **Show the island on**: **Built-in display** (the default), **Main display** or **All
   displays**. With the lid closed, SkyDock moves to your main display.

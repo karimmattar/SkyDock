@@ -87,7 +87,7 @@ public enum AuthSource: String, Codable, CaseIterable, Identifiable, Sendable {
         case .auto: return "API key if saved, else my sign-in"
         case .subscription: return "My subscription sign-in"
         case .apiKey: return "API key"
-        case .gateway: return "SkyDock gateway"
+        case .gateway: return "SkyDock's models"
         }
     }
 

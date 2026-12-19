@@ -32,7 +32,7 @@ SkyDock is built to keep your information on your Mac.
 
 ## What SkyDock keeps
 
-**Settings → Storage** lists everything, with sizes and a **Show in Finder** button.
+**Settings → Privacy & Data** lists everything, with sizes and a **Show in Finder** button.
 
 | What | Where |
 |---|---|
@@ -46,14 +46,14 @@ SkyDock is built to keep your information on your Mac.
 It also lists anything SkyDock added to your Mac:
 - Open at Login.
 - The `skydock` command.
-- Coding-agent hooks you turned on in Settings → AI → Terminal, and their backups.
+- Coding-agent hooks you turned on in Settings → AI → Agents → Terminal, and their backups.
 - Shell lines for long-command alerts.
 
-<p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>
+<p align="center"><img src="images/settings-privacy.png" width="680" alt="SkyDock Settings, Privacy & Data page"></p>
 
 ## Move your settings to another Mac
 
-1. On your current Mac, open **Settings → Storage** and click **Export…**.
+1. On your current Mac, open **Settings → Privacy & Data** and click **Export…**.
 2. On the new Mac, click **Import…** and choose the file.
 
 If the file adds Quick Actions, SkyDock lists them and asks before adding any. Only the
@@ -61,14 +61,14 @@ settings move; clipboard history, the Shelf and Notes stay where they are.
 
 ## Start fresh
 
-In **Settings → Storage**, click **Erase…** next to **Erase All Data**. It removes everything
+In **Settings → Privacy & Data**, click **Erase…** next to **Erase All Data**. It removes everything
 SkyDock stored and added, then restarts it as if it were newly installed.
 
 ## Uninstall SkyDock
 
 The thorough way, which leaves nothing behind:
 
-1. Open **Settings → Storage**.
+1. Open **Settings → Privacy & Data**.
 2. Next to **Uninstall SkyDock**, click **Uninstall…**.
 3. Read the list of what will be removed, then click **Uninstall**.
 

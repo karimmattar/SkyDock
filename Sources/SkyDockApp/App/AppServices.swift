@@ -48,7 +48,7 @@ final class AppServices: ObservableObject {
     /// Number of menus currently tracking (open menus keep the island from collapsing).
     private(set) var menuTrackingDepth = 0
 
-    var openSettingsHandler: ((SettingsSection?) -> Void)?
+    var openSettingsHandler: ((SettingsSection?, FeatureArea?) -> Void)?
     var showOnboardingHandler: (() -> Void)?
 
     init(settings: SettingsStore = SettingsStore()) {
@@ -367,14 +367,20 @@ final class AppServices: ObservableObject {
 
     func openSettings(_ section: SettingsSection? = nil) {
         dock.collapse()
-        openSettingsHandler?(section)
+        openSettingsHandler?(section, nil)
     }
 
-    /// Shows the uninstall (or erase) confirmation in Settings → Storage. Nothing is removed
+    /// Opens Settings → Features at a feature's options.
+    func openSettings(feature: FeatureArea) {
+        dock.collapse()
+        openSettingsHandler?(.features, feature)
+    }
+
+    /// Shows the uninstall (or erase) confirmation in Settings → Privacy & Data. Nothing is removed
     /// until the person confirms there.
     func requestUninstall(_ mode: UninstallService.Mode) {
         uninstaller.pendingRequest = mode
-        openSettings(.storage)
+        openSettings(.privacy)
     }
 
     func showOnboarding() {

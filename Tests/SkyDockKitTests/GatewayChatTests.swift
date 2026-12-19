@@ -128,7 +128,7 @@ private func sse(_ json: String) -> String { "data: \(json)\n\n" }
         #expect(GatewayChat.stopReason("length") == "max_tokens")
         #expect(GatewayChat.stopReason("stop") == "end_turn")
         #expect(GatewayChat.errorMessage(status: 429, body: Data(#"{"error":{"message":"All busy"}}"#.utf8)) == "All busy")
-        #expect(GatewayChat.errorMessage(status: 500, body: Data()) == "The gateway answered 500.")
+        #expect(GatewayChat.errorMessage(status: 500, body: Data()) == "The model's provider answered 500.")
     }
 
     @Test func saysWhatToDoWhenCreditsRunOut() {

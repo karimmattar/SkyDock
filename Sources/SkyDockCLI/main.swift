@@ -33,7 +33,7 @@ USAGE
   skydock install-hooks <agent|all> [--uninstall] [--dry-run]
                                                     Follow agents in the notch: claude, codex, gemini,
                                                     copilot, qwen, droid, antigravity, cursor,
-                                                    windsurf (also in Settings → AI → Terminal)
+                                                    windsurf (also in Settings → AI → Agents → Terminal)
   skydock cowork-plugin [--output PATH]             Make the plugin that shows Claude's Cowork tasks in
                                                     the notch (upload it in Claude → Customize → Plugins)
   skydock shell-init <zsh|bash|fish>                Notify when long commands finish

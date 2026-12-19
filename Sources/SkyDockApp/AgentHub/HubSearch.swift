@@ -59,7 +59,7 @@ struct HubSearchSheet: View {
                  shortcut: services.settings.prefs.quickAskHotkeyEnabled ? services.settings.prefs.quickAskHotkey.displayString : nil) {
                 services.showQuickAsk()
             },
-            Item(id: "gateway", title: "LLM Gateway Settings", detail: "Providers, keys, routes and limits", symbol: "point.3.connected.trianglepath.dotted") {
+            Item(id: "gateway", title: "Model Settings", detail: "Providers, keys, default models, routes and limits", symbol: "point.3.connected.trianglepath.dotted") {
                 services.openSettings(.gateway)
             },
             Item(id: "hub-settings", title: "Agent Settings", detail: "Agents, sign-in, approvals and automations", symbol: "gearshape") {

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-// Permission rows shared by Settings → Permissions and the welcome tour, so both use the same
+// Permission rows shared by Settings → Privacy & Data and the welcome tour, so both use the same
 // words, the same status and the same way of asking.
 
 extension PermissionKind {

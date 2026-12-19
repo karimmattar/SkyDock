@@ -315,12 +315,12 @@ public final class Daemon: @unchecked Sendable {
             // Model requests go to SkyDock's gateway with its key: no provider key, no sign-in.
             let who = purpose == .automation ? "automations" : "chats"
             guard gateway.isRunning else {
-                throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) use the SkyDock gateway, "
-                                             + "but its address is off. Turn it on in Settings → AI → Gateway, or pick another sign-in.")
+                throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) sign in with SkyDock's models, "
+                                             + "but sharing them with apps is off. Turn on “Share with apps on this Mac” in Settings → AI → Models, or pick another sign-in.")
             }
             guard let routed = profile.gatewayLaunch(origin: "http://127.0.0.1:\(gateway.port)", token: gateway.token,
                                                      model: settings?.gatewayModel) else {
-                throw AgentError.invalid("\(provider.agentName) can't use the SkyDock gateway yet. Pick another sign-in.")
+                throw AgentError.invalid("\(provider.agentName) can't sign in with SkyDock's models yet. Pick another sign-in.")
             }
             apiKey = nil
             for name in Self.apiKeyVariables + Self.gatewayVariables { env.removeValue(forKey: name) }
@@ -859,7 +859,7 @@ public final class Daemon: @unchecked Sendable {
             var settings = try (params["settings"] ?? params).decode(ProviderSettings.self)
             if [settings.chatAuth, settings.automationAuth].contains(.gateway),
                !ProviderCatalog.profile(for: settings.provider).supportsGateway {
-                throw AgentError.invalid("\(settings.provider.agentName) can't use the SkyDock gateway yet.")
+                throw AgentError.invalid("\(settings.provider.agentName) can't sign in with SkyDock's models yet.")
             }
             settings.gatewayModel = settings.gatewayModel?.trimmingCharacters(in: .whitespacesAndNewlines)
             if settings.gatewayModel?.isEmpty == true { settings.gatewayModel = nil }

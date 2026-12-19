@@ -119,7 +119,7 @@ first chip under the box, and press **↵**.
 
 - **A model through your [LLM Gateway](gateway.md)** (`Auto`, a route such as `smart`, or any
   provider's model): a chat with **no folder**, for questions, writing and explanations. It
-  uses the providers, keys, routes and limits in **Settings → AI → Gateway**, whether or not the
+  uses the providers, keys, routes and limits in **Settings → AI → Models**, whether or not the
   gateway's own address is switched on. Attach images or text files to ask about them. These
   chats are listed under **No folder**. By default they have no tools; to give one tools, see
   [Tools in chats with a model](#tools-in-chats-with-a-model).

@@ -50,7 +50,7 @@ Other ways to add files:
 
 ## Turn it on
 
-The Shelf is on by default. You can hide its tab in **Settings → Tabs**, but drag-to-notch
+The Shelf is on by default. You can hide its tab in **Settings → Features → File Shelf**, but drag-to-notch
 only opens the Shelf while its tab is visible.
 
 ## Permissions

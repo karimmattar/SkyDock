@@ -42,7 +42,7 @@ final class CameraService: ObservableObject {
         }
     }
 
-    /// Asks for camera access without turning the camera on (used by Settings → Permissions).
+    /// Asks for camera access without turning the camera on (used by Settings → Privacy & Data).
     func requestAccess(completion: @escaping (Bool) -> Void = { _ in }) {
         guard AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined else {
             completion(AVCaptureDevice.authorizationStatus(for: .video) == .authorized)

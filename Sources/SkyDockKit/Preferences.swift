@@ -284,6 +284,15 @@ public struct Preferences: Codable, Equatable {
 
     public init() {}
 
+    /// What a new install starts with: the Essentials features, so the island opens with a
+    /// few tabs rather than all of them. `Preferences()` has every feature on, which is also
+    /// what settings saved before Essentials existed decode to, so existing setups don't change.
+    public static var newInstall: Preferences {
+        var prefs = Preferences()
+        FeaturePreset.essentials.apply(to: &prefs)
+        return prefs
+    }
+
     // MARK: Derived
 
     /// Visible tabs in user order, guaranteeing at least one.

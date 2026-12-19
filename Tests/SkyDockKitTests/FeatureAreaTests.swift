@@ -1,11 +1,30 @@
+import Foundation
 import Testing
 @testable import SkyDockKit
 
 @Suite struct FeatureAreaTests {
-    @Test func aNewInstallHasEverythingOn() {
+    @Test func savedSettingsWithoutTheseKeysHaveEverythingOn() {
+        // Settings saved before Essentials decode to these defaults, so existing setups keep
+        // every feature they had.
         let prefs = Preferences()
         #expect(FeatureArea.enabled(in: prefs) == Set(FeatureArea.allCases))
         #expect(FeaturePreset.matching(prefs) == .everything)
+        #expect(Preferences.decode(Data("{}".utf8)) == prefs)
+    }
+
+    @Test func aNewInstallStartsWithEssentials() throws {
+        let prefs = Preferences.newInstall
+        #expect(FeaturePreset.matching(prefs) == .essentials)
+        #expect(Set(prefs.visibleTabs) == [.home, .shelf, .clipboard, .timer, .agents])
+        // The rest is off, work behind it included, and comes back with its switch.
+        #expect(!prefs.isActivityEnabled(.devServer))
+        #expect(!prefs.systemAlerts)
+        #expect(prefs.clipboardEnabled && prefs.watchDownloads && prefs.agentUsageEnabled)
+        #expect(prefs.isActivityEnabled(.hud) && prefs.isActivityEnabled(.charging))
+        // Activities that belong to no feature stay on.
+        #expect(prefs.isActivityEnabled(.notification) && prefs.isActivityEnabled(.task))
+        // And it survives a save.
+        #expect(try Preferences.decode(prefs.encoded()) == prefs)
     }
 
     @Test func switchingAnAreaOffStopsTheWorkBehindIt() {
@@ -69,16 +88,15 @@ import Testing
             #expect(FeatureArea.enabled(in: prefs) == preset.areas, "\(preset)")
             #expect(FeaturePreset.matching(prefs) == preset)
         }
-        // Light keeps nothing that watches in the background.
-        var light = Preferences()
-        FeaturePreset.light.apply(to: &light)
-        #expect(!light.clipboardEnabled && !light.agentUsageEnabled && !light.systemAlerts)
-        #expect(!light.isActivityEnabled(.devServer))
-        #expect(light.visibleTabs.contains(.home))
+        // Essentials leaves out the features that scan in the background.
+        var essentials = Preferences()
+        FeaturePreset.essentials.apply(to: &essentials)
+        #expect(!essentials.systemAlerts && !essentials.isActivityEnabled(.devServer))
+        #expect(essentials.visibleTabs.contains(.home))
 
-        // Going back from Light to Everything restores every default.
-        FeaturePreset.everything.apply(to: &light)
-        #expect(light == Preferences())
+        // Going back from Essentials to Everything restores every default.
+        FeaturePreset.everything.apply(to: &essentials)
+        #expect(essentials == Preferences())
 
         // One change after a preset makes it a custom choice.
         var custom = Preferences()
@@ -88,15 +106,16 @@ import Testing
     }
 
     @Test func aHiddenTabThatStillWorksCountsAsOn() {
-        // Settings → Tabs hides tabs but keeps their work running in the background.
+        // A feature's options can hide its tab and keep its work running in the background.
         var prefs = Preferences()
         prefs.hiddenTabs = [.clipboard, .dev, .agents, .system, .notes, .mirror]
         #expect(FeatureArea.clipboard.isOn(in: prefs))
         #expect(FeatureArea.dev.isOn(in: prefs))
         #expect(FeatureArea.agents.isOn(in: prefs))
         #expect(FeatureArea.system.isOn(in: prefs))
-        // So these choices aren't mistaken for Light, which watches nothing in the background.
-        #expect(FeaturePreset.matching(prefs) != .light)
+        // So these choices read as Developer: only Notes and Mirror, which are nothing but
+        // their tabs, went off.
+        #expect(FeaturePreset.matching(prefs) == .developer)
 
         // Off once nothing of it is left running.
         prefs.clipboardEnabled = false

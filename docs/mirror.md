@@ -24,7 +24,7 @@ The first time you open Mirror, macOS asks whether SkyDock can use the camera. C
 Clicked **Don't Allow**? Mirror shows **Camera access is off** with an **Open Privacy
 Settings** button. Click it and switch SkyDock on under **Camera**.
 
-Don't need it? Hide the tab in **Settings → Tabs**.
+Mirror is off on a new install. Switch it on or off in **Settings → Features**.
 
 ## Permissions
 

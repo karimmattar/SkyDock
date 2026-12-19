@@ -4,6 +4,30 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
 
 ## [Unreleased]
 
+### Changed
+- **Settings has seven pages instead of sixteen**: General, Island, Features, AI, Shortcuts,
+  Privacy & Data and About.
+  - **Features** has one switch per feature, the same as the welcome tour's. It turns the whole
+    feature on or off: its tab, what it shows around the notch and the work it does in the
+    background. Click a feature for its options, which now include the old Clipboard,
+    Developer, Timers and Quick Actions pages, and its own tab and live activity switches.
+  - **Island** brings together Appearance, Island Behavior, the tab order, Displays and
+    banners. Tabs, Live Activities and Storage are gone as separate pages, so each switch is
+    in one place only.
+  - **AI** has three parts: Agents, Models and Tools. Agents you run in a terminal, and the
+    notifications and usage every agent shares, are now in **Agents**, under the agents SkyDock
+    runs. The notification switches appear once instead of twice.
+  - **Check for updates automatically** is only on the About page now, not on General as well.
+- **New installs start with fewer tabs**: Home, Shelf, Clipboard, Timer and Agents (the new
+  **Essentials** set in the welcome tour). Developer Tools, Quick Actions, System Monitor,
+  Notes and Mirror are a switch away in **Settings → Features**. Existing setups don't change.
+  **Essentials** replaces the tour's **Light** set.
+- **The LLM Gateway is now called “Models” in the app.** Providers, routes and usage come
+  first. The address for other apps is under **Let other apps use these models**, off until
+  you turn on **Share with apps on this Mac**. **Choose Default Model…** in a provider's menu
+  picks its default from a searchable list, so you don't have to edit a list of hundreds of
+  OpenRouter models.
+
 ### Fixed
 - **Chats and Quick Ask with OpenRouter no longer fail on a small balance.** SkyDock's chats
   now ask for answers of up to 8,192 tokens. Without a limit, OpenRouter set aside a model's

@@ -291,7 +291,7 @@ final class LLMDriver: AgentDriver {
     }
 
     func setMode(_ chat: ChatSession, mode: String) async throws {
-        throw AgentError.invalid("Chats through the gateway have no permission modes: they ask before each tool call.")
+        throw AgentError.invalid("Chats with a model have no permission modes: they ask before each tool call.")
     }
 
     /// The model is read at each turn, so switching needs nothing more than saving it.

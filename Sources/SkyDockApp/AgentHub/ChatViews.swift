@@ -282,7 +282,7 @@ struct ChatDetailView: View {
 
     /// Under the title: the agent, the folder, what it's doing and what it has used.
     private var subtitle: String {
-        var parts = [chat.agentName, chat.hasFolder ? (chat.workspacePath as NSString).lastPathComponent : "Gateway"]
+        var parts = [chat.agentName, chat.hasFolder ? (chat.workspacePath as NSString).lastPathComponent : "No folder"]
         if waiting {
             parts.append("Needs you")
         } else if chat.status == .running {
@@ -709,8 +709,8 @@ struct EmptyChatView: View {
             Text(chat.hasFolder
                  ? "It works in \((chat.workspacePath as NSString).lastPathComponent). Describe what you want, attach files or screenshots, and approve what it asks to do."
                  : chat.mcpProfileID == nil
-                 ? "It answers through your gateway, with no folder and no tools. Attach images or text files to ask about them."
-                 : "It answers through your gateway, with no folder. It may use your profile's tools, and asks you before each call.")
+                 ? "It answers with one of your models, with no folder and no tools. Attach images or text files to ask about them."
+                 : "It answers with one of your models, with no folder. It may use your profile's tools, and asks you before each call.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

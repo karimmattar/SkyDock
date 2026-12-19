@@ -28,7 +28,7 @@ public enum Uninstaller {
                 case .webData: return "Web data"
                 case .crashReports: return "Crash reports"
                 case .agentBackups: return "Agent settings backups"
-                case .agentHub: return "Agent Hub agents, worktrees and logs"
+                case .agentHub: return "The agents SkyDock runs, their worktrees and logs"
                 }
             }
         }

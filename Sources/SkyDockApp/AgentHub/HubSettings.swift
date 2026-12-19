@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-/// Settings → AI → Agents: the agent service, providers and keys, approvals, remote (A2A) agents
-/// and automations. MCP servers, profiles and SkyDock's own MCP endpoint are AI → Tools.
+/// Settings → AI → Agents: the agent service, providers and keys, approvals, remote (A2A) agents,
+/// automations, agents in a terminal, and the notifications and usage all agents share.
+/// MCP servers, profiles and SkyDock's own MCP endpoint are AI → Tools.
 struct AgentHubSettings: View {
     @ObservedObject var hub: AgentHub
     @EnvironmentObject var settings: SettingsStore
@@ -12,7 +13,7 @@ struct AgentHubSettings: View {
 
     var body: some View {
         SettingsPage {
-            SettingsGroup(title: "Agent Hub",
+            SettingsGroup(title: "Agents in SkyDock",
                           footer: "SkyDock runs Claude, GPT (Codex), Gemini and Antigravity for you in a background service, so chats and automations keep going when SkyDock restarts. Chats stay on this Mac, and API keys in your Keychain.") {
                 ToggleRow(title: "Run agents from SkyDock",
                           subtitle: "Chats and automations in the Agents tab, approvals in the notch.",
@@ -32,8 +33,6 @@ struct AgentHubSettings: View {
                 SettingsGroup(title: "Approvals",
                               footer: "While the approval card shows: ⌘↵ Allow Once, ⇧⌘↵ Allow for the rest of the chat, ⌘⌫ Deny. Allow works only after the card has been up for a moment, so a shortcut meant for another app can't approve something you haven't seen.") {
                     ToggleRow(title: "Answer with keyboard shortcuts", isOn: $settings.prefs.permissionHotkeysEnabled)
-                    ToggleRow(title: "Alert when an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
-                    ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
                 }
                 RemoteAgentsGroups(hub: hub)
                 SettingsGroup(title: "Automations") {
@@ -43,11 +42,14 @@ struct AgentHubSettings: View {
                     }
                 }
             }
+            // Agents in a terminal report through their hooks, so they don't need the hub.
+            TerminalAgentGroups(agents: services.agents)
         }
-        .confirmationDialog("Turn off the Agent Hub?", isPresented: $confirmTurnOff) {
+        .onAppear { services.agents.refreshInstallState() }
+        .confirmationDialog("Stop running agents from SkyDock?", isPresented: $confirmTurnOff) {
             Button("Stop Agents and Turn Off", role: .destructive) { settings.prefs.agentHubEnabled = false }
         } message: {
-            Text("Agents are working right now. Turning the hub off stops them.")
+            Text("Agents are working right now. Turning this off stops them.")
         }
     }
 }
@@ -66,7 +68,7 @@ struct AIToolsSettings: View {
             } else {
                 SettingsGroup(title: "Tools",
                               footer: "MCP servers give agents and chats with a model tools, such as a browser, a database or your issue tracker. They run in the agent service.") {
-                    SettingRow(title: "The Agent Hub is off", subtitle: "Turn it on in Agents to add MCP servers.") {
+                    SettingRow(title: "Agents are off", subtitle: "Turn on “Run agents from SkyDock” in Agents to add MCP servers.") {
                         Button("Agents") { services.openSettings(.agentHub) }
                     }
                 }
@@ -324,15 +326,15 @@ private struct ProviderRow: View {
                 .help("For example, keep chats on your plan and bill unattended automations to the API key")
             }
             if settings.usesGateway {
-                Picker("Gateway model", selection: gatewayModel) {
+                Picker("SkyDock model", selection: gatewayModel) {
                     Text("\(provider.agentName)'s own models").tag("")
                     if !gatewayModels.isEmpty { Divider() }
                     ForEach(gatewayModels) { option in Text(option.name).tag(option.id) }
                 }
-                .help("Every model \(provider.agentName) asks for goes here. Its own models go to the gateway providers that list them.")
+                .help("Every model \(provider.agentName) asks for goes here. Its own models go to the providers in Models that list them.")
                 .padding(.leading, 26)
                 if let gateway, !gateway.running {
-                    StatusNote(text: "The gateway's address is off, so these runs can't start. Turn it on in Settings → AI → Gateway.")
+                    StatusNote(text: "Sharing models with apps is off, so these runs can't start. Turn on “Share with apps on this Mac” in Settings → AI → Models.")
                         .font(.caption)
                         .padding(.leading, 26)
                 }

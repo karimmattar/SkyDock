@@ -282,7 +282,7 @@ public enum GatewayChat {
     public static func errorMessage(status: Int, body: Data) -> String {
         let detail = GatewayOpenAI.errorMessage(body).map { String($0.prefix(600)) }
         switch status {
-        case 404 where detail == nil: return "The gateway has no model by that name. Choose another model."
+        case 404 where detail == nil: return "There's no model by that name. Choose another model."
         case 402:
             // The provider's own words say how much it can afford; add what the person can do.
             var message = (detail ?? "The provider needs more credits for this model.")
@@ -291,7 +291,7 @@ public enum GatewayChat {
                 message += " On OpenRouter, models whose names end in “:free” need no credits."
             }
             return message
-        default: return detail ?? "The gateway answered \(status)."
+        default: return detail ?? "The model's provider answered \(status)."
         }
     }
 

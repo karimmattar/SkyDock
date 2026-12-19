@@ -4,7 +4,7 @@ SkyDock works without any permission. Each one is **optional** and unlocks one t
 grant any of them, or take them back, whenever you like.
 
 <p align="center">
-  <img src="images/settings-permissions.png" width="680" alt="SkyDock Settings, Permissions page">
+  <img src="images/settings-privacy.png" width="680" alt="SkyDock Settings, Privacy & Data page, with each permission">
 </p>
 
 ## At a glance
@@ -21,7 +21,7 @@ grant any of them, or take them back, whenever you like.
 SkyDock never asks for Full Disk Access, Microphone, Location, Contacts or Input Monitoring. It
 doesn't use Notification Center either: everything it tells you appears in the island.
 
-**Know what each permission is for.** Under each permission, **Settings → Permissions** lists
+**Know what each permission is for.** Under each permission, **Settings → Privacy & Data** lists
 the features you have turned on that use it. If nothing you use needs a permission any more,
 SkyDock says so and offers to open System Settings, so you can switch it off.
 
@@ -29,7 +29,7 @@ SkyDock says so and offers to open System Settings, so you can switch it off.
 
 You can do it any of these ways:
 
-- **Settings → Permissions**: click **Allow…** next to the permission. macOS shows its usual
+- **Settings → Privacy & Data**: click **Allow…** next to the permission. macOS shows its usual
   prompt, or, for Accessibility, opens System Settings for you. Once it's on, the button turns
   into a green checkmark and **Allowed**.
 - **The welcome tour**: the permissions step lists only what the features you chose need. Click
@@ -51,7 +51,7 @@ You can do it any of these ways:
 
 ### Said "Don't Allow" earlier?
 
-macOS asks only once. **Settings → Permissions** then shows **Open System Settings** in place of
+macOS asks only once. **Settings → Privacy & Data** then shows **Open System Settings** in place of
 **Allow…**. To change your mind, turn it on yourself:
 
 1. Click **Open System Settings**, or open **System Settings → Privacy & Security**.
@@ -65,12 +65,12 @@ If you turned Calendars down, the Home tab also shows an **Open System Settings*
 
 macOS remembers Accessibility, Screen Recording and Automation for the exact copy of SkyDock
 you allowed. After an update, it may treat the new copy as a different app: System Settings
-still shows SkyDock switched on, while **Settings → Permissions** shows **Allow…**.
+still shows SkyDock switched on, while **Settings → Privacy & Data** shows **Allow…**.
 
 SkyDock clears its own old entries the first time it opens after an update, so you only need
 to allow them again:
 
-1. **Accessibility** and **Screen Recording**: click **Allow…** in **Settings → Permissions**,
+1. **Accessibility** and **Screen Recording**: click **Allow…** in **Settings → Privacy & Data**,
    then switch SkyDock on in System Settings.
 2. **Automation**: use the action again, for example **Empty Trash**. macOS asks, and you
    click **Allow**.
@@ -86,7 +86,7 @@ tccutil reset AppleEvents app.skydock.SkyDock
 ## Take a permission back
 
 Open **System Settings → Privacy & Security**, choose the permission and switch SkyDock off.
-SkyDock keeps working, and only the related feature goes quiet. **Settings → Permissions**
+SkyDock keeps working, and only the related feature goes quiet. **Settings → Privacy & Data**
 shows the current state, and updates as soon as you come back to SkyDock.
 
 Uninstalling SkyDock from its Settings resets all of its permissions for you

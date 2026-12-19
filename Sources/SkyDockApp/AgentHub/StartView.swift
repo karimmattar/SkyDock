@@ -104,11 +104,11 @@ struct HubStartView: View {
         switch target {
         case let .gateway(id):
             if gateway != nil, gatewayModels.isEmpty {
-                return "Add a provider in Settings → AI → Gateway to chat with a model."
+                return "Add a provider in Settings → AI → Models to chat with a model."
             }
             let first = gateway.flatMap { GatewayChat.firstProvider(forModel: id, in: $0.config)?.name }
             let tools = toolProfile.map { "tools from \($0.name), and asks you before each call" } ?? "no tools"
-            return "\(targetName) answers through your gateway\(first.map { " (\($0) first)" } ?? ""). No folder, \(tools)."
+            return "\(targetName) answers with your models\(first.map { " (\($0) first)" } ?? ""). No folder, \(tools)."
         case let .agent(provider):
             guard !folder.isEmpty else { return "Choose the folder \(provider.displayName) works in." }
             let project = hub.project(for: (folder as NSString).expandingTildeInPath)
@@ -167,9 +167,9 @@ struct HubStartView: View {
 
     private var targetMenu: some View {
         Menu {
-            Section("Models through your gateway") {
+            Section("Your models") {
                 if gatewayModels.isEmpty {
-                    Button("Set Up the Gateway…") { services.openSettings(.gateway) }
+                    Button("Add Models…") { services.openSettings(.gateway) }
                 } else {
                     ForEach(gatewayModels) { option in
                         Button { choose(.gateway(option.id)) } label: {

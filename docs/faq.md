@@ -48,11 +48,11 @@ Menu bar icon → **Quit SkyDock**. If you hid the icon, turn it back on first (
 - Is an app full screen? The island hides then. Press <kbd>⌃⌥Space</kbd> to open it anyway.
 - On an external display, or a Mac without a notch, the island is invisible until you move the
   pointer to the top center of the screen. Want it always there? Choose **Always visible** in
-  **Settings → General → Displays**.
-- On another screen? Check **Show the island on** in **Settings → General → Displays**.
+  **Settings → Island → Displays**.
+- On another screen? Check **Show the island on** in **Settings → Island → Displays**.
 
 **It opens when I don't want it to.**
-Raise the **Hover delay** in **Settings → Island Behavior**, or turn off **Open on hover** and
+Raise the **Hover delay** in **Settings → Island**, or turn off **Open on hover** and
 click the notch instead.
 
 **<kbd>⌘1</kbd>…<kbd>⌘9</kbd> don't switch tabs.**
@@ -70,7 +70,7 @@ Play something first, then check that **Now Playing** is on in **Settings → Li
 Activities**. Still nothing? Quit SkyDock and open it again.
 
 **My meetings don't appear.**
-- Allow **Calendars** in **Settings → Permissions**. On macOS 14 and later, choose **Full
+- Allow **Calendars** in **Settings → Privacy & Data**. On macOS 14 and later, choose **Full
   Access**.
 - Make sure the calendar is added to the macOS **Calendar** app.
 - All-day events aren't shown.
@@ -81,7 +81,7 @@ has a phone number, there's nothing to join.
 
 **The volume keys still show the macOS HUD.**
 **Replace the system HUD** needs [Accessibility](permissions.md#accessibility-step-by-step).
-Just updated SkyDock? Click **Allow…** next to Accessibility in **Settings → Permissions** and
+Just updated SkyDock? Click **Allow…** next to Accessibility in **Settings → Privacy & Data** and
 switch SkyDock on again ([why](permissions.md#switched-on-but-skydock-still-asks)).
 
 **Clicking a clipboard item doesn't paste it.**
@@ -89,7 +89,7 @@ That's on purpose by default: the item is copied, ready for <kbd>⌘V</kbd>. To 
 automatically, turn on **Paste when selecting an item** and allow Accessibility.
 
 **Where do I turn on terminal status for Claude Code, Codex or Gemini CLI?**
-In **Settings → AI → Terminal → Terminal Sessions**: one switch per agent. Each adds a small hook
+In **Settings → AI → Agents → Terminal**: one switch per agent. Each adds a small hook
 to that agent's settings file and keeps everything else in it. Sessions then show on the
 **Terminal** page of the Agents tab. [More →](ai-agents.md#follow-agents-in-your-terminal)
 
@@ -125,7 +125,7 @@ SkyDock under **System Settings → General → Login Items**, the service also 
 when you log in and comes back if it ever stops.
 
 **Copy Text from Screen or Scan QR Code does nothing.**
-Allow **Screen Recording** in **Settings → Permissions**, then quit and reopen SkyDock, as macOS
+Allow **Screen Recording** in **Settings → Privacy & Data**, then quit and reopen SkyDock, as macOS
 asks. Text in very small or blurry pictures may not be readable.
 
 **System Settings shows SkyDock switched on, but SkyDock asks again.**
@@ -148,7 +148,7 @@ Open SkyDock first. Scripts can recognize this case by its exit code, 69.
 ## Removing SkyDock
 
 **How do I uninstall SkyDock completely?**
-In **Settings → Storage**, click **Uninstall…** next to **Uninstall SkyDock**. It removes
+In **Settings → Privacy & Data**, click **Uninstall…** next to **Uninstall SkyDock**. It removes
 everything SkyDock stored and added, then moves it to the Trash. [Step by step →](privacy.md#uninstall-skydock)
 
 ## Still stuck?

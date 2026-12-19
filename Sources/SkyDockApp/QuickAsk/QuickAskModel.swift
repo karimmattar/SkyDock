@@ -145,9 +145,21 @@ final class QuickAskModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] active in
                 // Until the chat shows up in the list it counts as working.
-                if let active { self?.working = active }
+                guard let self, let active else { return }
+                let finished = self.working && !active
+                self.working = active
+                if finished { self.announceAnswer() }
             }
             .store(in: &following)
+    }
+
+    /// The answer streams into a panel that keeps focus in the question field, so VoiceOver hears
+    /// nothing unless it's told the answer is in.
+    private func announceAnswer() {
+        guard let app = NSApp, NSWorkspace.shared.isVoiceOverEnabled else { return }
+        let text = answer.text.isEmpty ? "No answer." : "Answer ready: \(QuickAsk.preview(answer.text))"
+        NSAccessibility.post(element: app, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
 
     var canCopy: Bool { !answer.text.isEmpty }

@@ -135,6 +135,10 @@ notch, and agents that work for you on a schedule.
   `skydock providers install [agent|all] [--force]` and `skydock providers auto-install on|off`.
 - `skydock chat handoff`, `skydock memory`, `skydock artifacts`, `skydock providers sign-in` and
   `skydock providers auth` in Terminal.
+- **VoiceOver in the Agent Hub.** Every icon button in chats, the context panel, routes and
+  Settings says what it does. Buttons that only appear on hover in the island (Stop, Run Now,
+  Pause, Resume, the run's output) are VoiceOver actions too, and Quick Ask reads the start of
+  its answer out when it's in.
 
 ### Changed
 - Uninstalling SkyDock, and **Erase All Data**, also stop the agent service and remove its

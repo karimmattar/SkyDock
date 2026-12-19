@@ -274,6 +274,7 @@ private struct ProviderRow: View {
                 HStack {
                     Text(status.installHint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     Button { copy(status.installHint) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless).help("Copy")
+                        .accessibilityLabel("Copy the install command")
                 }
                 .padding(.leading, 26)
             } else if let detail = status?.detail, status?.state != .ready, status?.state != .missing {

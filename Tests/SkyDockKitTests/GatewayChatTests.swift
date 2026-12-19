@@ -251,5 +251,13 @@ private func sse(_ json: String) -> String { "data: \(json)\n\n" }
         let failed = items + [TranscriptItem(id: "6", content: .error("No provider answered."))]
         #expect(QuickAsk.answer(items: failed, liveText: "").problem == "No provider answered.")
     }
-}
 
+    @Test func previewsTheAnswerAsOnePlainLine() {
+        #expect(QuickAsk.preview("## Short\n\n**Yes**, use `let`.") == "Short Yes, use let.")
+        let long = Array(repeating: "word", count: 100).joined(separator: " ")
+        let preview = QuickAsk.preview(long, limit: 20)
+        #expect(preview == "word word word word…")
+        #expect(QuickAsk.preview(String(repeating: "x", count: 30), limit: 10) == String(repeating: "x", count: 10) + "…")
+        #expect(QuickAsk.preview("") == "")
+    }
+}

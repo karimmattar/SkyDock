@@ -28,6 +28,8 @@ final class ChatTranscriptModel: ObservableObject {
     @Published private(set) var loadError: String?
     /// True when older events weren't loaded.
     @Published private(set) var truncated = false
+    /// After Show Earlier, the row that was first, to keep in view while the earlier ones load.
+    @Published private(set) var keepInView: String?
     let live = LiveOutput()
 
     var items: [TranscriptItem] { builder.items }
@@ -50,6 +52,10 @@ final class ChatTranscriptModel: ObservableObject {
     private var buffered: [SessionEvent] = []
     private var liveWork: DispatchWorkItem?
     static let pageSize = 400
+    /// The most events the agent service sends at once.
+    static let maxEvents = 2000
+    private(set) var limit = ChatTranscriptModel.pageSize
+    var canShowEarlier: Bool { truncated && limit < Self.maxEvents }
 
     init(chatID: String, hub: AgentHub) {
         self.chatID = chatID
@@ -66,7 +72,7 @@ final class ChatTranscriptModel: ObservableObject {
         loading = true
         loaded = false
         buffered = []
-        hub.call(DaemonMethod.sessionsEvents, ["id": .string(chatID), "tail": true, "limit": JSONValue(Self.pageSize)]) { [weak self] result in
+        hub.call(DaemonMethod.sessionsEvents, ["id": .string(chatID), "tail": true, "limit": JSONValue(limit)]) { [weak self] result in
             guard let self else { return }
             self.loading = false
             switch result {
@@ -78,16 +84,29 @@ final class ChatTranscriptModel: ObservableObject {
                 for event in self.buffered { builder.apply(event) }
                 self.buffered = []
                 self.builder = builder
-                self.truncated = events.count >= Self.pageSize
+                self.truncated = events.count >= self.limit
                 self.loaded = true
                 self.loadError = nil
                 self.itemsChanged()
             case let .failure(error):
                 self.loadError = AgentHub.message(for: error)
+                self.keepInView = nil
             }
         }
         refreshOptions()
     }
+
+    /// Loads more of the chat's history, up to what the agent service sends at once, keeping the
+    /// row that was first where it was.
+    func showEarlier() {
+        guard canShowEarlier, !loading else { return }
+        keepInView = rows.first { if case .item = $0 { return true } else { return false } }?.id
+        limit = min(Self.maxEvents, limit * 2)
+        load()
+    }
+
+    /// The view has scrolled back to the row it was asked to keep in view.
+    func keptInView() { keepInView = nil }
 
     /// The modes and models the chat's agent offers (they're known once its session is open),
     /// and what it has spent.
@@ -489,8 +508,15 @@ struct TranscriptView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: compact ? 10 : 18) {
                 if transcript.truncated {
-                    Text("Showing the latest \(ChatTranscriptModel.pageSize) events.")
-                        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        Text("Showing the latest \(transcript.limit) events.")
+                        if transcript.canShowEarlier {
+                            Button("Show Earlier") { transcript.showEarlier() }
+                                .buttonStyle(.link)
+                                .disabled(transcript.loading)
+                        }
+                    }
+                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
                 if let error = transcript.loadError {
                     HStack {
@@ -538,7 +564,16 @@ struct TranscriptView: View {
             scrollToEnd(proxy, animated: true)
         }
         .onChange(of: transcript.loading) { loading in
-            if !loading { DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
+            guard !loading else { return }
+            DispatchQueue.main.async {
+                if let kept = transcript.keepInView {
+                    pinned = false
+                    proxy.scrollTo(kept, anchor: .top)
+                    transcript.keptInView()
+                } else {
+                    proxy.scrollTo(Self.bottomID, anchor: .bottom)
+                }
+            }
         }
         .onAppear { DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) } }
     }
@@ -653,8 +688,12 @@ struct LiveOutputView: View {
 struct LiveMarkdown: View {
     let text: String
 
+    /// Redrawn up to twenty times a second while a reply streams: the settled part (up to the last
+    /// paragraph that can't change) comes from the cache, so only the paragraph being written is
+    /// parsed again, however long the reply gets.
     var body: some View {
-        MarkdownBlocksView(blocks: RenderedBlock.make(text))
+        let (settled, tail) = MarkdownParser.streamingSplit(text)
+        MarkdownBlocksView(blocks: (settled.isEmpty ? [] : MarkdownCache.shared.blocks(for: settled)) + RenderedBlock.make(tail))
     }
 }
 

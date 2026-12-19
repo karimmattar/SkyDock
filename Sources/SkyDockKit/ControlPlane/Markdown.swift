@@ -186,6 +186,35 @@ public enum MarkdownParser {
         return blocks
     }
 
+    /// Splits a reply that is still streaming where nothing after can change what comes before:
+    /// at a blank line outside a code fence, before a whole line that starts a new block (not a
+    /// list item or an indented line, which could join the block above). `blocks(settled) +
+    /// blocks(tail)` is always `blocks(text)`, so the settled part can be parsed once and kept
+    /// while only the tail is parsed again as words arrive.
+    public static func streamingSplit(_ text: String) -> (settled: String, tail: String) {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
+        var fence: String?
+        var sawBlank = false
+        var split = 0
+        // The last line may be half written ("1" before "1. "), so it never starts the tail.
+        for (index, line) in lines.enumerated().dropLast() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let open = fence {
+                if trimmed.hasPrefix(open), trimmed.allSatisfy({ $0 == open.first }) { fence = nil }
+                continue
+            }
+            if trimmed.isEmpty {
+                sawBlank = true
+                continue
+            }
+            if sawBlank, leadingWidth(line) < 2, listItem(String(line)) == nil { split = index }
+            sawBlank = false
+            fence = fenceMarker(trimmed)
+        }
+        guard split > 0 else { return ("", text) }
+        return (lines[..<split].joined(separator: "\n"), lines[split...].joined(separator: "\n"))
+    }
+
     // MARK: Lines
 
     private static func fenceMarker(_ trimmed: String) -> String? {

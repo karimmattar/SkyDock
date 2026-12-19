@@ -131,3 +131,30 @@ import Testing
         #expect(builder.markdown.contains("Handed over from Claude"))
     }
 }
+
+@Suite struct MarkdownStreamingTests {
+    /// Every prefix of each reply, as it would stream in, parses the same split or whole.
+    @Test func splitsAStreamingReplyWithoutChangingIt() {
+        let replies = [
+            "# Plan\n\nFirst we read the file.\n\n- one\n- two\n\n  still two\n\n3. three\n\nDone.",
+            "Here:\n\n```swift\nlet a = 1\n\nlet b = 2\n```\n\nAnd a table:\n\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\n> quoted\n\nend",
+            "Title\n=====\n\n1. a\n\n2. b\n\n---\n\n~~~\nopen fence\n\nstill code",
+        ]
+        for reply in replies {
+            for end in reply.indices {
+                let text = String(reply[..<end])
+                let (settled, tail) = MarkdownParser.streamingSplit(text)
+                #expect(MarkdownParser.blocks(settled) + MarkdownParser.blocks(tail) == MarkdownParser.blocks(text),
+                        "split \(settled.debugDescription) | \(tail.debugDescription)")
+            }
+        }
+    }
+
+    @Test func settlesAtBlankLinesBeforeNewBlocks() {
+        #expect(MarkdownParser.streamingSplit("One.\n\nTwo is com") == ("", "One.\n\nTwo is com"))
+        #expect(MarkdownParser.streamingSplit("One.\n\nTwo.\n\nThr") == ("One.\n", "Two.\n\nThr"))
+        // Not inside a fence, and not before a list item that could join the list above.
+        #expect(MarkdownParser.streamingSplit("```\na\n\nb\n```\nx").settled == "")
+        #expect(MarkdownParser.streamingSplit("- a\n\n- b\n\nc").settled == "")
+    }
+}

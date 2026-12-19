@@ -139,6 +139,9 @@ notch, and agents that work for you on a schedule.
   Settings says what it does. Buttons that only appear on hover in the island (Stop, Run Now,
   Pause, Resume, the run's output) are VoiceOver actions too, and Quick Ask reads the start of
   its answer out when it's in.
+- **Long chats stay smooth.** A long reply streams without slowing down as it grows: only the
+  paragraph being written is read again. Chats longer than the latest 400 events have
+  **Show Earlier** at the top, which loads up to 2,000 and keeps your place.
 
 ### Changed
 - Uninstalling SkyDock, and **Erase All Data**, also stop the agent service and remove its

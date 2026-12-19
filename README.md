@@ -55,6 +55,8 @@ displays without a notch, SkyDock draws a virtual one.
 | | |
 |---|---|
 | 💬 **Agent Hub** | Run **Claude, GPT (Codex), Gemini and Antigravity** from SkyDock: chats in any project folder, permission requests answered from the notch (<kbd>⌘↵</kbd> Allow Once, <kbd>⇧⌘↵</kbd> Allow Session, <kbd>⌘⌫</kbd> Deny), and automations on a schedule, a shortcut, folder changes or a webhook, each in its own git worktree. Chats survive app restarts. SkyDock installs and updates Claude Code, Codex and Gemini CLI at the versions it was tested with. Speaks ACP, MCP and A2A. [Guide →](docs/agent-hub.md) |
+| 🔀 **LLM Gateway** | One OpenAI- and Anthropic-compatible address on your Mac (`127.0.0.1:4141`) for all your AI providers: OpenAI, Anthropic, Gemini, Groq, OpenRouter, Mistral, Cerebras, DeepSeek, Ollama and LM Studio, with your own keys. Routes fall back to the next model before the first word, with per-provider limits, budgets and a usage dashboard. Claude Code, Codex, the OpenAI and Anthropic SDKs and other local apps can use it, and so can chats with no folder. [Guide →](docs/gateway.md) |
+| ⚡️ **Quick Ask** | Press <kbd>⌃⌥A</kbd> in any app to ask a model about the text you selected, then copy the answer or go on in the Agents window. [Guide →](docs/agent-hub.md#quick-ask-from-any-app) |
 | 🤖 **Terminal sessions** | Running Claude Code, Codex or Gemini CLI in a terminal? Switch each one on in Settings → AI Agents and the notch shows when it's working, needs you, or finishes, with a banner and a sound. One small hook in the agent's own settings, nothing else touched. [Guide →](docs/ai-agents.md) |
 | 📊 **AI usage & limits** | Today's tokens and their API value, a 7-day chart, Claude's 5-hour window and Codex's 5-hour and weekly limits, with a warning at 90%. Read from the agents' own local logs: no sign-in, no API key. Also `skydock usage`. |
 | 🖥 **Long-running commands** | Add one line to your shell config: when a command that took more than 10 s finishes while you're elsewhere, the notch tells you whether it succeeded and how long it took. |
@@ -88,6 +90,7 @@ covers those basics for free and adds a layer for people who live in terminals a
 | Keyboard launcher with Mac commands, sums and units | Rare | ✓ Command Bar |
 | Text and QR codes from the screen, on device | Rare | ✓ |
 | Run Claude, GPT, Gemini and Antigravity, with approvals in the notch and scheduled agents | Rare | ✓ Agent Hub |
+| A local gateway for all your AI providers, with fallback, limits and usage | Rare | ✓ LLM Gateway |
 | AI plan usage and limits, without an API key | Rare | ✓ Claude Code and Codex |
 | Shell "command finished" notifications | Rare | ✓ zsh, bash, fish |
 | Ports / dev servers / SSH | Rare | ✓ |
@@ -160,6 +163,8 @@ With the [Agent Hub](docs/agent-hub.md) on:
 skydock chat new claude "Why is the checkout test flaky?" --folder ~/Projects/shop --wait
 skydock chat list                       # chat send | show | wait | fork | resume | cancel | delete
 skydock chat model <id> sonnet          # switch a chat's model (without one: list them)
+skydock chat new gateway "Explain this regex" --model skydock/auto   # a chat with no folder, via the gateway
+skydock gateway on                      # gateway: add | key | route | limits | token | usage 7d
 skydock approvals                       # skydock approve <id> [--session] · skydock deny <id>
 skydock automation run "Nightly review" --input "Focus on payments"
 skydock providers --check               # which agents are installed and signed in
@@ -240,6 +245,9 @@ switch adds a small hook to that agent's settings file and keeps the rest of the
   answers only on 127.0.0.1 and only with a bearer token. API keys live in the Keychain and are
   given to an agent as environment variables only when it starts. Unattended automations get
   read-only, allowlist or ask-me policies, a time limit, and their own git worktree.
+- The LLM Gateway listens on 127.0.0.1 only and every request needs its key; requests go
+  straight to the provider you chose, with your key. For each request it keeps when it ran, the
+  model, who answered, tokens and cost for 35 days, never what was said.
 - Found a vulnerability? Please report it privately: see [SECURITY.md](SECURITY.md).
 - **Settings → Storage** shows everything SkyDock keeps and everything it added to your Mac,
   and removes all of it in one step (see [Uninstalling](#uninstalling)).

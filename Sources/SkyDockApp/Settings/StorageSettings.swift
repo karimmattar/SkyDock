@@ -35,7 +35,7 @@ struct StorageSettings: View {
                 statusRow("Open at Login", uninstaller.loginItemEnabled ? "On" : "Off")
                 statusRow("The skydock command", uninstaller.inventory.commandLineLinks.isEmpty
                           ? "Not installed" : uninstaller.inventory.commandLineLinks.joined(separator: ", "))
-                // Turned on in Settings → AI Agents → Terminal Sessions.
+                // Turned on in Settings → AI → Terminal → Terminal Sessions.
                 statusRow("Coding-agent hooks", uninstaller.inventory.agentHooks.isEmpty
                           ? "None" : uninstaller.inventory.agentHooks.map(\.agent.displayName).joined(separator: ", "))
                 statusRow("Shell setup", shellSummary)

@@ -3,13 +3,13 @@ import SwiftUI
 import SkyDockKit
 
 /// The Agents tab: the Agent Hub's chats and automations, coding agents running in a terminal
-/// (when their hooks are on in Settings → AI Agents), and the agents' token usage and plan
+/// (when their hooks are on in Settings → AI → Terminal), and the agents' token usage and plan
 /// limits read from local logs.
 struct AgentsTab: View {
     @ObservedObject var agents: AgentService
     @ObservedObject var usage: UsageService
     @ObservedObject var hub: AgentHub
-    /// Opens Settings → AI Agents, where terminal sessions are turned on.
+    /// Opens Settings → AI → Terminal, where terminal sessions are turned on.
     var openAgentSettings: () -> Void = {}
     @EnvironmentObject var settings: SettingsStore
 
@@ -35,7 +35,7 @@ struct AgentsTab: View {
 // MARK: - Terminal sessions
 
 /// Coding agents running in a terminal, as their hooks report them. Read-only here: the hooks
-/// are turned on and off in Settings → AI Agents.
+/// are turned on and off in Settings → AI → Terminal.
 struct TerminalSessionsPage: View {
     @ObservedObject var agents: AgentService
     var openAgentSettings: () -> Void
@@ -54,7 +54,7 @@ struct TerminalSessionsPage: View {
         } else if !agents.detected.isEmpty {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 Text(hooksOn ? "Running now. Each shows here once it reports in (restart it if it started before its hook was on)."
-                             : "Running now. To see when they're working or need you, turn on Terminal Sessions in Settings → AI Agents.")
+                             : "Running now. To see when they're working or need you, turn on Terminal Sessions in Settings → AI → Terminal.")
                     .font(.caption)
                     .foregroundStyle(Color.islandTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +83,7 @@ struct TerminalSessionsPage: View {
                            message: "Start Claude Code, Codex or Gemini CLI in a terminal. SkyDock shows when it's working, needs you, or finishes.")
         } else {
             EmptyStateView(symbol: "terminal", title: "Terminal sessions are off",
-                           message: "Turn them on in Settings → AI Agents to follow Claude Code, Codex and Gemini CLI from the notch.",
+                           message: "Turn them on in Settings → AI → Terminal to follow Claude Code, Codex and Gemini CLI from the notch.",
                            actionTitle: "Open Settings", action: openAgentSettings)
         }
     }

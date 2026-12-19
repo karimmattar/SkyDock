@@ -290,7 +290,7 @@ public final class Daemon: @unchecked Sendable {
                 throw AgentError.startFailed("SkyDock is still installing \(provider.agentName). Try again when it's done.")
             }
             if adapters.testedVersion(provider) != nil {
-                throw AgentError.notInstalled(provider: provider, hint: "Install it in Settings → Agent Hub → Agents, "
+                throw AgentError.notInstalled(provider: provider, hint: "Install it in Settings → AI → Agents, "
                                               + "or run: skydock providers install \(provider.rawValue)")
             }
             throw AgentError.notInstalled(provider: provider, hint: "Install it with: \(profile.installHint)")
@@ -309,14 +309,14 @@ public final class Daemon: @unchecked Sendable {
         case .apiKey:
             guard apiKey != nil else {
                 throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(purpose == .automation ? "automations" : "chats") use an API key, "
-                                             + "but none is saved. Save one in Settings → Agent Hub → Agents, or switch to the subscription.")
+                                             + "but none is saved. Save one in Settings → AI → Agents, or switch to the subscription.")
             }
         case .gateway:
             // Model requests go to SkyDock's gateway with its key: no provider key, no sign-in.
             let who = purpose == .automation ? "automations" : "chats"
             guard gateway.isRunning else {
                 throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) use the SkyDock gateway, "
-                                             + "but its address is off. Turn it on in Settings → LLM Gateway, or pick another sign-in.")
+                                             + "but its address is off. Turn it on in Settings → AI → Gateway, or pick another sign-in.")
             }
             guard let routed = profile.gatewayLaunch(origin: "http://127.0.0.1:\(gateway.port)", token: gateway.token,
                                                      model: settings?.gatewayModel) else {
@@ -399,7 +399,7 @@ public final class Daemon: @unchecked Sendable {
 
     // MARK: Adapters
 
-    /// Whether SkyDock installs and updates adapters by itself (Settings → Agent Hub). State queue.
+    /// Whether SkyDock installs and updates adapters by itself (Settings → AI → Agents). State queue.
     var autoInstallAdapters: Bool {
         (try? store.value("adapters.autoInstall")) != "0"
     }

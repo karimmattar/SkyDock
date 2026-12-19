@@ -89,18 +89,18 @@ That's on purpose by default: the item is copied, ready for <kbd>⌘V</kbd>. To 
 automatically, turn on **Paste when selecting an item** and allow Accessibility.
 
 **Where do I turn on terminal status for Claude Code, Codex or Gemini CLI?**
-In **Settings → AI Agents → Terminal Sessions**: one switch per agent. Each adds a small hook
+In **Settings → AI → Terminal → Terminal Sessions**: one switch per agent. Each adds a small hook
 to that agent's settings file and keeps everything else in it. Sessions then show on the
 **Terminal** page of the Agents tab. [More →](ai-agents.md#follow-agents-in-your-terminal)
 
 **Why is SkyDock downloading so much the first time I turn on the Agent Hub?**
 It installs Claude Code, Codex and Gemini CLI, about 850 MB, and Node.js if your Mac needs it.
 To install only when you click **Install**, switch off **Install and update agents for me** in
-**Settings → Agent Hub**. [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli)
+**Settings → AI → Agents**. [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli)
 
 **Gemini says "This client is no longer supported".**
 Google no longer offers Gemini CLI with a personal Google sign-in. Save a Gemini API key in
-**Settings → Agent Hub**, or use Antigravity with your Google account.
+**Settings → AI → Agents**, or use Antigravity with your Google account.
 [More →](agent-hub.md#install-antigravity)
 
 **The usage panel is empty.**
@@ -114,7 +114,7 @@ you pay your plan's price; the figure shows the value you're getting from it.
 
 **The Agent Hub says an agent isn't installed, but it works in Terminal.**
 SkyDock finds commands the way a new Terminal window does, from your shell's settings. Just
-installed it? Click **Check** in **Settings → Agent Hub**: SkyDock reads your settings again.
+installed it? Click **Check** in **Settings → AI → Agents**: SkyDock reads your settings again.
 Still missing? Make sure the command works in a *new* Terminal window, or put the adapter in
 `~/.skydock/bin`. For Claude, GPT and Gemini, you can also click **Install** and let SkyDock
 install its own copy. [More about the agents →](agent-hub.md#the-agents)

@@ -68,7 +68,7 @@ final class AgentHub: ObservableObject {
     @Published private(set) var chats: [ChatSession] = []
     @Published private(set) var pending: [PermissionRequest] = []
     @Published private(set) var providers: [ProviderStatus] = []
-    /// SkyDock installs and updates the agents' adapters by itself (Settings → Agent Hub).
+    /// SkyDock installs and updates the agents' adapters by itself (Settings → AI → Agents).
     @Published private(set) var autoInstallAdapters = true
     @Published private(set) var automations: [HubAutomation] = []
     /// Project settings by folder (see `ProjectSettings`).

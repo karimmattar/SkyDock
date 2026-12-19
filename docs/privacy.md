@@ -46,7 +46,7 @@ SkyDock is built to keep your information on your Mac.
 It also lists anything SkyDock added to your Mac:
 - Open at Login.
 - The `skydock` command.
-- Coding-agent hooks you turned on in Settings → AI Agents, and their backups.
+- Coding-agent hooks you turned on in Settings → AI → Terminal, and their backups.
 - Shell lines for long-command alerts.
 
 <p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>

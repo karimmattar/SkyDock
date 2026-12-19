@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-/// Settings → Agent Hub: the agent service, providers and keys, approvals, MCP servers and
-/// profiles, SkyDock's own MCP endpoint, and remote (A2A) agents.
+/// Settings → AI → Agents: the agent service, providers and keys, approvals, remote (A2A) agents
+/// and automations. MCP servers, profiles and SkyDock's own MCP endpoint are AI → Tools.
 struct AgentHubSettings: View {
     @ObservedObject var hub: AgentHub
     @EnvironmentObject var settings: SettingsStore
@@ -35,7 +35,6 @@ struct AgentHubSettings: View {
                     ToggleRow(title: "Alert when an agent needs your input", isOn: $settings.prefs.agentNotifyOnWaiting)
                     ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
                 }
-                MCPSettingsGroups(hub: hub)
                 RemoteAgentsGroups(hub: hub)
                 SettingsGroup(title: "Automations") {
                     SettingRow(title: "\(hub.automations.count) automation\(hub.automations.count == 1 ? "" : "s")",
@@ -49,6 +48,29 @@ struct AgentHubSettings: View {
             Button("Stop Agents and Turn Off", role: .destructive) { settings.prefs.agentHubEnabled = false }
         } message: {
             Text("Agents are working right now. Turning the hub off stops them.")
+        }
+    }
+}
+
+/// Settings → AI → Tools: MCP servers and profiles for agents and chats, their secrets, and
+/// SkyDock's own MCP tools for other apps. They run in the agent service, so they need the hub.
+struct AIToolsSettings: View {
+    @ObservedObject var hub: AgentHub
+    @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var services: AppServices
+
+    var body: some View {
+        SettingsPage {
+            if settings.prefs.agentHubEnabled {
+                MCPSettingsGroups(hub: hub)
+            } else {
+                SettingsGroup(title: "Tools",
+                              footer: "MCP servers give agents and chats with a model tools, such as a browser, a database or your issue tracker. They run in the agent service.") {
+                    SettingRow(title: "The Agent Hub is off", subtitle: "Turn it on in Agents to add MCP servers.") {
+                        Button("Agents") { services.openSettings(.agentHub) }
+                    }
+                }
+            }
         }
     }
 }
@@ -310,7 +332,7 @@ private struct ProviderRow: View {
                 .help("Every model \(provider.agentName) asks for goes here. Its own models go to the gateway providers that list them.")
                 .padding(.leading, 26)
                 if let gateway, !gateway.running {
-                    StatusNote(text: "The gateway's address is off, so these runs can't start. Turn it on in Settings → LLM Gateway.")
+                    StatusNote(text: "The gateway's address is off, so these runs can't start. Turn it on in Settings → AI → Gateway.")
                         .font(.caption)
                         .padding(.leading, 26)
                 }

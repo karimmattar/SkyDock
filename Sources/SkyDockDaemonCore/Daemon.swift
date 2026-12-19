@@ -333,6 +333,9 @@ public final class Daemon: @unchecked Sendable {
     }
 
     /// Environment variables CLIs read API keys from; left out when signing in with a subscription.
+    /// Most log records a usage report reads (a month of heavy use fits).
+    static let usageRecordLimit = 200_000
+
     static let apiKeyVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY",
                                   "GEMINI_API_KEY", "GOOGLE_API_KEY"]
 
@@ -959,6 +962,17 @@ public final class Daemon: @unchecked Sendable {
             let since = params["since"]?.doubleValue.map { Date(timeIntervalSince1970: $0) }
             return try await DaemonQueue.run {
                 ["requests": try self.encode(try self.store.gatewayRequests(since: since, limit: limit))]
+            }
+
+        case DaemonMethod.gatewayUsage:
+            let window = params["window"]?.stringValue.flatMap(GatewayUsageWindow.init(loose:)) ?? .day
+            let now = Date()
+            let since = GatewayUsageReport.start(of: window, now: now)
+            let limit = Self.usageRecordLimit
+            return try await DaemonQueue.run {
+                let records = try self.store.gatewayRequests(since: since, limit: limit)
+                let report = GatewayUsageReport.make(records, window: window, now: now, truncated: records.count >= limit)
+                return ["report": try self.encode(report)]
             }
 
         // MARK: MCP

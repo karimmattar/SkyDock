@@ -2,11 +2,15 @@ import AppKit
 import Combine
 import SkyDockKit
 
-/// Optional menu bar icon with quick access to tabs, keep-awake, timers and settings.
+/// Optional menu bar icon with quick access to tabs, keep-awake, timers and settings, and the
+/// LLM gateway's last 24 hours next to it.
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let services: AppServices
     private var statusItem: NSStatusItem?
     private var cancellables = Set<AnyCancellable>()
+    /// The gateway's last 24 hours, while the Agent Hub runs and the counter is on.
+    private var gatewayUsage: GatewayUsageReport?
+    private var usageTimer: Timer?
 
     init(services: AppServices) {
         self.services = services
@@ -21,6 +25,51 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateIcon() }
             .store(in: &cancellables)
+        // The counter follows each request (a few seconds later, not on every one) and, since
+        // the 24 hours slide, a timer.
+        services.hub.$gatewayActivity
+            .debounce(for: .seconds(2), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.loadGatewayUsage() }
+            .store(in: &cancellables)
+        services.hub.$connection
+            .map { $0 == .connected }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.loadGatewayUsage() }
+            .store(in: &cancellables)
+        services.settings.$prefs
+            .map { [$0.gatewayUsageInMenuBar, $0.agentHubEnabled, $0.showMenuBarIcon] }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.loadGatewayUsage() }
+            .store(in: &cancellables)
+        usageTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.loadGatewayUsage() }
+    }
+
+    deinit { usageTimer?.invalidate() }
+
+    private var showsGatewayUsage: Bool {
+        let prefs = services.settings.prefs
+        return prefs.showMenuBarIcon && prefs.agentHubEnabled && prefs.gatewayUsageInMenuBar && services.hub.isConnected
+    }
+
+    private func loadGatewayUsage() {
+        guard showsGatewayUsage else {
+            if gatewayUsage != nil {
+                gatewayUsage = nil
+                updateIcon()
+            }
+            return
+        }
+        services.hub.call(DaemonMethod.gatewayUsage, ["window": .string(GatewayUsageWindow.day.rawValue)]) { [weak self] result in
+            guard let self else { return }
+            if case let .success(value) = result, let report = try? value["report"]?.decode(GatewayUsageReport.self) {
+                self.gatewayUsage = report
+            } else {
+                self.gatewayUsage = nil
+            }
+            self.updateIcon()
+        }
     }
 
     private func setVisible(_ visible: Bool) {
@@ -48,6 +97,19 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         } else {
             button.image = BrandGlyph.templateImage()
             button.toolTip = "SkyDock"
+        }
+        // A few characters: what the gateway cost in the last 24 hours, else how many requests.
+        if showsGatewayUsage, let usage = gatewayUsage, let text = usage.menuBarText {
+            button.attributedTitle = NSAttributedString(string: " " + text, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
+            ])
+            button.imagePosition = .imageLeading
+            button.toolTip = (button.toolTip ?? "SkyDock") + " — LLM gateway, last 24 hours: " + GatewayUsageReport.line(usage.total)
+            button.setAccessibilityValue("LLM gateway, last 24 hours: " + GatewayUsageReport.line(usage.total))
+        } else {
+            button.title = ""
+            button.imagePosition = .imageOnly
+            button.setAccessibilityValue(nil)
         }
     }
 
@@ -106,6 +168,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(timer)
         menu.addItem(.separator())
 
+        if prefs.agentHubEnabled, let usage = gatewayUsage, usage.total.requests > 0 {
+            let entry = item("Gateway, 24 h: " + GatewayUsageReport.line(usage.total), #selector(openGatewaySettings))
+            entry.toolTip = GatewayUsageReport.speed(usage.total)
+            entry.image = NSImage(systemSymbolName: "chart.bar", accessibilityDescription: nil)
+            menu.addItem(entry)
+            menu.addItem(.separator())
+        }
+
         menu.addItem(item("Settings…", #selector(openSettings), key: ","))
         let update = item(services.updates.updateAvailable ? "Update Available…" : "Check for Updates…", #selector(checkUpdates))
         menu.addItem(update)
@@ -148,6 +218,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func stopTimer() { services.timers.stop() }
     @objc private func startPomodoro() { services.timers.startPomodoro() }
     @objc private func openSettings() { services.openSettings() }
+    @objc private func openGatewaySettings() { services.openSettings(.gateway) }
     @objc private func showTour() { services.showOnboarding() }
 
     @objc private func checkUpdates() {

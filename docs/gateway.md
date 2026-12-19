@@ -150,6 +150,23 @@ Budgets need a price: give the default model's price per million tokens in **Edi
 `skydock gateway price <provider> <model> <input> <output>`. When a provider doesn't report
 token counts, SkyDock estimates them (about four characters a token) and marks them with `~`.
 
+## Usage
+
+**Settings → LLM Gateway → Usage** shows what went through the gateway in the last 24 hours, 7
+days or 30 days: requests (and how many failed), tokens in and out, cost, and speed (time to
+the first token and tokens a second). A bar for each hour or day shows when, and each provider
+gets a line, with its models when you hover it. It counts everything: apps using the address,
+SkyDock's chats with a model, Quick Ask, and agents signed in with **SkyDock gateway**.
+
+<p align="center"><img src="images/gateway-usage.png" width="560" alt="The Usage section: the period picker, tiles for requests, tokens, cost and speed, a bar a day for the last week, and a line for each provider"></p>
+
+With the menu bar icon on, the last 24 hours' cost (or the number of requests, when no model
+has a price) shows next to it, and its menu has the full line; switch that off under **Usage**.
+From Terminal: `skydock gateway usage 7d`.
+
+Costs only count models with a price (see [Limits and budgets](#limits-and-budgets)). The
+report comes from the same 35-day log as everything else here, so it never sees a message.
+
 ## Privacy and security
 
 - **Only this Mac**: the gateway listens on 127.0.0.1 only, and every request needs its key.
@@ -172,4 +189,4 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 | `GET /v1/models` | Routes and every `provider/model` |
 
 The key goes in `Authorization: Bearer …` or `x-api-key`. `skydock gateway help` lists the
-Terminal commands. Coming next: tools in chats with a model, and a usage dashboard.
+Terminal commands.

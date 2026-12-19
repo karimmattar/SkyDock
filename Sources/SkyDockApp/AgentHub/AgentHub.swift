@@ -782,6 +782,10 @@ final class AgentHub: ObservableObject {
                 return ["token": "sdg_demo0000000000000000000000000000000000", "url": "http://127.0.0.1:4141/v1"]
             case DaemonMethod.gatewayRequests:
                 return ["requests": (try? JSONValue(encoding: demoGatewayRequests(now: now))) ?? []]
+            case DaemonMethod.gatewayUsage:
+                let window = params["window"]?.stringValue.flatMap(GatewayUsageWindow.init(loose:)) ?? .day
+                let report = GatewayUsageReport.make(demoGatewayHistory(now: now), window: window, now: now)
+                return ["report": (try? JSONValue(encoding: report)) ?? .null]
             default:
                 return nil
             }
@@ -879,6 +883,9 @@ final class AgentHub: ObservableObject {
         return config
     }
 
+    /// The demo gateway's providers, for snapshots that show them outside the settings page.
+    static var demoGatewayProviders: [GatewayProviderInfo] { GatewayStatusInfo(demoGateway(now: Date()))?.providers ?? [] }
+
     private static func demoGateway(now: Date) -> JSONValue {
         let config = demoGatewayConfig()
         func usage(_ day: Int, cost: Double) -> JSONValue {
@@ -913,6 +920,40 @@ final class AgentHub: ObservableObject {
                    attempts: [GatewayAttempt(provider: "groq", model: "llama-fast", outcome: "http_429")]),
             record(600, "skydock/fast", "groq", "llama-fast", (1_140, 380), ms: 640),
         ]
+    }
+
+    /// A month of made-up gateway traffic for the usage snapshot: busier in working hours,
+    /// a few refusals, the same every run.
+    private static func demoGatewayHistory(now: Date) -> [GatewayRequestRecord] {
+        let models: [(provider: String, model: String, price: Double?, ms: Int)] = [
+            ("groq", "llama-fast", nil, 700), ("anthropic", "claude-sonnet", 0.000_009, 4_100),
+            ("ollama", "qwen-coder", nil, 2_300), ("openai", "gpt-5-mini", 0.000_002, 2_600),
+        ]
+        var records = demoGatewayRequests(now: now)
+        var seed: UInt64 = 42
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        for hour in 1..<(30 * 24) {
+            let start = now.addingTimeInterval(-Double(hour) * 3600)
+            let local = Calendar.current.component(.hour, from: start)
+            let busy = (9...18).contains(local) ? 6 : (local >= 22 || local < 7 ? 0 : 2)
+            for index in 0..<(busy == 0 ? 0 : next(busy) + 1) {
+                let pick = models[next(10) < 5 ? 0 : next(models.count)]
+                let input = 400 + next(2_400)
+                let output = 80 + next(700)
+                let failed = next(40) == 0
+                records.append(GatewayRequestRecord(
+                    id: "demo-h\(hour)-\(index)", startedAt: start.addingTimeInterval(Double(next(3_500))),
+                    durationMs: failed ? 120 : pick.ms + next(900), firstByteMs: failed ? nil : 150 + next(500),
+                    requestedModel: "skydock/auto", provider: failed ? nil : pick.provider, model: failed ? nil : pick.model,
+                    status: failed ? 429 : 200, stream: true, inputTokens: failed ? 0 : input, outputTokens: failed ? 0 : output,
+                    estimated: false, cost: failed ? nil : pick.price.map { Double(input + output * 4) * $0 }, attempts: [],
+                    error: failed ? "Every provider was busy or at a limit" : nil))
+            }
+        }
+        return records
     }
 
     private static func demoNotes(now: Date) -> [MemoryEntry] {

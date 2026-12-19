@@ -190,6 +190,8 @@ public enum DaemonMethod {
     public static let gatewayRefreshModels = "gateway.refreshModels"
     /// `{limit?, since?}` → `{requests}` (metadata only).
     public static let gatewayRequests = "gateway.requests"
+    /// `{window?: "24h"|"7d"|"30d"}` → `{report}` (a `GatewayUsageReport`, from the metadata log).
+    public static let gatewayUsage = "gateway.usage"
 }
 
 /// `type` of the daemon's `event` notifications.

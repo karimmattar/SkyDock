@@ -25,6 +25,7 @@ LLM GATEWAY (an OpenAI-compatible endpoint on this Mac, in front of your own pro
   skydock gateway limits <provider> [--rpm N] [--rpd N] [--tpm N] [--tpd N] [--daily USD] [--monthly USD] [--clear]
   skydock gateway price <provider> <model> <input USD per 1M tokens> <output USD per 1M tokens>
   skydock gateway log [--limit N] [--json]         Recent requests (no message text is ever kept)
+  skydock gateway usage [24h|7d|30d] [--json]      Requests, tokens, cost and speed, per provider and model
 """
 
 private func gatewayConfig() -> GatewayConfig {
@@ -265,10 +266,37 @@ func cmdGateway(_ rest: [String]) {
                      + (r.attempts.count > 1 ? "  (tried \(r.attempts.map { "\($0.provider):\($0.outcome)" }.joined(separator: ", ")))" : ""))
         }
 
+    case "usage":
+        let window = a.positional.first.flatMap(GatewayUsageWindow.init(loose:)) ?? .day
+        if a.positional.first != nil, GatewayUsageWindow(loose: a.positional[0]) == nil {
+            fail("usage: skydock gateway usage [24h|7d|30d] [--json]", code: 64)
+        }
+        let value = hubCall(DaemonMethod.gatewayUsage, ["window": .string(window.rawValue)])["report"] ?? [:]
+        if a.flags.contains("json") { printJSON(value); return }
+        guard let report = try? value.decode(GatewayUsageReport.self) else { fail("the agent service sent no usage report") }
+        printOut(gatewayUsageText(report))
+
     case "help":
         printOut(gatewayUsage)
 
     default:
         fail("unknown gateway command '\(action)'.\n\n" + gatewayUsage, code: 64)
     }
+}
+
+/// The usage report as lines for Terminal.
+func gatewayUsageText(_ report: GatewayUsageReport) -> String {
+    var lines = ["Last \(report.window.title.lowercased()): " + GatewayUsageReport.line(report.total)]
+    if let speed = GatewayUsageReport.speed(report.total) { lines.append("  " + speed) }
+    if report.total.requests == 0 { return lines.joined(separator: "\n") }
+    lines.append("")
+    for provider in report.providers {
+        lines.append((provider.id.isEmpty ? "Not answered" : provider.id) + "  " + GatewayUsageReport.line(provider.stats)
+                     + (GatewayUsageReport.speed(provider.stats).map { "  (\($0))" } ?? ""))
+        for model in provider.models where !(provider.models.count == 1 && model.stats == provider.stats) {
+            lines.append("  \(model.model)  " + GatewayUsageReport.line(model.stats))
+        }
+    }
+    if report.truncated { lines.append("\n(Only the newest requests were counted.)") }
+    return lines.joined(separator: "\n")
 }

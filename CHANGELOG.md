@@ -2,6 +2,28 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+- **Chats and Quick Ask with OpenRouter no longer fail on a small balance.** SkyDock's chats
+  now ask for answers of up to 8,192 tokens. Without a limit, OpenRouter set aside a model's
+  whole maximum output (often 131,072 tokens) from your credits and refused with “requires
+  more credits” even for a short question.
+- **Out of credits moves on.** When a provider answers that it needs more credits (402), the
+  gateway tries the next model in the route, as it does when a provider is busy. If nobody
+  answers, the chat says to add credits or choose another model, and on OpenRouter mentions
+  the models ending in “:free”.
+- **One busy OpenRouter model no longer blocks the rest.** A rate limit (429) used to pause
+  all of OpenRouter, for up to an hour, so a free model at its daily limit also stopped every
+  paid one. Now only the model that hit the limit waits.
+- **OpenRouter's default model.** The first **Refresh Models** used to make OpenRouter's newest
+  model the default, often a paid one released that week. SkyDock now starts with OpenRouter's
+  Auto router.
+- A model whose answer hit the limit before any text now says so, instead of “sent an empty
+  answer”. VoiceOver reads why a Quick Ask question got no answer.
+- Names like `openai/gpt-4o` reach OpenRouter when your own OpenAI provider is turned off.
+  OpenAI's newer models get `max_completion_tokens` from any client.
+
 ## [3.0.0] - 2026-12-19
 
 Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, approvals in the

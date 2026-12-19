@@ -150,8 +150,8 @@ public enum GatewayDialect: Sendable {
 /// - `POST /v1/chat/completions` (OpenAI format) and `POST /v1/messages` (Anthropic format),
 ///   streaming or not, try the request's targets in order. It moves to the next on a 429, a 5xx, a timeout or a provider it can't reach,
 ///   and skips providers without a key or at one of the person's limits. Once a provider
-///   starts answering, the answer comes from that provider alone. A 4xx other than 429 is the
-///   request's own problem and goes straight back.
+///   starts answering, the answer comes from that provider alone. A 402 (out of credits) also
+///   moves on. Any other 4xx is the request's own problem and goes straight back.
 /// - `POST /v1/responses` (OpenAI's Responses format, which Codex speaks) works the same way.
 /// - `POST /v1/messages/count_tokens` answers with SkyDock's rough count.
 public final class GatewayEngine: @unchecked Sendable {
@@ -408,6 +408,12 @@ public final class GatewayEngine: @unchecked Sendable {
                 limitNotes.append("\(provider.name): no API key")
                 continue
             }
+            if provider.rateLimitsPerModel, let until = limiter.coolingDown(provider: provider.id, model: target.model) {
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "cooldown"))
+                limitNotes.append("\(provider.name) \(target.model): rate limited by the provider")
+                soonest = min(soonest ?? until, until)
+                continue
+            }
             let ticket: GatewayLimiter.Ticket
             switch limiter.admit(provider: provider.id, limits: provider.limits, estimatedTokens: estimate) {
             case let .failure(blocked):
@@ -461,14 +467,27 @@ public final class GatewayEngine: @unchecked Sendable {
                 let detail = GatewayOpenAI.errorMessage(errorBody ?? Data()).map { String($0.prefix(500)) } ?? "HTTP \(status)"
                 if status == 429 {
                     let until = clock().addingTimeInterval(GatewayRetryAfter.wait(headers: response.headers, now: clock()))
-                    limiter.coolDown(provider: provider.id, until: until)
+                    if provider.rateLimitsPerModel {
+                        limiter.coolDown(provider: provider.id, model: target.model, until: until)
+                        limitNotes.append("\(provider.name) \(target.model): rate limited by the provider")
+                    } else {
+                        limiter.coolDown(provider: provider.id, until: until)
+                        limitNotes.append("\(provider.name): rate limited by the provider")
+                    }
                     soonest = min(soonest ?? until, until)
-                    limitNotes.append("\(provider.name): rate limited by the provider")
                     lastFailure = Failure(status: 429, message: "\(provider.name): \(detail)")
                     continue
                 }
                 if status >= 500 || status == 408 {
                     lastFailure = Failure(status: 502, message: "\(provider.name): \(detail)")
+                    continue
+                }
+                if status == 402 {
+                    // Out of credits (OpenRouter, DeepSeek): the account's problem, not the
+                    // request's, so another provider may still answer. No cool-down: credits can
+                    // be added at any moment. The provider's message (how much it can afford)
+                    // reaches the client if nobody answers.
+                    lastFailure = Failure(status: 402, message: "\(provider.name): \(detail)")
                     continue
                 }
                 if dialect == .anthropic, provider.format == .anthropic, let errorBody {
@@ -560,9 +579,12 @@ public final class GatewayEngine: @unchecked Sendable {
             path = "/chat/completions"
             let source = dialect == .anthropic ? try GatewayAnthropic.openAIRequest(from: body) : body
             var openAI = source.setting("model", to: .string(model))
-            // OpenAI's newer models take only `max_completion_tokens`.
-            if dialect == .anthropic, provider.preset == "openai", let maxTokens = openAI["max_tokens"] {
-                openAI = openAI.removing("max_tokens").setting("max_completion_tokens", to: maxTokens)
+            // OpenAI's newer models refuse `max_tokens` and take only `max_completion_tokens`
+            // (which its older ones take too), whatever API the client speaks. SkyDock's own
+            // chats send `max_tokens`, which every other provider reads.
+            if provider.preset == "openai", let maxTokens = openAI["max_tokens"] {
+                openAI = openAI.removing("max_tokens")
+                if openAI["max_completion_tokens"] == nil { openAI = openAI.setting("max_completion_tokens", to: maxTokens) }
             }
             if stream, provider.reportsStreamUsage {
                 let options = (body["stream_options"]?.objectValue != nil ? body["stream_options"]! : [:])

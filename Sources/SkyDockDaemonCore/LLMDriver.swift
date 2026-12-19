@@ -75,6 +75,12 @@ final class LLMDriver: AgentDriver {
             answered = answered || !round.text.isEmpty
             guard let toolbox, !round.calls.isEmpty else {
                 guard answered || rounds > 0 else {
+                    if round.finish == "length" {
+                        // Reasoning models can spend the whole limit thinking before they answer.
+                        throw AgentError.protocolError("\(GatewayChat.label(forModel: model)) reached the "
+                            + "\(GatewayChat.maxAnswerTokens)-token limit before it answered. "
+                            + "Ask for something shorter, or choose another model.")
+                    }
                     throw AgentError.protocolError("\(GatewayChat.label(forModel: model)) sent an empty answer.")
                 }
                 return GatewayChat.stopReason(round.finish)

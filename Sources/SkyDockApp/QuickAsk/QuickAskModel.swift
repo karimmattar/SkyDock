@@ -157,7 +157,9 @@ final class QuickAskModel: ObservableObject {
     /// nothing unless it's told the answer is in.
     private func announceAnswer() {
         guard let app = NSApp, NSWorkspace.shared.isVoiceOverEnabled else { return }
-        let text = answer.text.isEmpty ? "No answer." : "Answer ready: \(QuickAsk.preview(answer.text))"
+        let text = answer.text.isEmpty
+            ? (answer.problem.map { "No answer: \(QuickAsk.preview($0))" } ?? "No answer.")
+            : "Answer ready: \(QuickAsk.preview(answer.text))"
         NSAccessibility.post(element: app, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }

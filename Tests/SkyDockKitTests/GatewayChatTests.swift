@@ -90,6 +90,8 @@ private func sse(_ json: String) -> String { "data: \(json)\n\n" }
         let request = GatewayChat.request(model: "skydock/auto", messages: withFiles)
         #expect(request["stream"]?.boolValue == true)
         #expect(request[path: "stream_options", "include_usage"]?.boolValue == true)
+        // A limit, so OpenRouter doesn't set aside a model's whole maximum output from the credits.
+        #expect(request["max_tokens"]?.intValue == GatewayChat.maxAnswerTokens)
     }
 
     @Test func readsAttachmentsFromDisk() throws {
@@ -127,6 +129,17 @@ private func sse(_ json: String) -> String { "data: \(json)\n\n" }
         #expect(GatewayChat.stopReason("stop") == "end_turn")
         #expect(GatewayChat.errorMessage(status: 429, body: Data(#"{"error":{"message":"All busy"}}"#.utf8)) == "All busy")
         #expect(GatewayChat.errorMessage(status: 500, body: Data()) == "The gateway answered 500.")
+    }
+
+    @Test func saysWhatToDoWhenCreditsRunOut() {
+        let openRouter = #"{"error":{"message":"OpenRouter: This request requires more credits. To increase, visit https://openrouter.ai/settings/credits"}}"#
+        let message = GatewayChat.errorMessage(status: 402, body: Data(openRouter.utf8))
+        #expect(message.hasPrefix("OpenRouter: This request requires more credits."))
+        #expect(message.contains("Add credits to that account, or choose another model."))
+        #expect(message.contains("“:free”"))
+        // Other providers get the advice without OpenRouter's free models.
+        let deepSeek = GatewayChat.errorMessage(status: 402, body: Data(#"{"error":{"message":"DeepSeek: Insufficient Balance"}}"#.utf8))
+        #expect(deepSeek == "DeepSeek: Insufficient Balance\n\nAdd credits to that account, or choose another model.")
     }
 
     @Test func callsTheEngineWithoutHTTP() async throws {

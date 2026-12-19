@@ -110,7 +110,9 @@ SkyDock keeps one key per provider, in your Keychain, and sends it only to that 
 doesn't pool accounts or rotate keys to get around a provider's limits.
 
 Model names aren't built into SkyDock: **Refresh Models** asks the provider for its current
-list, and the first model is the provider's default.
+list, and the first model is the provider's default. OpenRouter lists its newest model first,
+so for OpenRouter SkyDock starts with its Auto router (`openrouter/auto`) instead. To change the
+default, move another model to the front of the list in **Edit…**.
 
 ## Choosing a model
 
@@ -126,9 +128,10 @@ list, and the first model is the provider's default.
 
 ## When a provider can't answer
 
-- **Busy (429), a server error, no answer in time, or unreachable**: the next model in the
-  route answers. A 429 also pauses that provider for as long as it asked (`Retry-After` or its
-  rate-limit headers).
+- **Busy (429), out of credits (402), a server error, no answer in time, or unreachable**: the
+  next model in the route answers. A 429 also pauses that provider for as long as it asked
+  (`Retry-After` or its rate-limit headers). On OpenRouter, which limits models one by one,
+  only the model that got the 429 pauses.
 - **At one of your limits, or missing its key**: skipped without being asked.
 - **Anything else** (a bad request, a wrong key, an unknown model): the error comes back
   straight away, because another provider wouldn't do better.
@@ -136,6 +139,10 @@ list, and the first model is the provider's default.
   breaks, the stream ends with an error rather than switching mid-sentence.
 
 If every provider is at a limit, the gateway answers 429 with `Retry-After`.
+
+SkyDock's own chats and Quick Ask ask for answers of up to 8,192 tokens. Some providers
+(OpenRouter among them) set aside the cost of the longest possible answer before answering,
+so this limit keeps a short question from needing more credits than you have.
 
 Each answer says who gave it in the `X-SkyDock-Provider` and `X-SkyDock-Model` headers.
 

@@ -6,7 +6,8 @@ import Foundation
 /// - `skydock/auto` and `skydock/local` work without a route: every enabled provider's default
 ///   model (only providers on this Mac for `local`), in the order the providers are listed.
 /// - `<provider>/<model>`: that provider (the rest may contain slashes: `openrouter/meta/llama`).
-/// - a bare model name: every enabled provider that lists it.
+/// - a bare model name (including one like `openai/gpt-4o` whose first part isn't an enabled
+///   provider): every enabled provider that lists it.
 public enum GatewayRouter {
     public static let prefix = "skydock/"
 
@@ -40,8 +41,10 @@ public enum GatewayRouter {
         if let slash = name.firstIndex(of: "/") {
             let providerID = String(name[..<slash])
             let rest = String(name[name.index(after: slash)...])
-            if let provider = config.provider(providerID) {
-                guard provider.enabled, !rest.isEmpty else { throw NotFound(model: model) }
+            // A provider that's turned off falls through to the lookup below: OpenRouter's
+            // model names start with a maker's name ("openai/gpt-4o"), which may also be a
+            // provider of the person's own.
+            if let provider = config.provider(providerID), provider.enabled, !rest.isEmpty {
                 return [GatewayTarget(provider: provider.id, model: rest)]
             }
         }

@@ -252,10 +252,28 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         config.providers[0].enabled = false
         #expect(try GatewayRouter.targets(for: "skydock/fast", in: config) == [GatewayTarget(provider: "groq", model: "llama-x")])
         #expect(throws: GatewayRouter.NotFound.self) { try GatewayRouter.targets(for: "openai/gpt-a", in: config) }
+        // With OpenAI off, an OpenRouter name that starts with "openai/" goes to OpenRouter.
+        config.providers[3].models.append("openai/gpt-a")
+        #expect(try GatewayRouter.targets(for: "openai/gpt-a", in: config) == [GatewayTarget(provider: "openrouter", model: "openai/gpt-a")])
+        config.providers[3].models.removeLast()
 
         let names = GatewayRouter.modelList(config).map(\.id)
         #expect(names.prefix(4) == ["skydock/fast", "skydock/smart", "skydock/auto", "skydock/local"])
         #expect(names.contains("openrouter/meta/llama-3") && !names.contains("openai/gpt-a"))
+    }
+
+    @Test func keepsTheDefaultModelFirstAfterARefresh() {
+        let listed = ["brand-new/model", "openrouter/auto", "meta/llama-3"]
+        // No default yet: OpenRouter starts with its Auto router, not its newest model.
+        let openRouter = GatewayProvider(preset: GatewayPresets.preset("openrouter")!)
+        #expect(openRouter.refreshedModels(listed) == ["openrouter/auto", "brand-new/model", "meta/llama-3"])
+        #expect(openRouter.refreshedModels(["a", "b"]) == ["a", "b"])
+        // A default the person has stays first.
+        let chosen = GatewayProvider(preset: GatewayPresets.preset("openrouter")!, models: ["meta/llama-3"])
+        #expect(chosen.refreshedModels(listed) == ["meta/llama-3", "brand-new/model", "openrouter/auto"])
+        // Other presets keep the provider's own order.
+        let groq = GatewayProvider(preset: GatewayPresets.preset("groq")!)
+        #expect(groq.refreshedModels(["x", "openrouter/auto"]) == ["x", "openrouter/auto"])
     }
 }
 
@@ -491,6 +509,58 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         #expect(writer.response?.status == 400)
         #expect(writer.json?[path: "error", "message"]?.stringValue == "OpenAI: Bad temperature")
         #expect(harness.transport.requests.count == 1)
+    }
+
+    @Test func movesOnWhenAProviderIsOutOfCredits() async throws {
+        let harness = Harness(twoProviders)
+        let noCredits = #"{"error":{"message":"This request requires more credits, or fewer max_tokens.","code":402}}"#
+        harness.transport.enqueue("api.openai.com", .answer(status: 402, chunks: [noCredits]))
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        let writer = await harness.call(body: chatBody("skydock/fast"))
+        #expect(writer.response?.status == 200)
+        #expect(writer.header("X-SkyDock-Provider") == "groq")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_402", "ok"])
+
+        // No cool-down (credits can come back at any moment), and when nobody else answers the
+        // provider's own message comes back as a 402.
+        harness.transport.enqueue("api.openai.com", .answer(status: 402, chunks: [noCredits]))
+        let alone = await harness.call(body: chatBody("openai/gpt-a"))
+        #expect(alone.response?.status == 402)
+        #expect(alone.json?[path: "error", "message"]?.stringValue == "OpenAI: This request requires more credits, or fewer max_tokens.")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_402"])
+    }
+
+    @Test func pausesOnlyTheOpenRouterModelThatWasRateLimited() async throws {
+        let config = GatewayConfig(enabled: true, providers: [
+            GatewayProvider(preset: GatewayPresets.preset("openrouter")!, models: ["paid/model", "some/model:free"]),
+        ])
+        let harness = Harness(config, keys: ["openrouter": "sk-or"])
+        harness.transport.enqueue("openrouter.ai", .answer(status: 429, headers: ["Retry-After": "600"],
+                                                          chunks: [#"{"error":{"message":"Rate limit exceeded: free-models-per-day"}}"#]))
+        let limited = await harness.call(body: chatBody("openrouter/some/model:free"))
+        #expect(limited.response?.status == 429)
+
+        // The paid model isn't held back by the free one's limit…
+        harness.transport.enqueue("openrouter.ai", .answer(status: 200, chunks: [completionJSON]))
+        #expect(await harness.call(body: chatBody("openrouter/paid/model")).response?.status == 200)
+        #expect(harness.transport.requests.count == 2)
+        // …while the free one waits without asking OpenRouter again.
+        let again = await harness.call(body: chatBody("openrouter/some/model:free"))
+        #expect(again.response?.status == 429)
+        #expect(again.header("Retry-After") == "600")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["cooldown"])
+        #expect(harness.transport.requests.count == 2)
+    }
+
+    @Test func sendsOpenAIMaxCompletionTokensAndOthersMaxTokens() async throws {
+        let harness = Harness(twoProviders)
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: [completionJSON]))
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        _ = await harness.call(body: chatBody("openai/gpt-a", extra: #","max_tokens":8192"#))
+        _ = await harness.call(body: chatBody("groq/llama-x", extra: #","max_tokens":8192"#))
+        let sent = try harness.transport.requests.map { try JSONParser.parse(String(decoding: $0.body, as: UTF8.self)) }
+        #expect(sent[0]["max_completion_tokens"]?.intValue == 8192 && sent[0]["max_tokens"] == nil)
+        #expect(sent[1]["max_tokens"]?.intValue == 8192 && sent[1]["max_completion_tokens"] == nil)
     }
 
     @Test func movesOnFromServerErrorsMissingKeysAndUnreachableProviders() async {

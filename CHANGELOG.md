@@ -45,6 +45,17 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
   Auto router.
 - A model whose answer hit the limit before any text now says so, instead of “sent an empty
   answer”. VoiceOver reads why a Quick Ask question got no answer.
+- **A route moves on when a provider no longer has a model.** If a provider answers 404, for
+  example for a model it retired, the route's next model answers instead of the request failing.
+- OpenRouter's `:batch` models are no longer listed: its chat API refuses them, so a chat with
+  one could never answer.
+- Apps that use SkyDock's MCP tools from outside its chats can now save notes and artifacts.
+  The tools didn't list the `workspace_path` argument these apps need, so strict clients
+  couldn't send it.
+- `skydock gateway usage` works again: it rejected every call, with or without `24h`, `7d` or
+  `30d`.
+- `skydock chat show` marks a step you denied, or one that failed, with ✕ instead of ✓. Asking
+  for a mode an agent doesn't have now lists the modes it has.
 - Names like `openai/gpt-4o` reach OpenRouter when your own OpenAI provider is turned off.
   OpenAI's newer models get `max_completion_tokens` from any client.
 

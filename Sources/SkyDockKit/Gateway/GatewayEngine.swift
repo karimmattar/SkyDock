@@ -150,8 +150,9 @@ public enum GatewayDialect: Sendable {
 /// - `POST /v1/chat/completions` (OpenAI format) and `POST /v1/messages` (Anthropic format),
 ///   streaming or not, try the request's targets in order. It moves to the next on a 429, a 5xx, a timeout or a provider it can't reach,
 ///   and skips providers without a key or at one of the person's limits. Once a provider
-///   starts answering, the answer comes from that provider alone. A 402 (out of credits) also
-///   moves on. Any other 4xx is the request's own problem and goes straight back.
+///   starts answering, the answer comes from that provider alone. A 402 (out of credits) and a
+///   404 (that provider doesn't have the model, such as one it retired) also move on. Any other
+///   4xx is the request's own problem and goes straight back.
 /// - `POST /v1/responses` (OpenAI's Responses format, which Codex speaks) works the same way.
 /// - `POST /v1/messages/count_tokens` answers with SkyDock's rough count.
 public final class GatewayEngine: @unchecked Sendable {
@@ -490,6 +491,13 @@ public final class GatewayEngine: @unchecked Sendable {
                     lastFailure = Failure(status: 402, message: "\(provider.name): \(detail)")
                     continue
                 }
+                if status == 404 {
+                    // The provider doesn't have this model (retired, renamed, or not for this
+                    // API, like OpenRouter's batch models). The route's next model may answer; if
+                    // none does, the provider's own words reach the client.
+                    lastFailure = Failure(status: 404, message: "\(provider.name): \(detail)")
+                    continue
+                }
                 if dialect == .anthropic, provider.format == .anthropic, let errorBody {
                     // Claude's own error, as sent: Claude Code recovers from some by their wording.
                     await output.send(HTTPResponse(status: status, headers: [("Content-Type", "application/json"),
@@ -644,6 +652,9 @@ public final class GatewayEngine: @unchecked Sendable {
             guard var id = entry["id"]?.stringValue ?? entry["name"]?.stringValue else { continue }
             // Gemini's OpenAI-compatible list names models "models/<id>".
             if provider.preset == "google", id.hasPrefix("models/") { id.removeFirst("models/".count) }
+            // OpenRouter lists batch-only variants that its chat API refuses (404), so a chat
+            // with one could never answer.
+            if provider.preset == "openrouter", id.hasSuffix(":batch") { continue }
             if !id.isEmpty, !ids.contains(id) { ids.append(id) }
         }
         return ids

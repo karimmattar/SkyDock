@@ -530,6 +530,24 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_402"])
     }
 
+    @Test func movesOnWhenAProviderNoLongerHasTheModel() async throws {
+        // A route whose first model the provider retired still answers from the next one.
+        let harness = Harness(twoProviders)
+        let retired = #"{"error":{"message":"This model is no longer available to new users.","code":404}}"#
+        harness.transport.enqueue("api.openai.com", .answer(status: 404, chunks: [retired]))
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        let writer = await harness.call(body: chatBody("skydock/fast"))
+        #expect(writer.response?.status == 200)
+        #expect(writer.header("X-SkyDock-Provider") == "groq")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_404", "ok"])
+
+        // Asked for that model alone, the provider's own words come back as a 404.
+        harness.transport.enqueue("api.openai.com", .answer(status: 404, chunks: [retired]))
+        let alone = await harness.call(body: chatBody("openai/gpt-a"))
+        #expect(alone.response?.status == 404)
+        #expect(alone.json?[path: "error", "message"]?.stringValue == "OpenAI: This model is no longer available to new users.")
+    }
+
     @Test func pausesOnlyTheOpenRouterModelThatWasRateLimited() async throws {
         let config = GatewayConfig(enabled: true, providers: [
             GatewayProvider(preset: GatewayPresets.preset("openrouter")!, models: ["paid/model", "some/model:free"]),
@@ -682,6 +700,12 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         await #expect(throws: GatewayConfigError.self) {
             try await harness.engine.fetchModels(provider: GatewayProvider(preset: GatewayPresets.preset("anthropic")!), key: "bad")
         }
+        // OpenRouter's batch-only variants can't chat, so they aren't offered.
+        harness.transport.enqueue("openrouter.ai", .answer(status: 200, chunks: [
+            #"{"data":[{"id":"google/gemini-x"},{"id":"google/gemini-x:batch"},{"id":"some/model:free"}]}"#,
+        ]))
+        let openRouter = try await harness.engine.fetchModels(provider: GatewayProvider(preset: GatewayPresets.preset("openrouter")!), key: "or")
+        #expect(openRouter == ["google/gemini-x", "some/model:free"])
     }
 
     /// The whole path over a real socket: chunked streaming through `HTTPServer`.

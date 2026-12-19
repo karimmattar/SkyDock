@@ -117,7 +117,8 @@ Model names aren't built into SkyDock: **Refresh Models** asks the provider for 
 list, and the first model is the provider's default. OpenRouter lists its newest model first,
 so for OpenRouter SkyDock starts with its Auto router (`openrouter/auto`) instead. To change the
 default, choose **Choose Default Model…** from the provider's **⋯** menu and search for the
-model (on OpenRouter, `free` finds the models that need no credits).
+model (on OpenRouter, `free` finds the models that need no credits). OpenRouter's `:batch`
+models aren't listed: its chat API doesn't take them.
 
 ## Choosing a model
 
@@ -133,13 +134,14 @@ model (on OpenRouter, `free` finds the models that need no credits).
 
 ## When a provider can't answer
 
-- **Busy (429), out of credits (402), a server error, no answer in time, or unreachable**: the
-  next model in the route answers. A 429 also pauses that provider for as long as it asked
+- **Busy (429), out of credits (402), no such model (404, for example one the provider
+  retired), a server error, no answer in time, or unreachable**: the next model in the route
+  answers. A 429 also pauses that provider for as long as it asked
   (`Retry-After` or its rate-limit headers). On OpenRouter, which limits models one by one,
   only the model that got the 429 pauses.
 - **At one of your limits, or missing its key**: skipped without being asked.
-- **Anything else** (a bad request, a wrong key, an unknown model): the error comes back
-  straight away, because another provider wouldn't do better.
+- **Anything else** (a bad request or a wrong key): the error comes back straight away,
+  because another provider wouldn't do better.
 - **Once text starts arriving**, the answer comes from that provider alone. If its stream
   breaks, the stream ends with an error rather than switching mid-sentence.
 

@@ -210,7 +210,10 @@ func cmdChat(_ rest: [String]) {
             case "user_prompt": printOut("\n› " + (payload["text"]?.stringValue ?? ""))
             case "text_chunk": printOut(payload["text"]?.stringValue ?? "")
             case "tool_call": printOut("  ⚙ " + (payload["title"]?.stringValue ?? "tool"))
-            case "tool_result": printOut("  ✓ " + (payload["title"]?.stringValue ?? payload["status"]?.stringValue ?? "done"))
+            case "tool_result":
+                // A step the person denied, or one that went wrong, gets a cross rather than a tick.
+                let failed = ["failed", "cancelled", "canceled"].contains(payload["status"]?.stringValue ?? "")
+                printOut((failed ? "  ✕ " : "  ✓ ") + (payload["title"]?.stringValue ?? payload["status"]?.stringValue ?? "done"))
             case "permission_req": printOut("  ? " + (payload["action"]?.stringValue ?? "permission"))
             case "permission_res": printOut("  → " + (payload["decision"]?.stringValue ?? ""))
             case "error": printOut("  ✕ " + (payload["message"]?.stringValue ?? ""))

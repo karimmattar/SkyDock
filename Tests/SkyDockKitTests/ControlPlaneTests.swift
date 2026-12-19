@@ -660,6 +660,19 @@ import FoundationNetworking   // URLSession lives here on Linux
         #expect(MCPHTTPEndpoint.isLocalOrigin("http://127.0.0.1:8080", port: 1))
         #expect(!MCPHTTPEndpoint.isLocalOrigin("http://127.0.0.1.evil.com", port: 1))
     }
+
+    @Test func outsideAppsCanNameTheFolderForNotesAndArtifacts() {
+        // Apps outside SkyDock's chats have no folder of their own, so saving a note for a
+        // folder needs workspace_path. The schemas forbid undeclared arguments, so each of these
+        // tools must declare it, or strict clients can never send it.
+        let needsFolder = ["skydock_memory_search", "skydock_memory_list", "skydock_memory_write",
+                           "skydock_memory_delete", "skydock_artifact_put", "skydock_artifact_list"]
+        for name in needsFolder {
+            let tool = SkyDockMCP.tools.first { $0.name == name }
+            #expect(tool?.inputSchema[path: "properties", "workspace_path", "type"]?.stringValue == "string", "\(name)")
+            #expect(tool?.inputSchema["additionalProperties"]?.boolValue == false, "\(name)")
+        }
+    }
 }
 
 /// A value shared between test closures.

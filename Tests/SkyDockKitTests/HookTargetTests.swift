@@ -237,3 +237,41 @@ import Testing
         #expect(AgentKind(loose: "github-copilot") == .copilot)
     }
 }
+
+/// The plugin that follows Claude's Cowork tasks.
+@Suite struct CoworkPluginTests {
+    @Test func pluginFilesAreWhatClaudeLoads() throws {
+        let files = CoworkPlugin.files(cliPath: "/Applications/SkyDock.app/Contents/Helpers/skydock", version: "3.0.0")
+        #expect(files.map(\.path) == [".claude-plugin/plugin.json", "hooks/hooks.json", "README.md"])
+        let manifest = try JSONParser.parse(files[0].contents)
+        #expect(manifest["name"]?.stringValue == "skydock-notch")
+        #expect(manifest["version"]?.stringValue == "3.0.0")
+        #expect(files[2].contents.split(whereSeparator: \.isWhitespace).count >= 40, "Claude wants a README of 40 words or more")
+
+        let hooks = try JSONParser.parse(files[1].contents)["hooks"]
+        for event in CoworkPlugin.events {
+            let handler = try #require(hooks?[event]?.arrayValue?.first?["hooks"]?.arrayValue?.first, "\(event)")
+            #expect(handler["type"]?.stringValue == "command")
+            #expect(handler["timeout"] == .number("5"))
+        }
+        // Nothing that could hold up a tool call when SkyDock isn't there.
+        #expect(hooks?["PreToolUse"] == nil && hooks?["PermissionRequest"] == nil)
+    }
+
+    @Test func hookFallsBackAndNeverFails() {
+        let command = CoworkPlugin.hookCommand(cliPath: "/Users/me/Apps/Sky Dock.app/Contents/Helpers/skydock")
+        #expect(command.hasPrefix("p='/Users/me/Apps/Sky Dock.app/Contents/Helpers/skydock'; "))
+        #expect(command.contains(CoworkPlugin.standardCLIPath))
+        #expect(command.contains("command -v skydock") && command.contains("|| exit 0"))
+        #expect(command.hasSuffix("exec \"$p\" agent-hook claude"))
+    }
+
+    @Test func coworkToolsReadLikeClaudeCodes() {
+        let bash = #"{"session_id":"cw","hook_event_name":"PostToolUse","tool_name":"mcp__workspace__bash","tool_input":{"command":"python3 report.py"}}"#
+        #expect(AgentHookParser.parse(agent: .claude, payload: bash)?.message == "$ python3 report.py")
+        let other = #"{"session_id":"cw","hook_event_name":"PostToolUse","tool_name":"mcp__slack__send"}"#
+        #expect(AgentHookParser.parse(agent: .claude, payload: other)?.message == "Using slack")
+        let bare = #"{"session_id":"cw","hook_event_name":"PostToolUse"}"#
+        #expect(AgentHookParser.parse(agent: .claude, payload: bare)?.message == "Working…")
+    }
+}

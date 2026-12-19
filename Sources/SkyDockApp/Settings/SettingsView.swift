@@ -780,6 +780,7 @@ struct AgentSettings: View {
     /// What the last switch did, in the CLI's words (or why it couldn't).
     @State private var result: String?
     @State private var busy: AgentKind?
+    @State private var makingPlugin = false
 
     var body: some View {
         SettingsPage {
@@ -792,6 +793,16 @@ struct AgentSettings: View {
                             Toggle(agent.displayName, isOn: hooks(for: agent))
                                 .toggleStyle(.switch)
                                 .labelsHidden()
+                        }
+                    }
+                }
+                if hasClaudeApp {
+                    SettingRow(title: "Claude Cowork",
+                               subtitle: "Cowork runs hooks only from a plugin. Make it here, then upload it once in Claude → Customize → Plugins. Claude's chats have no hooks.") {
+                        if makingPlugin {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Make Plugin…") { makeCoworkPlugin() }
                         }
                     }
                 }
@@ -844,6 +855,24 @@ struct AgentSettings: View {
                 result = text.isEmpty ? fallback : text
             }
         })
+    }
+
+    /// Claude's Mac app is installed, so its Cowork tasks can be followed through the plugin.
+    private var hasClaudeApp: Bool {
+        AgentKind.claude.appBundleIdentifiers.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+    }
+
+    /// Writes the Cowork plugin, shows it in Finder and opens Claude's page for uploading it.
+    private func makeCoworkPlugin() {
+        makingPlugin = true
+        result = nil
+        agents.makeCoworkPlugin { path, text in
+            makingPlugin = false
+            result = text
+            guard let path else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            if let page = URL(string: CoworkPlugin.uploadPage) { NSWorkspace.shared.open(page) }
+        }
     }
 
     /// The agents with a switch: those that have run on this Mac, and any whose hook is on.

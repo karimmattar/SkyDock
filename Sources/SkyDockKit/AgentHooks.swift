@@ -159,8 +159,11 @@ public enum AgentHookParser {
             let server = toolInfo?["mcp_server_name"]?.stringValue ?? toolInfo?["mcp_tool_name"]?.stringValue
             return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
                               message: server.map { "Using " + $0 } ?? "Working…", tool: server)
-        case "posttooluse", "aftertool", "afterfileedit", "aftershellexecution", "aftermcpexecution", "aftermodel",
-             "postinvocation":
+        case "posttooluse":
+            // Cowork's plugin listens after tools rather than before them.
+            return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
+                              message: tool == nil ? "Working…" : describeTool(tool, input: input), tool: tool)
+        case "aftertool", "afterfileedit", "aftershellexecution", "aftermcpexecution", "aftermodel", "postinvocation":
             return AgentEvent(agent: agent, state: .working, sessionID: session, cwd: cwd,
                               message: "Working…", tool: tool)
         case "precompact", "precompress":
@@ -226,7 +229,10 @@ public enum AgentHookParser {
     }
 
     static func describeTool(_ tool: String?, input: JSONValue?) -> String {
-        guard let tool else { return "Working…" }
+        guard var tool else { return "Working…" }
+        // Claude's Cowork runs its file and shell tools through a `workspace` MCP server.
+        let workspace = "mcp__workspace__"
+        if tool.hasPrefix(workspace), tool.count > workspace.count { tool = String(tool.dropFirst(workspace.count)) }
         func file(_ key: String) -> String? {
             input?[key]?.stringValue.map { ($0 as NSString).lastPathComponent }
         }

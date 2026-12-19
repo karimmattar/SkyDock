@@ -352,6 +352,25 @@ final class AgentService: ObservableObject {
         }
     }
 
+    /// Runs `skydock cowork-plugin`, which writes the Claude plugin for Cowork tasks to
+    /// ~/Downloads. Calls back with the zip's path (nil on failure) and the CLI's words.
+    func makeCoworkPlugin(completion: @escaping (String?, String) -> Void) {
+        guard let cli = AppPaths.preferredCLIPath else {
+            completion(nil, "The skydock command-line tool is missing from the app bundle.")
+            return
+        }
+        let path = NSHomeDirectory() + "/Downloads/SkyDock for Claude.zip"
+        queue.async {
+            let result = Shell.run(cli, ["cowork-plugin", "--output", path], timeout: 15)
+            let message = (result.stdout + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                completion(result.succeeded ? path : nil,
+                           result.succeeded ? "Saved “SkyDock for Claude.zip” in Downloads. In Claude, choose Add → Upload plugin and pick it."
+                                            : (message.isEmpty ? "Couldn't make the plugin." : message))
+            }
+        }
+    }
+
     /// Runs `skydock install-hooks <agent>` (or `--uninstall`) using the bundled CLI. Called only
     /// from Settings → AI → Terminal, and to repoint hooks that are already on after the app moved.
     func setHooks(_ agent: AgentKind, installed install: Bool, completion: @escaping (Bool, String) -> Void) {

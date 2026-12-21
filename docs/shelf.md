@@ -35,7 +35,8 @@ Other ways to add files:
 - **The side buttons**:
   - **AirDrop**, **Copy** and **Compress** act on the selected files, or on all of them when
     nothing is selected.
-  - **Clear All** becomes **Remove** when you've selected something.
+  - **Clear All** becomes **Remove** when you've selected something. **Clear All** asks for a
+    second click (**Click to Confirm**) so one stray click can't empty the Shelf.
 - **Compress** makes a .zip next to the original files and puts it on the Shelf.
 
 ## Good to know

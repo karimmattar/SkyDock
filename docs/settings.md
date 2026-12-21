@@ -92,10 +92,59 @@ while or when the screen locks. [More about Clipboard →](clipboard.md#settings
 
 <p align="center"><img src="images/settings-developer.png" width="680" alt="SkyDock Settings, Developer page"></p>
 
-## AI Agents
+## AI
 
-Hook switches for Claude Code, Codex and Gemini CLI, when to notify you, and the usage panel
-with its limit warning. [More about AI agents →](ai-agents.md)
+Everything AI is one page, with four parts in the picker at the top. Links elsewhere in
+SkyDock (the menu bar's gateway line, Quick Ask, the Agents window) open the right part.
+
+### Agents
+
+<p align="center"><img src="images/settings-agent-hub.png" width="680" alt="SkyDock Settings, AI page, Agents: the Agent Hub"></p>
+
+- **Run agents from SkyDock**, and the agent service's status, with **Restart** and **Show Log**.
+- **Agents**: whether Claude, GPT, Gemini and Antigravity are ready, **Check**, their API keys,
+  and the **Default model** new chats and automations start with. Beside the agents SkyDock
+  installs: the version, its progress, and **Install**, **Update** or **Try Again**.
+- **Install and update agents for me**: on by default. Off, SkyDock installs an agent only when
+  you click **Install**.
+- **Approvals**: keyboard shortcuts, **Alert when an agent needs your input** and **Banner
+  when an agent finishes**.
+- **Sign In…** beside an agent that needs it, and, once an API key is saved, whether chats and
+  automations sign in with your plan or the key.
+- **Remote agents**, and sharing your automations with other agents over A2A.
+
+[More about the Agent Hub →](agent-hub.md)
+
+### Gateway
+
+<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, AI page, Gateway: the LLM Gateway"></p>
+
+- **Run the gateway**, its status, the **Base URL** and **API key** to copy, the **Port**, and
+  **New Key…**.
+- **Providers**: add one from the list or any OpenAI-compatible address, its API key, **Refresh
+  Models**, and **Edit…** for its models, limits, budgets and price. Switch one off to skip it.
+- **Routes**: named models such as `skydock/fast` and the models each one tries, in order.
+- **Usage**: requests, tokens, cost and speed for 24 hours, 7 days or 30 days, per provider,
+  and whether the menu bar shows today's cost.
+- **Recent requests**: who answered, tokens, time and cost (never what was said).
+
+[More about the LLM Gateway →](gateway.md)
+
+### Tools
+
+<p align="center"><img src="images/settings-ai-tools.png" width="680" alt="SkyDock Settings, AI page, Tools: MCP servers and profiles"></p>
+
+SkyDock's own MCP tools for other apps, your MCP servers, the profiles agents and chats use, and
+the secrets they need. They run in the agent service, so the Agent Hub must be on.
+[More about MCP tools →](agent-hub.md#mcp-tools)
+
+### Terminal
+
+Terminal Sessions (one switch each for Claude Code, Codex and Gemini CLI): each adds a small
+hook to that agent's settings, so the notch shows when an agent you run in a terminal is working,
+needs you, or finishes. Also when to notify you about sessions and Agent Hub chats, and the
+usage panel with its limit warning. The Agent Hub doesn't need these hooks.
+[More about AI coding agents →](ai-agents.md)
 
 ## Timers
 
@@ -115,6 +164,7 @@ Add, edit, reorder and remove actions. [More about Quick Actions →](quick-acti
 | Open clipboard history | <kbd>⌃⌥V</kbd> |
 | Open the [Command Bar](command-bar.md) | <kbd>⌃⌥K</kbd> |
 | Paste as plain text | <kbd>⌃⌥⇧V</kbd>, off until you switch it on |
+| [Quick Ask](agent-hub.md#quick-ask-from-any-app) | <kbd>⌃⌥A</kbd>, while Agents is on |
 
 To change one:
 1. Click it.
@@ -122,7 +172,8 @@ To change one:
    <kbd>⇧</kbd> is optional. Press <kbd>Esc</kbd> to cancel.
 
 Each shortcut has its own on/off switch. Only **Paste as plain text** needs a permission
-(Accessibility), because it presses <kbd>⌘V</kbd> for you.
+(Accessibility), because it presses <kbd>⌘V</kbd> for you. **Quick Ask** uses Accessibility,
+when you allow it, to read the text you selected.
 
 ## Permissions
 
@@ -133,7 +184,7 @@ which of your features use it. [More about permissions →](permissions.md)
 
 - Everything SkyDock keeps, and everything it added to your Mac, with sizes.
 - **Export…** and **Import…** your settings as a file.
-- **Reset to Defaults**.
+- **Reset to Defaults…** (asks first).
 - **Erase All Data** and **Uninstall SkyDock**, each with its own button.
 
 [More about privacy and uninstalling →](privacy.md)

@@ -75,6 +75,9 @@ import Glibc
         #expect(AgentKind(loose: "Claude Code") == .claude)
         #expect(AgentKind(loose: "cursor-agent") == .cursor)
         #expect(AgentKind(loose: "my-bot") == .generic)
+        #expect(AgentKind(loose: "Antigravity") == .antigravity && AgentKind(loose: "agy") == .antigravity)
+        #expect(AgentKind.hookable == HookTarget.all.map(\.agent))
+        #expect(Array(AgentKind.hookable.prefix(3)) == [.claude, .codex, .gemini])
     }
 }
 
@@ -242,6 +245,75 @@ import Glibc
     }
 }
 
+/// Removing hooks: only SkyDock's go, whatever version wrote them, and the rest of each file stays.
+@Suite struct HookRemovalTests {
+    @Test func removesClaudeHooksAndKeepsTheRest() throws {
+        let own = #"{"hooks":[{"type":"command","command":"say done"}]}"#
+        let original = try JSONParser.parse(#"{"model":"opus","hooks":{"Stop":["# + own + #"]},"env":{"A":"1"}}"#)
+        let withOurs = try JSONParser.parse("""
+        {"model":"opus","hooks":{
+          "Stop":[\(own),{"hooks":[{"type":"command","command":"'/Applications/My Apps/SkyDock.app/Contents/Helpers/skydock' agent-hook claude","timeout":5}]}],
+          "PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"/usr/local/bin/skydock agent-hook claude","timeout":5}]}]
+        },"env":{"A":"1"}}
+        """)
+        #expect(HookInstaller.containsSkyDockHook(withOurs["hooks"]?["Stop"]))
+        let removed = HookInstaller.uninstall(from: withOurs, events: HookInstaller.claudeEvents)
+        #expect(removed == original)
+        #expect(removed.objectValue?.map(\.key) == ["model", "hooks", "env"])
+        #expect(!HookInstaller.isInstalled(in: removed, events: HookInstaller.claudeEvents, agent: .claude))
+        #expect(HookInstaller.uninstall(from: removed, events: HookInstaller.claudeEvents) == removed)
+
+        // Only SkyDock's: another tool's hook that happens to say agent-hook stays.
+        let other = try JSONParser.parse(#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"my-tool agent-hook x"}]}]}}"#)
+        #expect(HookInstaller.uninstall(from: other, events: HookInstaller.claudeEvents) == other)
+        // Nothing left: the hooks key goes too.
+        let only = try JSONParser.parse(#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"skydock agent-hook claude"}]}]}}"#)
+        #expect(HookInstaller.uninstall(from: only, events: HookInstaller.claudeEvents)["hooks"] == nil)
+    }
+
+    @Test func geminiKeepsThePersonsOwnHooksSwitchedOn() throws {
+        let ours = #"{"hooks":[{"type":"command","command":"/x/skydock agent-hook gemini","timeout":5000}]}"#
+        let alone = try JSONParser.parse(#"{"theme":"Dracula","hooks":{"enabled":true,"AfterAgent":["# + ours + #"]}}"#)
+        let removed = HookInstaller.uninstall(from: alone, events: HookInstaller.geminiEvents)
+        #expect(removed["hooks"] == nil && removed["theme"]?.stringValue == "Dracula")
+
+        let mixed = try JSONParser.parse(#"{"hooks":{"enabled":true,"AfterTool":[{"hooks":[{"type":"command","command":"lint"}]}],"AfterAgent":["# + ours + #"]}}"#)
+        let kept = HookInstaller.uninstall(from: mixed, events: HookInstaller.geminiEvents)
+        #expect(kept["hooks"]?["enabled"] == .bool(true) && kept["hooks"]?["AfterTool"] != nil)
+        #expect(kept["hooks"]?["AfterAgent"] == nil)
+    }
+
+    @Test func removingGivesCodexBackTheProgramSkyDockPassedEventsTo() {
+        let config = """
+        model = "gpt-5-codex"
+        notify = ["/x/skydock", "agent-hook", "codex", "--then", "/Apps/Other Tool.app/Contents/MacOS/client", "turn-ended"]
+
+        [tui]
+        notifications = true
+        """
+        #expect(HookInstaller.isCodexInstalled(config: config))
+        let restored = HookInstaller.uninstallCodex(config: config)
+        #expect(restored.components(separatedBy: "\n")[1] == #"notify = ["/Apps/Other Tool.app/Contents/MacOS/client", "turn-ended"]"#)
+        #expect(!HookInstaller.isCodexInstalled(config: restored))
+        #expect(restored.hasSuffix("[tui]\nnotifications = true"))
+
+        // SkyDock's alone: the line goes, and the rest stays.
+        let plain = "model = \"o3\"\nnotify = [\"/usr/local/bin/skydock\", \"agent-hook\", \"codex\"]\n\n[projects.\"/w\"]\ntrust_level = \"trusted\""
+        #expect(HookInstaller.uninstallCodex(config: plain) == "model = \"o3\"\n\n[projects.\"/w\"]\ntrust_level = \"trusted\"")
+        // Someone else's notify program isn't touched.
+        let theirs = "notify = [\"say\", \"done\"]\n"
+        #expect(HookInstaller.uninstallCodex(config: theirs) == theirs)
+        // A list over several lines, with unusual characters in the path.
+        let multi = "notify = [\n  \"/Users/me/My \\\"Apps\\\"/back\\\\slash/skydock\",\n  \"agent-hook\", \"codex\", \"--then\",\n  \"say\", \"done\",\n]\n\n[tui]\nx = 1\n"
+        #expect(HookInstaller.uninstallCodex(config: multi) == "notify = [\"say\", \"done\"]\n\n[tui]\nx = 1\n")
+    }
+
+    @Test func findsTheProgramSkyDockPassesEventsTo() {
+        #expect(HookInstaller.chainedProgram(["/x/skydock", "agent-hook", "codex", "--then", "say", "hi"]) == ["say", "hi"])
+        #expect(HookInstaller.chainedProgram(["say", "--then", "x"]).isEmpty)
+    }
+}
+
 @Suite struct URLCommandTests {
     func req(_ s: String) -> IPCRequest? { URLCommand.request(from: URL(string: s)!) }
 
@@ -267,16 +339,24 @@ import Glibc
         #expect(req("skydock://awake/2h")?.params["mode"] == "on")
         #expect(req("skydock://awake/2h")?.params["minutes"] == "120")
         #expect(req("skydock://awake/90s")?.params["minutes"] == "2")
+        // A page can't overflow the minutes or keep the Mac awake for more than a day: such links are refused.
+        #expect(req("skydock://awake?minutes=9223372036854775807") == nil)
+        #expect(req("skydock://awake?minutes=1e300") == nil)
+        #expect(req("skydock://awake?minutes=-5") == nil)
+        #expect(req("skydock://awake?minutes=nan") == nil)
+        #expect(req("skydock://awake?minutes=2.5") == nil)
         #expect(req("skydock://open/clipboard")?.params["tab"] == "clipboard")
         #expect(req("skydock://toggle")?.command == IPCCommand.toggle)
         #expect(req("skydock://activity/end?id=x")?.command == IPCCommand.activityEnd)
         #expect(req("https://example.com") == nil)
         #expect(req("skydock://unknown") == nil)
+        // Agent events come only from hooks on this Mac, never from a link a web page opens.
+        #expect(req("skydock://agent?state=done") == nil)
     }
 
     @Test func everyCommandIsKnown() {
         for url in ["skydock://notify?title=a", "skydock://timer/1m", "skydock://awake", "skydock://open", "skydock://toggle",
-                    "skydock://hide", "skydock://agent?state=done", "skydock://activity/start?id=a"] {
+                    "skydock://hide", "skydock://activity/start?id=a"] {
             #expect(IPCCommand.all.contains(req(url)!.command), "\(url)")
         }
     }

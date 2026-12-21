@@ -13,7 +13,10 @@ final class HUDService {
     private let activities: ActivityCenter
     private let settings: SettingsStore
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
-    private var listenersInstalled = false
+    /// The listeners on `deviceID`, kept so they can be removed when the output device changes
+    /// (otherwise each switch back to a device would add another and fire twice).
+    private var deviceListeners: [(address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
+    private var defaultDeviceListener: AudioObjectPropertyListenerBlock?
     private var suppressUntil = Date.distantPast
     private var eventTap: CFMachPort?
     private var tapSource: CFRunLoopSource?
@@ -32,6 +35,16 @@ final class HUDService {
     init(activities: ActivityCenter, settings: SettingsStore) {
         self.activities = activities
         self.settings = settings
+    }
+
+    deinit {
+        // The event tap and CoreAudio blocks hold this object unretained: remove them first.
+        removeTap()
+        detachFromDevice()
+        if let block = defaultDeviceListener {
+            var address = Self.defaultDeviceAddress
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, block)
+        }
     }
 
     func start() {
@@ -88,10 +101,20 @@ final class HUDService {
     }
 
     private func installDefaultDeviceListener() {
+        guard defaultDeviceListener == nil else { return }
         var address = Self.defaultDeviceAddress
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main) { [weak self] _, _ in
-            self?.attachToDefaultDevice()
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.attachToDefaultDevice() }
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, block) == noErr {
+            defaultDeviceListener = block
         }
+    }
+
+    private func detachFromDevice() {
+        for listener in deviceListeners {
+            var address = listener.address
+            AudioObjectRemovePropertyListenerBlock(deviceID, &address, DispatchQueue.main, listener.block)
+        }
+        deviceListeners.removeAll()
     }
 
     private func attachToDefaultDevice() {
@@ -101,6 +124,7 @@ final class HUDService {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr,
               id != kAudioObjectUnknown else { return }
         guard id != deviceID else { return }
+        detachFromDevice()
         deviceID = id
         lastVolume = volume()
         lastMuted = isMuted()
@@ -109,9 +133,12 @@ final class HUDService {
             // Some devices expose volume per channel only (element 1).
             if !AudioObjectHasProperty(id, &address) { address.mElement = 1 }
             guard AudioObjectHasProperty(id, &address) else { continue }
-            AudioObjectAddPropertyListenerBlock(id, &address, DispatchQueue.main) { [weak self, id] _, _ in
+            let block: AudioObjectPropertyListenerBlock = { [weak self, id] _, _ in
                 guard let self, id == self.deviceID else { return }
                 self.volumeChanged()
+            }
+            if AudioObjectAddPropertyListenerBlock(id, &address, DispatchQueue.main, block) == noErr {
+                deviceListeners.append((address, block))
             }
         }
     }
@@ -237,6 +264,8 @@ final class HUDService {
     private func removeTap() {
         if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let source = tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        // Invalidate it: the tap's callback holds this object unretained.
+        if let tap = eventTap { CFMachPortInvalidate(tap) }
         eventTap = nil
         tapSource = nil
     }

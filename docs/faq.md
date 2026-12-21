@@ -14,8 +14,10 @@ Very little. SkyDock mostly waits for macOS to tell it that something changed, a
 features, like the System monitor and the port list, only measure while their tab is open.
 
 **Is my data private?**
-Yes. Everything stays on your Mac, out of reach of other accounts on it. SkyDock sends only an
-optional check for new versions, and fetches album art when Spotify is playing. [More about privacy →](privacy.md)
+Yes. Everything stays on your Mac, out of reach of other accounts on it. On its own, SkyDock
+only sends an optional check for new versions, and fetches album art when Spotify is playing.
+When you use the Agent Hub, the agents you start talk to their own AI providers, just as they do
+in Terminal, and SkyDock downloads the agents it installs for you. [More about privacy →](privacy.md)
 
 ## Installing and opening
 
@@ -54,8 +56,8 @@ Raise the **Hover delay** in **Settings → Island Behavior**, or turn off **Ope
 click the notch instead.
 
 **<kbd>⌘1</kbd>…<kbd>⌘9</kbd> don't switch tabs.**
-Tab shortcuts work when you open the island with <kbd>⌃⌥Space</kbd>. When you open it by
-hovering, your other app keeps the keyboard, so just click the tab.
+Tab shortcuts work when you open the island with <kbd>⌃⌥Space</kbd>, or after you click in it.
+When you open it by hovering, your other app keeps the keyboard until you click.
 
 **My shortcut doesn't do anything.**
 Another app may already use that combination. Pick a different one in **Settings →
@@ -86,11 +88,20 @@ switch SkyDock on again ([why](permissions.md#switched-on-but-skydock-still-asks
 That's on purpose by default: the item is copied, ready for <kbd>⌘V</kbd>. To paste
 automatically, turn on **Paste when selecting an item** and allow Accessibility.
 
-**My agent's status isn't updating.**
-- Make sure its switch is on in the **Agents** tab.
-- Restart the agent, because hooks load when it starts.
-- Moved SkyDock to a different folder? Open it once and it repairs its hooks.
-- Gemini CLI with **folder trust** turned on runs hooks only in folders you trust.
+**Where do I turn on terminal status for Claude Code, Codex or Gemini CLI?**
+In **Settings → AI → Terminal → Terminal Sessions**: one switch per agent. Each adds a small hook
+to that agent's settings file and keeps everything else in it. Sessions then show on the
+**Terminal** page of the Agents tab. [More →](ai-agents.md#follow-agents-in-your-terminal)
+
+**Why is SkyDock downloading so much the first time I turn on the Agent Hub?**
+It installs Claude Code, Codex and Gemini CLI, about 850 MB, and Node.js if your Mac needs it.
+To install only when you click **Install**, switch off **Install and update agents for me** in
+**Settings → AI → Agents**. [More →](agent-hub.md#skydock-installs-claude-codex-and-gemini-cli)
+
+**Gemini says "This client is no longer supported".**
+Google no longer offers Gemini CLI with a personal Google sign-in. Save a Gemini API key in
+**Settings → AI → Agents**, or use Antigravity with your Google account.
+[More →](agent-hub.md#install-antigravity)
 
 **The usage panel is empty.**
 It fills in once you've used Claude Code or Codex on this Mac: SkyDock reads the logs they keep
@@ -100,6 +111,18 @@ in `~/.claude/projects` and `~/.codex/sessions`. Keep Claude Code's files somewh
 **Is the dollar figure what I'm paying?**
 No. It's what the same tokens would cost at public API prices. On a Pro, Max or ChatGPT plan
 you pay your plan's price; the figure shows the value you're getting from it.
+
+**The Agent Hub says an agent isn't installed, but it works in Terminal.**
+SkyDock finds commands the way a new Terminal window does, from your shell's settings. Just
+installed it? Click **Check** in **Settings → AI → Agents**: SkyDock reads your settings again.
+Still missing? Make sure the command works in a *new* Terminal window, or put the adapter in
+`~/.skydock/bin`. For Claude, GPT and Gemini, you can also click **Install** and let SkyDock
+install its own copy. [More about the agents →](agent-hub.md#the-agents)
+
+**Do my chats keep going when I quit SkyDock?**
+Yes. They run in SkyDock's agent service, which carries on without the app. When macOS allows
+SkyDock under **System Settings → General → Login Items**, the service also starts by itself
+when you log in and comes back if it ever stops.
 
 **Copy Text from Screen or Scan QR Code does nothing.**
 Allow **Screen Recording** in **Settings → Permissions**, then quit and reopen SkyDock, as macOS

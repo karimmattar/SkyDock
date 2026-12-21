@@ -7,7 +7,7 @@ public enum ShellIntegration {
     }
 
     public static func script(for shell: Shell, cliPath: String = "skydock", minimumSeconds: Int = 10) -> String {
-        let cli = HookInstaller.shellQuote(cliPath)
+        let cli = Format.shellQuoted(cliPath)
         switch shell {
         case .zsh:
             return """

@@ -21,7 +21,7 @@ body:
     attributes:
       label: SkyDock version
       description: Settings → About, or `skydock version`
-      placeholder: "1.0.0 (1)"
+      placeholder: "2.0.0 (4)"
     validations:
       required: true
   - type: input

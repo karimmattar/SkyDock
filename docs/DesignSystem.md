@@ -14,6 +14,7 @@ them instead of literal numbers. The brand (icon, glyph, colors) is documented i
 | Settings | Standard window, sidebar with colored icon tiles, the system's grouped form | Matches System Settings on every macOS version, so it's familiar. |
 | Welcome tour, About | System window plus the brand sky | The only places the brand art appears inside the app. |
 | Command Bar | Liquid Glass on macOS 26, the popover material before | A floating control, like Spotlight. |
+| Agents window | Standard window: sidebar with search, a toolbar for each chat or automation, an inspector for Notes & Files | Works like Mail or Notes, so chats are familiar to read and manage. |
 
 ## Liquid Glass
 
@@ -21,20 +22,36 @@ On macOS 26 SkyDock uses Apple's [Liquid Glass](https://developer.apple.com/docu
 design; on macOS 13–15 it keeps the look those versions have. Following Apple's guidance:
 
 - **Glass is for controls and navigation, never content.** It's on the Settings sidebar and
-  window chrome (drawn by the system), the tour's bottom bar and its buttons, and the Command
-  Bar. Settings rows, the tour's groups and the island's content stay on standard backgrounds.
+  window chrome (drawn by the system), the tour's bottom bar and its buttons, the Command
+  Bar, and in the Agents window on its toolbar, the chat's message box and the automation
+  editor's Save bar. Settings rows, the tour's groups, chat messages and the island's content
+  stay on standard backgrounds.
 - **The island stays black.** It reads as part of the notch, and an always-on glass surface
   would cost GPU time for no gain.
 - **Standard components first.** Settings is a `Form` with `.formStyle(.grouped)` inside a
   `NavigationSplitView`, so the system draws its sections, rows, switches and sidebar for each
-  macOS version. SkyDock draws its own only where there's no system component (the tour's
+  macOS version. The Agents window is a `NavigationSplitView` too: a chat's title, details and
+  actions are its toolbar (`navigationTitle`, `navigationSubtitle`, `toolbar`), search is
+  `searchable` in the sidebar, Notes & Files is an `inspector`, and empty panes are
+  `ContentUnavailableView`. SkyDock draws its own only where there's no system component (the tour's
   groups use `Color.groupFill`, the same fill as the system's sections).
 - **One switch per feature.** The helpers in `DesignSystem.swift` (`prominentGlassButtonStyle()`,
   `glassButtonStyle()`, `bottomBar(_:)`, `glassSurface(in:fallback:)`) check `#if compiler(>=6.2)`
   so older toolchains still build SkyDock, and `#available(macOS 26.0, *)` for the runtime.
   Views don't check versions themselves.
 - **Concentric corners.** A shape inside a rounded container uses the container's radius minus
-  the inset between them (for example the Command Bar's selected row).
+  the inset between them (for example the Command Bar's selected row, or a command inside an
+  approval card: 16 − 10 = 6).
+- **Buttons are capsules.** Liquid Glass's controls are capsules, so on macOS 26 every bordered
+  button in SkyDock's windows is too: `.capsuleButtons()` on a window's or a sheet's root sets
+  it for everything inside, the glass buttons in bars are capsules already, and a sheet's
+  buttons are large (`SheetButtons`), like the system's dialogs. macOS 13–15 keep their
+  rounded bezel. Links (**Transcript**, **Show more**) stay links.
+- **One card, one text box.** Window content uses `contentCard()` (the system's section fill
+  and separator, 16-pt corners, like the message box and your messages); blocks inside an
+  answer's text, such as code and tables, use 10-pt corners. A paragraph of input (a prompt,
+  a note) goes in a `TextArea`: rounded, with a hairline that turns to the accent color while
+  you type.
 - **Accessibility comes from the system.** Glass follows Reduce Transparency and Increase
   Contrast on its own; don't add custom tints that would fight them.
 
@@ -90,8 +107,12 @@ from variables is never parsed as Markdown.
   Bar's "press ↩ again" row); in light windows, yellow marks the icon and the words stay
   `.secondary`, because yellow text is hard to read on white.
 - **Island hierarchy:** `islandPrimary` (100 %), `islandSecondary` (62 %), `islandTertiary`
-  (40 %), `islandCard` (7 %), `islandCardEdge` (7 %), `islandFill` (8 %), `islandSeparator`
-  (10 %). With Increase Contrast these become 85 %, 68 %, 14 %, 28 %, 16 % and 30 %.
+  (52 %), `islandCard` (7 %), `islandCardEdge` (7 %), `islandFill` (8 %, hover and selection),
+  `islandSeparator` (10 %), `islandCardHover` (12 %), `islandPressed` (18 %) and
+  `islandStroke` (20 %, outlines such as swatches and the Shelf's drop zone). With Increase
+  Contrast the ones after `islandPrimary` become 85 %, 68 %, 14 %, 28 %, 16 %, 30 %, 22 %,
+  30 % and 45 %. Island views use these, never a raw `Color.white.opacity(…)`, so they all
+  follow Increase Contrast.
 - **Brand:** `brandDaybreak`, `brandSky`, `brandDeepSky`, `brandDusk`, `brandInk`,
   `brandNightTop`, `brandNightBottom`. Only for brand moments (tour, About, icon tiles).
 
@@ -166,6 +187,12 @@ from variables is never parsed as Markdown.
 | `BrandSky`, `CloudBank`, `StarField` | The brand's sky and clouds (stars at night), for the tour and About |
 | `BrandGlyph` | The menu bar icon, drawn as a vector template |
 | `UninstallSheet` | Confirmation and step-by-step progress for Uninstall and Erase All Data |
+| `StatusNote` | One line of status in a window (info, success, warning, error): the symbol in the status color, the words `.secondary` (red for errors) |
+| `.detailChrome(title:subtitle:)`, `.sidePanel(isPresented:)` | An Agents window pane's toolbar and its inspector (a chat's Notes & Files, an automation's runs). While rendering snapshots they draw a header and a plain column instead. |
+| `.capsuleButtons()` | macOS 26's capsule shape for every bordered button in a window or sheet |
+| `SheetButtons`, `.sheetButtonSize()` | A sheet's bottom row: an optional note on the left, then Cancel and the main action, large on macOS 26 (`.sheetButtonSize()` for a row of its own) |
+| `.contentCard(tint:radius:padding:)` | A card in a window's content; a status tint for a request or an error |
+| `TextArea` | A paragraph-sized text box with a placeholder and a focus outline |
 
 ## Destructive actions
 
@@ -179,13 +206,19 @@ says in one sentence what's left for them to do.
 
 `SkyDock --render-snapshots <dir>` renders every island state, every Settings page, the
 welcome tour, and Dark Mode variants with demo data. CI does this on Apple silicon and Intel
-and uploads the images, so a design change can be reviewed without a Mac.
+and uploads the images, so a design change can be reviewed without a Mac. Render with a build
+that records the macOS 26 SDK (the app `scripts/build-app.sh` makes; see CONTRIBUTING for a
+debug build): one that doesn't draws every system control in macOS 15's style, which hides
+mismatches such as rectangular buttons.
 
 Snapshots are drawn offscreen, so a few things don't look quite as they do on screen:
-switches and the selected sidebar row can appear gray instead of the accent color, and
+switches, prominent buttons and the selected sidebar row can appear gray instead of their
+color, and
 pop-up buttons can appear empty. The window server draws Liquid Glass, so snapshots can't
 capture it: while rendering, `LiquidGlass.isSuppressed` makes glass parts draw their macOS
-13–15 look, and Settings draws its sidebar as a plain column. Check glass in the running app. Island snapshots have a
+13–15 look, Settings and the Agents window draw their sidebars as plain columns, and the
+Agents window draws each pane's toolbar as a header above it. Check glass and toolbars in the
+running app. Island snapshots have a
 transparent area around the island; Settings, sheets and the tour are drawn on the window
 background.
 

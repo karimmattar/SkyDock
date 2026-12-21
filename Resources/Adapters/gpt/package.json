@@ -1,0 +1,8 @@
+{
+  "name": "skydock-adapter-gpt",
+  "private": true,
+  "description": "The gpt agent adapter SkyDock installs and keeps up to date",
+  "dependencies": {
+    "@agentclientprotocol/codex-acp": "2.15.0"
+  }
+}

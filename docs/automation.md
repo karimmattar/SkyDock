@@ -46,6 +46,9 @@ skydock status                          # what's going on right now
 skydock help                            # everything else
 ```
 
+With the [Agent Hub](agent-hub.md) on, `skydock chat`, `skydock approvals` and
+`skydock automation` start and follow agents from Terminal too ([examples](agent-hub.md#from-terminal)).
+
 <p align="center">
   <img src="images/activity-task.png" width="520" alt="npm test running beside the notch, with the elapsed time">
   <img src="images/banner-notify.png" width="520" alt="A success banner from a script">
@@ -97,20 +100,10 @@ Use them from:
 
 **Links are safe by design.** Any web page could open one, so links can only show a banner or
 a live activity, start a timer or Keep Awake (for up to a day), open or close the island, a tab
-or the Command Bar, or report agent status. They can't play sounds, add buttons, type into the
-Command Bar, open the Mirror tab (it turns the camera on) or touch your files. Agent status
-sent by a link shows on its own row, without a project folder.
+or the Command Bar. They can't play sounds, add buttons, type into the Command Bar, open the
+Mirror tab (it turns the camera on) or touch your files.
 
-## Coding agents from the terminal
-
-```sh
-skydock install-hooks all              # Claude Code, Codex and Gemini CLI
-skydock install-hooks claude --dry-run # preview the change
-skydock install-hooks codex --uninstall
-```
-
-Other agents (Cursor, Aider, opencode, Copilot…) can call `skydock agent-hook <name>` from
-their hook settings, with the event JSON on standard input.
+## AI usage from the terminal
 
 ```sh
 skydock usage                          # today, the last 7 days, models, projects and limits
@@ -119,8 +112,21 @@ skydock usage --json                   # for scripts and dashboards
 ```
 
 `skydock usage` reads Claude Code's and Codex's logs on this Mac directly, so it works even when
-SkyDock isn't running. [More about AI agents →](ai-agents.md#usage-and-limits)
+SkyDock isn't running. [More about AI usage →](ai-agents.md#usage-and-limits)
+
+To follow coding agents you run in a terminal, turn on their hooks in Settings → AI → Terminal, or:
+
+```sh
+skydock install-hooks claude           # or codex, gemini, all
+skydock install-hooks all --dry-run    # show the change without making it
+skydock install-hooks codex --uninstall
+```
+
+[More about terminal sessions →](ai-agents.md#follow-agents-in-your-terminal)
+
+To run agents from the terminal (chats, approvals and automations), see the
+[Agent Hub](agent-hub.md#from-terminal).
 
 ---
 
-← [AI coding agents](ai-agents.md) · [User Guide](README.md) · [Settings](settings.md) →
+← [Agent Hub](agent-hub.md) · [User Guide](README.md) · [Settings](settings.md) →

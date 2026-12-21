@@ -26,18 +26,9 @@ if ! "$CLI" status >/dev/null 2>&1; then
     exit 69
 fi
 
-PROJECT="/tmp/web-dashboard"   # only its name ("web-dashboard") appears on screen
-
-# Sends one coding-agent event, exactly as the Claude Code hook would.
-agent() {
-    printf '{"hook_event_name":"%s","session_id":"skydock-demo","cwd":"%s"%s}' "$1" "$PROJECT" "${2:-}" \
-        | "$CLI" agent-hook claude
-}
-
 tidy_up() {
     "$CLI" timer stop >/dev/null 2>&1 || true
     "$CLI" awake off >/dev/null 2>&1 || true
-    agent SessionEnd >/dev/null 2>&1 || true
     "$CLI" collapse >/dev/null 2>&1 || true
 }
 trap tidy_up EXIT
@@ -59,13 +50,9 @@ sleep 3
 "$CLI" timer 25m "Deep work" >/dev/null
 sleep 2.6
 
-# 14–20 s: a coding agent works, then needs you
-agent UserPromptSubmit
-sleep 1.6
-agent PreToolUse ',"tool_name":"Edit","tool_input":{"file_path":"src/app.ts"}'
-sleep 1.6
-agent Notification ',"message":"Claude needs your permission to use Bash"'
-sleep 2.8
+# 14–20 s: your AI agents (Agent Hub chats and usage, when they're on)
+"$CLI" open agents; sleep 3
+"$CLI" collapse;    sleep 0.6
 
 # 20–25 s: a long command reports back
 "$CLI" run --name "npm test" -- sleep 3

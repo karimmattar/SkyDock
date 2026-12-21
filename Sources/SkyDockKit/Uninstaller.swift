@@ -16,11 +16,11 @@ public enum Uninstaller {
     /// A file or folder that only SkyDock uses.
     public struct DataLocation: Equatable {
         public enum Kind: String, CaseIterable {
-            case appData, preferences, caches, networkStorage, windowState, webData, crashReports, agentBackups
+            case appData, preferences, caches, networkStorage, windowState, webData, crashReports, agentBackups, agentHub
 
             public var title: String {
                 switch self {
-                case .appData: return "Clipboard history, shelf and notes"
+                case .appData: return "Clipboard history, shelf, notes and agent chats"
                 case .preferences: return "Settings"
                 case .caches: return "Caches"
                 case .networkStorage: return "Network cache"
@@ -28,6 +28,7 @@ public enum Uninstaller {
                 case .webData: return "Web data"
                 case .crashReports: return "Crash reports"
                 case .agentBackups: return "Agent settings backups"
+                case .agentHub: return "Agent Hub agents, worktrees and logs"
                 }
             }
         }
@@ -54,6 +55,7 @@ public enum Uninstaller {
             (.networkStorage, library + "/HTTPStorages/" + bundleIdentifier + ".binarycookies"),
             (.windowState, library + "/Saved Application State/" + bundleIdentifier + ".savedState"),
             (.webData, library + "/WebKit/" + bundleIdentifier),
+            (.agentHub, home + "/" + SkyDockHome.directoryName),
         ]
     }
 
@@ -171,11 +173,17 @@ public enum Uninstaller {
             if let value = environment[variable], !value.isEmpty { return value }
             return home + "/" + fallback
         }
-        return [
+        var configs = [
             AgentConfig(agent: .claude, path: dir("CLAUDE_CONFIG_DIR", ".claude") + "/settings.json"),
+            // Codex before 0.124 had only `notify`, in config.toml.
             AgentConfig(agent: .codex, path: dir("CODEX_HOME", ".codex") + "/config.toml"),
             AgentConfig(agent: .gemini, path: home + "/.gemini/settings.json"),
         ]
+        for target in HookTarget.all {
+            let config = AgentConfig(agent: target.agent, path: target.path(home: home, environment: environment))
+            if !configs.contains(config) { configs.append(config) }
+        }
+        return configs
     }
 
     /// Every config file SkyDock may have added hooks to: the ones `environment` places, plus
@@ -190,19 +198,19 @@ public enum Uninstaller {
     }
 
     /// The config text without SkyDock's hooks, or nil when it has none (or can't be read as JSON).
-    public static func removingHooks(from text: String, agent: AgentKind) -> String? {
-        switch agent {
-        case .codex:
+    /// "" means the file held only SkyDock's hooks and can go. `path` tells Codex's two files
+    /// apart; without it, Codex means config.toml.
+    public static func removingHooks(from text: String, agent: AgentKind, path: String? = nil) -> String? {
+        if agent == .codex, path.map({ $0.hasSuffix(".toml") }) ?? true {
             let updated = HookInstaller.uninstallCodex(config: text)
             return updated == text ? nil : updated
-        case .claude, .gemini:
-            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let document = try? JSONParser.parse(text) else { return nil }
-            let updated = HookInstaller.uninstall(from: document, events: HookInstaller.events(for: agent))
-            return updated == document ? nil : JSONFormatter.string(from: updated) + "\n"
-        default:
-            return nil
         }
+        guard let target = HookTarget.target(for: agent),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let document = try? JSONParser.parse(text) else { return nil }
+        let updated = target.removing(from: document)
+        guard updated != document else { return nil }
+        return target.isEmptyAfterRemoval(updated) ? "" : JSONFormatter.string(from: updated) + "\n"
     }
 
     // MARK: Shell setup lines
@@ -349,7 +357,7 @@ public enum Uninstaller {
         inventory.data = dataLocations(home: home, bundleIdentifier: bundleIdentifier, agentConfigs: configs, fileManager: fileManager)
         inventory.agentHooks = configs.filter { config in
             guard let text = try? String(contentsOfFile: config.path, encoding: .utf8) else { return false }
-            return removingHooks(from: text, agent: config.agent) != nil
+            return removingHooks(from: text, agent: config.agent, path: config.path) != nil
         }
         inventory.shellSetup = shellConfigPaths(home: home).compactMap { path in
             guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
@@ -371,8 +379,12 @@ public enum Uninstaller {
         for config in configs {
             do {
                 let text = try String(contentsOfFile: config.path, encoding: .utf8)
-                guard let updated = removingHooks(from: text, agent: config.agent) else { continue }
-                try replaceContents(ofFileAt: config.path, with: updated)
+                guard let updated = removingHooks(from: text, agent: config.agent, path: config.path) else { continue }
+                if updated.isEmpty {
+                    try FileManager.default.removeItem(atPath: config.path)
+                } else {
+                    try replaceContents(ofFileAt: config.path, with: updated)
+                }
             } catch {
                 failures.append((config.path, error))
             }

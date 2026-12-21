@@ -243,6 +243,12 @@ public struct Preferences: Codable, Equatable {
     public var agentUsageEnabled = true
     /// Warn when a Codex plan limit is nearly used up.
     public var agentLimitWarnings = true
+    /// Run Claude, GPT and Gemini from SkyDock through its agent service (`skydockd`).
+    public var agentHubEnabled = false
+    /// ⌘↵ / ⇧⌘↵ / ⌘⌫ answer the approval card while it shows.
+    public var permissionHotkeysEnabled = true
+    /// The LLM gateway's last 24 hours (cost, else requests) next to the menu bar icon.
+    public var gatewayUsageInMenuBar = true
 
     // Timers
     public var pomodoro = PomodoroConfig()
@@ -267,6 +273,11 @@ public struct Preferences: Codable, Equatable {
     /// Pastes the clipboard as plain text into the front app (needs Accessibility).
     public var plainPasteHotkey = KeyCombo(keyCode: 9, modifiers: KeyCombo.control | KeyCombo.option | KeyCombo.shift)
     public var plainPasteHotkeyEnabled = false
+    /// Quick Ask: a question to a model through the gateway from any app (with the Agent Hub on).
+    public var quickAskHotkey = KeyCombo(keyCode: 0, modifiers: KeyCombo.control | KeyCombo.option)
+    public var quickAskHotkeyEnabled = true
+    /// The gateway model Quick Ask uses: `skydock/auto`, a route, or `provider/model`.
+    public var quickAskModel = "skydock/auto"
 
     // Keep awake
     public var awakeKeepsDisplayOn = true

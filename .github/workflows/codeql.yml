@@ -1,4 +1,5 @@
-# Static analysis of the Swift sources and of these workflow files. Findings appear under
+# Static analysis of the Swift sources, the Python media and brand scripts, and these workflow
+# files. Findings appear under
 # Security → Code scanning, and new ones are reported on pull requests.
 name: CodeQL
 
@@ -31,6 +32,9 @@ jobs:
       matrix:
         include:
           - language: actions
+            runner: ubuntu-latest
+            build-mode: none
+          - language: python
             runner: ubuntu-latest
             build-mode: none
           - language: swift

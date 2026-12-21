@@ -54,6 +54,7 @@ import Glibc
             lib + "/Logs/DiagnosticReports/SkyDock_2026-12-09.cpu_resource.diag",
             home + "/.claude/settings.json.skydock-backup",
             home + "/dotfiles/codex/config.toml.skydock-backup",
+            home + "/.skydock",
         ] {
             #expect(Uninstaller.isSafeToDelete(path, home: home, bundleIdentifier: id), "\(path)")
         }
@@ -67,6 +68,7 @@ import Glibc
             home + "/.skydock-backup", home + "/.zshrc", home + "/.claude/settings.json",
             "/tmp/settings.json.skydock-backup", "/", "",
             "/Applications/SkyDock.app",
+            home + "/.skydock/", home + "/.skydock/worktrees", home + "/.skydock/../.ssh",
         ] {
             #expect(!Uninstaller.isSafeToDelete(path, home: home, bundleIdentifier: id), "\(path)")
         }
@@ -152,10 +154,20 @@ import Glibc
           }
         }
         """
-        let command = HookInstaller.hookCommand(cliPath: "/usr/local/bin/skydock", agent: .claude)
-        let installed = HookInstaller.install(into: try JSONParser.parse(original), command: command,
-                                              events: HookInstaller.claudeEvents, agent: .claude)
-        let installedText = JSONFormatter.string(from: installed)
+        let installedText = """
+        {
+          "model": "opus",
+          "hooks": {
+            "Stop": [
+              { "hooks": [ { "type": "command", "command": "afplay done.aiff" } ] },
+              { "hooks": [ { "type": "command", "command": "/usr/local/bin/skydock agent-hook claude", "timeout": 5 } ] }
+            ],
+            "SessionStart": [
+              { "hooks": [ { "type": "command", "command": "/usr/local/bin/skydock agent-hook claude", "timeout": 5 } ] }
+            ]
+          }
+        }
+        """
         let cleaned = try #require(Uninstaller.removingHooks(from: installedText, agent: .claude))
         #expect(try JSONParser.parse(cleaned) == JSONParser.parse(original))
         #expect(!cleaned.contains("agent-hook"))
@@ -165,14 +177,16 @@ import Glibc
         #expect(Uninstaller.removingHooks(from: "{ not json", agent: .claude) == nil)
         #expect(Uninstaller.removingHooks(from: "", agent: .gemini) == nil)
 
-        let codex = "model = \"o3\"\n" + HookInstaller.codexNotifyLine(cliPath: "/usr/local/bin/skydock") + "\n\n[tui]\nx = 1\n"
+        let codex = "model = \"o3\"\nnotify = [\"/usr/local/bin/skydock\", \"agent-hook\", \"codex\"]\n\n[tui]\nx = 1\n"
         #expect(Uninstaller.removingHooks(from: codex, agent: .codex) == "model = \"o3\"\n\n[tui]\nx = 1\n")
         #expect(Uninstaller.removingHooks(from: "notify = [\"my-script\"]\n", agent: .codex) == nil)
     }
 
     @Test func agentConfigsFollowEnvironmentOverrides() {
         let configs = Uninstaller.agentConfigs(home: "/Users/me", environment: ["CLAUDE_CONFIG_DIR": "/cfg/claude", "CODEX_HOME": ""])
-        #expect(configs.map(\.path) == ["/cfg/claude/settings.json", "/Users/me/.codex/config.toml", "/Users/me/.gemini/settings.json"])
+        #expect(Array(configs.map(\.path).prefix(4)) == ["/cfg/claude/settings.json", "/Users/me/.codex/config.toml",
+                                                         "/Users/me/.gemini/settings.json", "/Users/me/.codex/hooks.json"])
+        #expect(configs.count == HookTarget.all.count + 1, "every target, plus Codex's older config.toml")
         #expect(configs[0].backupPath == "/cfg/claude/settings.json.skydock-backup")
     }
 
@@ -189,6 +203,7 @@ import Glibc
         try write("c", "Library/HTTPStorages/\(id).binarycookies")
         try write("s", "Library/Saved Application State/\(id).savedState/windows.plist")
         try write("crash", "Library/Logs/DiagnosticReports/SkyDock-2026-12-09-101500.ips")
+        try write("db", ".skydock/skydock.db")
         // Neighbors.
         try write("keep", "Library/Application Support/Other/data.json")
         try write("keep", "Library/Preferences/com.example.other.plist")
@@ -198,11 +213,10 @@ import Glibc
         // Claude Code settings with SkyDock's hooks next to the person's own hook, and the backup.
         let claude = #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#
         try write(claude, ".claude/settings.json.skydock-backup")
-        let withHooks = HookInstaller.install(into: try JSONParser.parse(claude),
-                                              command: HookInstaller.hookCommand(cliPath: "/usr/local/bin/skydock", agent: .claude),
-                                              events: HookInstaller.claudeEvents, agent: .claude)
-        try write(JSONFormatter.string(from: withHooks) + "\n", ".claude/settings.json", permissions: 0o600)
-        try write("model = \"o3\"\n" + HookInstaller.codexNotifyLine(cliPath: "/usr/local/bin/skydock") + "\n", ".codex/config.toml")
+        let withHooks = #"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]},"#
+            + #"{"hooks":[{"type":"command","command":"/usr/local/bin/skydock agent-hook claude","timeout":5}]}]}}"#
+        try write(withHooks + "\n", ".claude/settings.json", permissions: 0o600)
+        try write("model = \"o3\"\nnotify = [\"/usr/local/bin/skydock\", \"agent-hook\", \"codex\"]\n", ".codex/config.toml")
         try write(#"{"theme":"dark"}"#, ".gemini/settings.json")
 
         // ~/.zshrc is a dotfile manager's symlink; ~/.bashrc has a guarded line we must not touch.
@@ -217,8 +231,9 @@ import Glibc
 
         let inventory = Uninstaller.scan(home: home, environment: [:], bundleIdentifier: id,
                                          linkCandidates: [home + "/bin/skydock", home + "/bin/other", home + "/bin/missing"])
-        #expect(Set(inventory.data.map(\.kind)) == [.appData, .preferences, .caches, .networkStorage, .windowState, .crashReports, .agentBackups])
-        #expect(inventory.data.count == 7)
+        #expect(Set(inventory.data.map(\.kind)) == [.appData, .preferences, .caches, .networkStorage, .windowState, .crashReports,
+                                                     .agentBackups, .agentHub])
+        #expect(inventory.data.count == 8)
         #expect((inventory.data.first { $0.kind == .appData }?.bytes) == Int64(#"{"items":[]}"#.utf8.count + 3))
         #expect(inventory.agentHooks.map(\.agent) == [.claude, .codex])
         #expect(inventory.shellSetup.map(\.path) == [home + "/.zshrc", home + "/.bashrc"])
@@ -426,6 +441,6 @@ import Glibc
         #expect(Uninstaller.abbreviatingHome("/Users/me", home: "/Users/me") == "~")
         #expect(Uninstaller.abbreviatingHome("/Users/meg/.zshrc", home: "/Users/me") == "/Users/meg/.zshrc")
         #expect(Uninstaller.abbreviatingHome("/usr/local/bin/skydock", home: "/Users/me") == "/usr/local/bin/skydock")
-        #expect(Uninstaller.DataLocation.Kind.allCases.map(\.title).count == 8)
+        #expect(Set(Uninstaller.DataLocation.Kind.allCases.map(\.title)).count == 9)
     }
 }

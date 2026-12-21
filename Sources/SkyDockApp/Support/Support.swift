@@ -23,10 +23,14 @@ extension AgentKind {
         case .claude: return .claude
         case .codex: return Color(hex: 0x6E8BF5)  // the blue-violet of the Codex app's icon
         case .gemini: return Color(hex: 0x4796E3) // Gemini blue
+        case .antigravity: return Color(hex: 0x3C8CF0)
         case .cursor: return Color(.sRGB, red: 0.85, green: 0.85, blue: 0.9, opacity: 1)
         case .aider: return Color(.sRGB, red: 0.40, green: 0.85, blue: 0.55, opacity: 1)
         case .opencode: return Color(.sRGB, red: 0.95, green: 0.70, blue: 0.30, opacity: 1)
         case .copilot: return Color(.sRGB, red: 0.75, green: 0.55, blue: 1.0, opacity: 1)
+        case .windsurf: return Color(hex: 0x3DD6B5)
+        case .qwen: return Color(hex: 0x7A6CF0)
+        case .droid: return Color(hex: 0xF27B35)
         case .generic: return .white
         }
     }
@@ -36,10 +40,14 @@ extension AgentKind {
         case .claude: return "sparkle"
         case .codex: return "chevron.left.forwardslash.chevron.right"
         case .gemini: return "sparkles"
+        case .antigravity: return "arrow.up.circle"
         case .cursor: return "cursorarrow.rays"
         case .aider: return "hammer"
         case .opencode: return "curlybraces"
         case .copilot: return "airplane"
+        case .windsurf: return "wind"
+        case .qwen: return "q.circle"
+        case .droid: return "gearshape.2"
         case .generic: return "cpu"
         }
     }
@@ -60,8 +68,10 @@ extension AgentKind {
         case .claude: return ["com.anthropic.claudefordesktop"]
         case .codex: return ["com.openai.codex", "com.openai.chat"]
         case .gemini: return ["com.google.GeminiMacOS"]
+        case .antigravity: return ["com.google.antigravity", "com.google.antigravity-ide"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
-        case .aider, .opencode, .copilot, .generic: return []
+        case .windsurf: return ["com.exafunction.windsurf"]
+        case .aider, .opencode, .copilot, .qwen, .droid, .generic: return []
         }
     }
 
@@ -383,14 +393,39 @@ extension NSImage {
 
 extension NSWorkspace {
     func appIcon(bundleID: String?) -> NSImage? {
-        guard let bundleID, let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return icon(forFile: url.path)
+        guard let bundleID else { return nil }
+        if let cached = AppLookupCache.icons.object(forKey: bundleID as NSString) { return cached }
+        guard let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let image = icon(forFile: url.path)
+        AppLookupCache.icons.setObject(image, forKey: bundleID as NSString)
+        return image
     }
 
     func appName(bundleID: String?) -> String? {
-        guard let bundleID, let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
-        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        guard let bundleID else { return nil }
+        if let cached = AppLookupCache.names.object(forKey: bundleID as NSString) { return cached as String }
+        guard let url = urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        AppLookupCache.names.setObject(name as NSString, forKey: bundleID as NSString)
+        return name
     }
+}
+
+/// Finding an app by bundle ID asks Launch Services and reads the disk, and views do it in
+/// `body` on every redraw (clipboard rows, the shelf, Now Playing). Found apps are
+/// remembered; an app that isn't found is looked up again next time, in case it was just
+/// installed. NSCache is thread-safe and gives memory back under pressure.
+private enum AppLookupCache {
+    static let icons: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+    static let names: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 500
+        return cache
+    }()
 }
 
 /// Bundle identifiers of terminal-like apps (used to suppress redundant notifications).

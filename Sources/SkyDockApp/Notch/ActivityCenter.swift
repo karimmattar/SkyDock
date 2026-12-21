@@ -9,6 +9,14 @@ enum ActivityLeading: Equatable {
     case artwork(NSImage?, fallback: String)
     case agent(AgentKind)
     case image(NSImage)
+    /// One badge per agent provider at work, with a ring for its state (agent hub).
+    case providers([ProviderBadge])
+}
+
+/// An agent provider in the compact island: spinning ring while it works, amber while it waits.
+struct ProviderBadge: Equatable {
+    var kind: AgentKind
+    var waiting: Bool
 }
 
 /// What appears to the right of the notch in compact mode.
@@ -25,6 +33,8 @@ enum ActivityTrailing: Equatable {
     case level(Double, Color)
     case status(success: Bool)
     case attention(Color)
+    /// "2 running · 1 waiting" (agent hub).
+    case counts(running: Int, waiting: Int)
 }
 
 struct LiveActivity: Identifiable, Equatable {
@@ -39,6 +49,16 @@ struct LiveActivity: Identifiable, Equatable {
     var tab: DockTab?
     /// Draw an attention glow around the island.
     var glow: Color?
+    /// Wider ears for activities with more to show (the agent hub's counts).
+    var earWidth: CGFloat? = nil
+}
+
+/// A permission request shown as the island's interrupt card.
+struct ApprovalPrompt: Equatable {
+    var request: PermissionRequest
+    var position: Int
+    var total: Int
+    var shownAt: Date
 }
 
 enum BannerAction: Equatable {
@@ -70,6 +90,11 @@ final class ActivityCenter: ObservableObject {
     @Published private(set) var current: LiveActivity?
     @Published private(set) var others: [LiveActivity] = []
     @Published private(set) var banner: Banner?
+    /// A request an agent is waiting on. It interrupts whatever the island shows.
+    @Published var approval: ApprovalPrompt?
+    /// True while an island on some screen shows the approval card (its shortcuts are live).
+    @Published private(set) var approvalVisible = false
+    private var approvalScreens = Set<CGDirectDisplayID>()
 
     /// Filter applied to every activity (wired to the user's per-kind toggles).
     var isEnabled: (ActivityKind) -> Bool = { _ in true } {
@@ -138,6 +163,13 @@ final class ActivityCenter: ObservableObject {
         }
     }
 
+    /// Each screen's island reports whether it shows the approval card.
+    func setApprovalVisible(_ visible: Bool, on display: CGDirectDisplayID) {
+        if visible { approvalScreens.insert(display) } else { approvalScreens.remove(display) }
+        let any = !approvalScreens.isEmpty
+        if any != approvalVisible { approvalVisible = any }
+    }
+
     // MARK: Banners
 
     func post(_ banner: Banner) {
@@ -184,6 +216,7 @@ final class ActivityCenter: ObservableObject {
         bannerTimer = nil
         bannerQueue.removeAll()
         banner = nil
+        approval = nil
         for kind in ActivityKind.allCases { scheduler.removeAll(kind: kind) }
         recompute()
     }

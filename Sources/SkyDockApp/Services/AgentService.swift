@@ -28,8 +28,12 @@ struct DetectedAgentProcess: Identifiable, Equatable {
     let cwd: String?
 }
 
-/// Tracks coding-agent sessions (Claude Code, Codex, Gemini CLI, Cursor…) reported by
-/// hooks through the `skydock` CLI, and surfaces "working / needs you / done" in the notch.
+/// Tracks coding agents running in a terminal (Claude Code, Codex, Gemini CLI, Cursor…), as
+/// reported by the hooks the person turns on in Settings → AI → Terminal, and shows "working / needs
+/// you / done" in the notch. Chats SkyDock runs itself belong to the Agent Hub (`AgentHub`).
+///
+/// SkyDock never adds hooks on its own: only the switches in Settings (or `skydock
+/// install-hooks`) do. At launch it only repoints hooks that are already on when the app moved.
 final class AgentService: ObservableObject {
     /// Set by `loadDemo()` for snapshot rendering, where live updates would replace the demo
     /// data with this Mac's own (its processes, disk, battery, meetings).
@@ -37,6 +41,11 @@ final class AgentService: ObservableObject {
     @Published private(set) var sessions: [AgentSession] = []
     @Published private(set) var detected: [DetectedAgentProcess] = []
     @Published private(set) var installed: [AgentKind: Bool] = [:]
+    /// Agents that have run on this Mac (their folder exists), so Settings offers their switch.
+    @Published private(set) var present: Set<AgentKind> = []
+
+    /// True when hooks are on for at least one agent, or a session has reported in.
+    var isFollowingTerminals: Bool { installed.values.contains(true) || !sessions.isEmpty }
 
     private let activities: ActivityCenter
     private let settings: SettingsStore
@@ -103,9 +112,10 @@ final class AgentService: ObservableObject {
     }
 
     private func announce(_ session: AgentSession, previous: AgentState?, quietly: Bool) {
-        // Codex's notify hook reports only finished turns (and approval requests), never
+        // Codex's older notify hook reports only finished turns (and approval requests), never
         // "working", so each finished turn is announced, not just a working → done change.
-        let reportsOnlyCompletions = session.agent == .codex
+        // Codex's hooks report working first, and then follow the usual rules.
+        let reportsOnlyCompletions = session.agent == .codex && previous != .working
         let isNewCompletion = reportsOnlyCompletions && session.state == .done
         guard previous != session.state || isNewCompletion else { return }
         let prefs = settings.prefs
@@ -253,7 +263,8 @@ final class AgentService: ObservableObject {
                     else if joined.contains("aider") { agent = .aider }
                     else if joined.contains("opencode") { agent = .opencode }
                 }
-                if let agent {
+                // The Agent Hub's own agents run under skydockd: they're chats, not terminal sessions.
+                if let agent, !ProcessList.descends(pid, from: "skydockd") {
                     found.append(DetectedAgentProcess(pid: pid, agent: agent, cwd: ProcessList.cwd(of: pid)))
                 }
             }
@@ -270,20 +281,27 @@ final class AgentService: ObservableObject {
     func refreshInstallState() {
         queue.async { [weak self] in
             let env = ProcessInfo.processInfo.environment
-            let claudePath = (env["CLAUDE_CONFIG_DIR"] ?? NSHomeDirectory() + "/.claude") + "/settings.json"
-            let geminiPath = NSHomeDirectory() + "/.gemini/settings.json"
-            let codexPath = (env["CODEX_HOME"] ?? NSHomeDirectory() + "/.codex") + "/config.toml"
-            func jsonInstalled(_ path: String, _ agent: AgentKind) -> Bool {
-                guard let text = try? String(contentsOfFile: path, encoding: .utf8),
-                      let json = try? JSONParser.parse(text) else { return false }
-                return HookInstaller.isInstalled(in: json, events: HookInstaller.events(for: agent), agent: agent)
+            let home = NSHomeDirectory()
+            var state: [AgentKind: Bool] = [:]
+            var present: Set<AgentKind> = []
+            for target in HookTarget.all {
+                if FileManager.default.fileExists(atPath: target.presencePath(home: home, environment: env)) {
+                    present.insert(target.agent)
+                }
+                let path = target.path(home: home, environment: env)
+                let json = (try? String(contentsOfFile: path, encoding: .utf8)).flatMap { try? JSONParser.parse($0) }
+                state[target.agent] = json.map(target.isInstalled(in:)) ?? false
             }
-            let state: [AgentKind: Bool] = [
-                .claude: jsonInstalled(claudePath, .claude),
-                .gemini: jsonInstalled(geminiPath, .gemini),
-                .codex: (try? String(contentsOfFile: codexPath, encoding: .utf8)).map(HookInstaller.isCodexInstalled) ?? false,
-            ]
-            DispatchQueue.main.async { self?.installed = state }
+            // Codex before 0.124 has only the notify line.
+            if state[.codex] != true {
+                let toml = HookTarget.codex.directoryPath(home: home, environment: env) + "/config.toml"
+                state[.codex] = (try? String(contentsOfFile: toml, encoding: .utf8)).map(HookInstaller.isCodexInstalled) ?? false
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.installed != state { self.installed = state }
+                if self.present != present { self.present = present }
+            }
         }
     }
 
@@ -296,21 +314,28 @@ final class AgentService: ObservableObject {
             let home = NSHomeDirectory()
             var stale: [AgentKind] = []
             for config in Uninstaller.agentConfigs(home: home, environment: env) {
-                guard let text = try? String(contentsOfFile: config.path, encoding: .utf8) else { continue }
+                guard let text = try? String(contentsOfFile: config.path, encoding: .utf8),
+                      !stale.contains(config.agent) else { continue }
                 let executable: String?
-                switch config.agent {
-                case .codex:
+                if config.agent == .codex, config.path.hasSuffix(".toml") {
                     executable = HookInstaller.installedCodexExecutable(config: text)
-                case .claude, .gemini:
-                    let events = HookInstaller.events(for: config.agent)
+                    // A notify line from before Codex had hooks: reinstalling moves it to hooks.json
+                    // when this Codex has them, and leaves it alone when it doesn't.
+                    let hooksPath = HookTarget.codex.path(home: home, environment: env)
+                    let hooks = (try? String(contentsOfFile: hooksPath, encoding: .utf8)).flatMap { try? JSONParser.parse($0) }
+                    if executable != nil, !(hooks.map(HookTarget.codex.isInstalled(in:)) ?? false) {
+                        stale.append(.codex)
+                        continue
+                    }
+                } else if let target = HookTarget.target(for: config.agent) {
                     let json = try? JSONParser.parse(text)
-                    executable = json.flatMap { HookInstaller.installedHookExecutable(in: $0, events: events) }
+                    executable = json.flatMap(target.installedExecutable(in:))
                     // Gemini hooks from SkyDock 1.0 timed out after 5 ms and were never switched on.
                     if executable != nil, let json, HookInstaller.needsRepair(json, agent: config.agent) {
                         stale.append(config.agent)
                         continue
                     }
-                default:
+                } else {
                     executable = nil
                 }
                 if let executable, executable.hasPrefix("/"), !FileManager.default.isExecutableFile(atPath: executable) {
@@ -327,7 +352,27 @@ final class AgentService: ObservableObject {
         }
     }
 
-    /// Runs `skydock install-hooks <agent>` (or `--uninstall`) using the bundled CLI.
+    /// Runs `skydock cowork-plugin`, which writes the Claude plugin for Cowork tasks to
+    /// ~/Downloads. Calls back with the zip's path (nil on failure) and the CLI's words.
+    func makeCoworkPlugin(completion: @escaping (String?, String) -> Void) {
+        guard let cli = AppPaths.preferredCLIPath else {
+            completion(nil, "The skydock command-line tool is missing from the app bundle.")
+            return
+        }
+        let path = NSHomeDirectory() + "/Downloads/SkyDock for Claude.zip"
+        queue.async {
+            let result = Shell.run(cli, ["cowork-plugin", "--output", path], timeout: 15)
+            let message = (result.stdout + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                completion(result.succeeded ? path : nil,
+                           result.succeeded ? "Saved “SkyDock for Claude.zip” in Downloads. In Claude, choose Add → Upload plugin and pick it."
+                                            : (message.isEmpty ? "Couldn't make the plugin." : message))
+            }
+        }
+    }
+
+    /// Runs `skydock install-hooks <agent>` (or `--uninstall`) using the bundled CLI. Called only
+    /// from Settings → AI → Terminal, and to repoint hooks that are already on after the app moved.
     func setHooks(_ agent: AgentKind, installed install: Bool, completion: @escaping (Bool, String) -> Void) {
         guard let cli = AppPaths.preferredCLIPath else {
             completion(false, "The skydock command-line tool is missing from the app bundle.")

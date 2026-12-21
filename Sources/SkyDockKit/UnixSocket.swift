@@ -164,12 +164,12 @@ public enum UnixSocket {
     ///
     /// A busy server answers and closes without reading the request (see `reject`), and it can
     /// close before the request is fully written. The write then fails with EPIPE or
-    /// ECONNRESET, but the server's answer is already waiting in this socket, so read it
-    /// instead of reporting a broken pipe.
+    /// ECONNRESET (on macOS also ENOTCONN, once the server's side is gone), but the server's
+    /// answer is already waiting in this socket, so read it instead of reporting a broken pipe.
     static func exchange(_ request: IPCRequest, over fd: Int32) throws -> IPCResponse {
         do {
             try writeAll(fd, try request.encodedLine())
-        } catch UnixSocketError.writeFailed(let code) where code == EPIPE || code == ECONNRESET {
+        } catch UnixSocketError.writeFailed(let code) where code == EPIPE || code == ECONNRESET || code == ENOTCONN {
             guard let line = try? readLine(fd), !line.isEmpty else { throw UnixSocketError.writeFailed(code) }
             return try IPCResponse.decode(line: line)
         }
@@ -260,6 +260,18 @@ public enum UnixSocket {
         #endif
     }
 
+    /// True when the peer runs as this user. On macOS a peer whose uid can't be read is
+    /// refused (fail closed); elsewhere the socket's 0600 mode inside a 0700 folder decides.
+    public static func isSameUserPeer(_ fd: Int32) -> Bool {
+        #if canImport(Darwin)
+        guard let uid = peerUID(fd) else { return false }
+        return uid == getuid()
+        #else
+        if let uid = peerUID(fd) { return uid == getuid() }
+        return true
+        #endif
+    }
+
     /// Serves one accepted connection: read request, ask `handler`, write response, close.
     /// The handler is invoked synchronously on the calling thread.
     public static func serve(connection fd: Int32, timeout: Double = 2, handler: (IPCRequest) -> IPCResponse) {
@@ -267,7 +279,7 @@ public enum UnixSocket {
         disableSigPipe(fd)
         setTimeout(fd, seconds: timeout)
         let response: IPCResponse
-        if let uid = peerUID(fd), uid != getuid() {
+        if !isSameUserPeer(fd) {
             response = .failure("Permission denied")
         } else {
             do {

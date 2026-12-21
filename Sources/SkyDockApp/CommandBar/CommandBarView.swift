@@ -38,6 +38,8 @@ struct CommandBarView: View {
                                 .id(item.id)
                                 .onHover { if $0 { model.selection = index } }
                                 .onTapGesture { model.selection = index; model.activate(item) }
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { model.selection = index; model.activate(item) }
                         }
                     }
                     .padding(Self.listInset)
@@ -75,6 +77,7 @@ struct CommandBarView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Clear")
+                .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 18)

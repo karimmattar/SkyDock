@@ -22,7 +22,8 @@ enum DS {
 
     /// Corner radii. Always used with `style: .continuous`, like Apple's own shapes.
     enum Radius {
-        /// Thumbnails, swatches and small chips.
+        /// Thumbnails, swatches and small chips, and a block nested in a card with about 10 pt
+        /// around it (card minus inset, so the corners are concentric).
         static let small: CGFloat = 6
         /// Buttons, fields and tab highlights.
         static let control: CGFloat = 8
@@ -30,6 +31,8 @@ enum DS {
         static let group: CGFloat = 10
         /// Cards inside the open island: its bottom radius (28) minus the space around its
         /// content (`NotchViewModel.contentInset`, 12), so card corners are concentric with it.
+        /// Cards in the Agents window use it too (plans, steps, requests, code, notes), the same
+        /// radius as its message box and your messages.
         static let card: CGFloat = 16
     }
 
@@ -102,6 +105,10 @@ extension Color {
     static let islandCardHover = island(0.12, increased: 0.22)
     static let islandSeparator = island(0.10, increased: 0.30)
     static let islandFill = island(0.08, increased: 0.16)
+    /// A pressed button or a held row: one step past hover.
+    static let islandPressed = island(0.18, increased: 0.30)
+    /// Outlines that must show on any color behind them: swatches, a drop zone's dashes.
+    static let islandStroke = island(0.20, increased: 0.45)
 
     // Status: Apple's system colors, which adapt to light and dark appearance. They're kept
     // for status alone, so they always mean the same thing: green that something worked or is
@@ -152,6 +159,53 @@ extension Color {
                 || appearance.name == .accessibilityHighContrastVibrantDark
             return NSColor(white: 1, alpha: highContrast ? increased : opacity)
         })
+    }
+
+    /// The label color for text drawn on a soft fill of its own color, as in a prominent
+    /// `PillButton`: `tint`, moved toward white only as far as it takes to keep 4.5:1 (WCAG
+    /// AA) against `fillOpacity` of `tint` over a highlighted card. Light, bright tints such
+    /// as yellow and mint stay as they are; dark ones such as indigo and blue get lighter.
+    static func legibleLabel(on tint: Color, fillOpacity: CGFloat) -> Color {
+        let base = NSColor(tint)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            var resolved = base
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = base.usingColorSpace(.sRGB) ?? base
+            }
+            return WCAG.lift(resolved, toContrast: 4.5, onFill: fillOpacity, over: 0.12)
+        })
+    }
+}
+
+/// WCAG 2.1 contrast arithmetic for colors the island draws over its black background.
+enum WCAG {
+    /// Relative luminance of an sRGB color.
+    static func luminance(_ color: NSColor) -> CGFloat {
+        guard let c = color.usingColorSpace(.sRGB) else { return 0 }
+        func linear(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+    }
+
+    static func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        let (la, lb) = (luminance(a), luminance(b))
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// `color`, blended toward white in steps until it reaches `ratio` against a fill of
+    /// `fillOpacity` of `color` laid over `surface` white on black.
+    static func lift(_ color: NSColor, toContrast ratio: CGFloat, onFill fillOpacity: CGFloat,
+                     over surface: CGFloat) -> NSColor {
+        guard let c = color.usingColorSpace(.sRGB) else { return color }
+        func mix(_ v: CGFloat) -> CGFloat { v * fillOpacity + surface * (1 - fillOpacity) }
+        let fill = NSColor(srgbRed: mix(c.redComponent), green: mix(c.greenComponent),
+                           blue: mix(c.blueComponent), alpha: 1)
+        var fraction: CGFloat = 0
+        var label = c
+        while contrast(label, fill) < ratio, fraction < 1 {
+            fraction = min(fraction + 0.05, 1)
+            label = c.blended(withFraction: fraction, of: .white)?.usingColorSpace(.sRGB) ?? .white
+        }
+        return label.withAlphaComponent(c.alphaComponent)
     }
 }
 
@@ -209,6 +263,162 @@ extension DockTab {
 extension PomodoroPhase {
     /// Focus in the Timer's orange; breaks in a calm sky blue (green is kept for success).
     var tint: Color { self == .focus ? DockTab.timer.tint : .brandSky }
+}
+
+// MARK: - Status in windows
+
+/// A status message in a window (Settings, the Agents window, sheets): the symbol in its status
+/// color, the words in a color that reads on any background. Yellow text is hard to read on
+/// white, so a warning keeps its words secondary; an error's words are red, which reads in
+/// Light and Dark Mode.
+struct StatusNote: View {
+    enum Kind {
+        case info, success, warning, error
+
+        var color: Color {
+            switch self {
+            case .info: return .secondary
+            case .success: return .success
+            case .warning: return .warning
+            case .error: return .failure
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .info: return "info.circle"
+            case .success: return "checkmark.circle.fill"
+            case .warning: return "exclamationmark.triangle.fill"
+            case .error: return "exclamationmark.octagon.fill"
+            }
+        }
+    }
+
+    let text: String
+    var kind: Kind = .warning
+    var symbol: String?
+
+    var body: some View {
+        Label {
+            Text(text).foregroundStyle(kind == .error ? Color.failure : Color.secondary)
+        } icon: {
+            Image(systemName: symbol ?? kind.symbol).foregroundStyle(kind.color)
+        }
+    }
+}
+
+// MARK: - Window controls
+
+extension View {
+    /// Gives every bordered button inside (sheets included) macOS 26's capsule shape, the shape
+    /// of Liquid Glass's own controls, so a window's buttons match its toolbar and the glass
+    /// buttons in its bars. macOS 13–15 keep their rounded bezel. Set it once on a window's or a
+    /// sheet's root view.
+    @ViewBuilder func capsuleButtons() -> some View {
+        if #available(macOS 14.0, *), LiquidGlass.isActive {
+            buttonBorderShape(.capsule)
+        } else {
+            self
+        }
+    }
+}
+
+extension View {
+    /// A card in a window's content, such as the Agents window's plans, steps, requests, errors
+    /// and notes: the system's section fill and separator (both follow Increase Contrast) with
+    /// continuous corners. A status `tint` colors the fill and edge instead, for a request
+    /// waiting on you or an error. Blocks inside an answer's text (code, tables) pass
+    /// `DS.Radius.group`; anything nested in a card uses `DS.Radius.small`.
+    func contentCard(tint: Color? = nil, radius: CGFloat = DS.Radius.card,
+                     padding: CGFloat = DS.Space.m) -> some View {
+        let shape = RoundedRectangle.continuous(radius)
+        return self
+            .padding(padding)
+            .background(shape.fill(tint.map { $0.opacity(0.1) } ?? Color.groupFill))
+            .overlay(shape.strokeBorder(tint.map { $0.opacity(0.45) } ?? Color(nsColor: .separatorColor)))
+            .clipShape(shape)
+    }
+}
+
+/// A sheet's bottom row, laid out as the system lays out its own sheets: the buttons on the
+/// right, the main action last. On macOS 26 they're large capsules, like the system's dialogs.
+/// Anything that belongs on the left, such as a short note, goes in `leading`.
+struct SheetButtons<Leading: View, Content: View>: View {
+    let leading: Leading
+    let content: Content
+
+    init(@ViewBuilder leading: () -> Leading, @ViewBuilder content: () -> Content) {
+        self.leading = leading()
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: DS.Space.s) {
+            leading
+            Spacer(minLength: DS.Space.s)
+            content
+        }
+        .sheetButtonSize()
+        .padding(.horizontal, DS.Space.xl)
+        .padding(.vertical, DS.Space.l)
+    }
+}
+
+extension View {
+    /// The size of a sheet's main buttons: large on macOS 26, like the system's dialogs. For a
+    /// sheet's own bottom row where `SheetButtons` doesn't fit.
+    func sheetButtonSize() -> some View {
+        controlSize(LiquidGlass.isActive ? .large : .regular)
+    }
+}
+
+extension SheetButtons where Leading == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.init(leading: { EmptyView() }, content: content)
+    }
+}
+
+/// A box for a paragraph or more of text in a window (a prompt, a note, instructions): a
+/// rounded text-background box with a hairline that turns to the accent color while you type,
+/// and a placeholder. The same look as the chat's message box, without its glass, because it
+/// sits in content rather than floating over it.
+struct TextArea: View {
+    @Binding var text: String
+    var prompt: String = ""
+    var font: Font = .body
+    var minHeight: CGFloat = 76
+    var maxHeight: CGFloat?
+    @FocusState private var focused: Bool
+
+    /// NSTextView's line fragment padding, so the placeholder lines up with typed text.
+    private static let textInset: CGFloat = 5
+
+    var body: some View {
+        let shape = RoundedRectangle.continuous(DS.Radius.group)
+        TextEditor(text: $text)
+            .font(font)
+            .scrollContentBackground(.hidden)
+            .focused($focused)
+            .padding(.horizontal, DS.Space.xs)
+            .padding(.vertical, DS.Space.s)
+            .background(alignment: .topLeading) {
+                if text.isEmpty, !prompt.isEmpty {
+                    Text(prompt)
+                        .font(font)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, DS.Space.xs + Self.textInset)
+                        .padding(.vertical, DS.Space.s)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(minHeight: minHeight, maxHeight: maxHeight)
+            .background(shape.fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(shape.strokeBorder(focused ? Color.accentColor.opacity(0.7) : Color(nsColor: .separatorColor),
+                                        lineWidth: focused ? 2 : 1))
+            .animation(DS.Motion.hover, value: focused)
+            .accessibilityLabel(prompt)
+    }
 }
 
 // MARK: - Shapes
@@ -307,20 +517,40 @@ extension View {
     }
 
     /// A floating surface such as the Command Bar: regular Liquid Glass on macOS 26, or
-    /// `fallback` clipped to `shape` with a hairline edge before.
-    @ViewBuilder func glassSurface<S: InsettableShape, Fallback: View>(in shape: S,
-                                                                      @ViewBuilder fallback: () -> Fallback) -> some View {
-        let legacy = background(fallback())
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+    /// `fallback` clipped to `shape` with a hairline edge before. With Reduce Transparency
+    /// it's the opaque window background instead, so nothing behind shows through the text.
+    func glassSurface<S: InsettableShape, Fallback: View>(in shape: S,
+                                                          @ViewBuilder fallback: () -> Fallback) -> some View {
+        modifier(GlassSurface(shape: shape, fallback: fallback()))
+    }
+}
+
+private struct GlassSurface<S: InsettableShape, Fallback: View>: ViewModifier {
+    let shape: S
+    let fallback: Fallback
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            framed(content.background(Color(nsColor: .windowBackgroundColor)))
+        } else {
+            glass(content)
+        }
+    }
+
+    @ViewBuilder private func glass(_ content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *), !LiquidGlass.isSuppressed {
-            glassEffect(.regular, in: shape)
+            content.glassEffect(.regular, in: shape)
         } else {
-            legacy
+            framed(content.background(fallback))
         }
         #else
-        legacy
+        framed(content.background(fallback))
         #endif
+    }
+
+    private func framed<V: View>(_ view: V) -> some View {
+        view.clipShape(shape).overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
     }
 }

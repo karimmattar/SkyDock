@@ -85,6 +85,6 @@
 	<key>NSCameraUsageDescription</key>
 	<string>The Mirror tab shows a camera preview so you can check yourself before a call. The camera is only on while the tab is open.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>SkyDock controls Music and Spotify playback when the system media controls are unavailable.</string>
+	<string>SkyDock asks System Events to switch Dark Mode, asks Finder to empty the Trash when you use those quick actions, and controls Music and Spotify playback when the system media controls are unavailable.</string>
 </dict>
 </plist>

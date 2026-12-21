@@ -172,7 +172,9 @@ final class ClipboardService: ObservableObject {
         guard let text = pasteboard.string(forType: .string) else { return }
         // Keep every representation of the original so it can be restored exactly.
         let saved: [[NSPasteboard.PasteboardType: Data]] = (pasteboard.pasteboardItems ?? []).map { item in
-            Dictionary(uniqueKeysWithValues: item.types.compactMap { type in item.data(forType: type).map { (type, $0) } })
+            // An app may list a type twice: keep the first, never trap.
+            Dictionary(item.types.compactMap { type in item.data(forType: type).map { (type, $0) } },
+                       uniquingKeysWith: { first, _ in first })
         }
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
@@ -425,7 +427,7 @@ final class ClipboardService: ObservableObject {
         pasteboard.setString(text, forType: .string)
         // Let the poller record it as a new item.
         activities.post(Banner(key: "clipboard", leading: .symbol("doc.on.clipboard.fill", DockTab.clipboard.tint),
-                               title: announce, body: AgentHookParser.summarize(text, limit: 60), style: .info, duration: 1.6))
+                               title: announce, body: Format.summarize(text, limit: 60), style: .info, duration: 1.6))
     }
 
     func togglePin(_ item: ClipboardItem) {

@@ -135,14 +135,6 @@ public enum URLCommand {
             return IPCRequest(command: IPCCommand.commandBar, params: [:])
         case "collapse", "hide":
             return IPCRequest(command: IPCCommand.collapse, params: params)
-        case "agent":
-            guard params["state"] != nil else { return nil }
-            if params["agent"] == nil { params["agent"] = pathParts.first ?? "generic" }
-            // A page can't choose a folder for SkyDock to open, or join a real agent's session.
-            params["cwd"] = nil
-            let session = params["session"].flatMap { $0.isEmpty ? nil : $0 } ?? "link"
-            params["session"] = linkID(session)
-            return IPCRequest(command: IPCCommand.agent, params: params)
         case "activity":
             if let id = params["id"], !id.isEmpty { params["id"] = linkID(id) }
             let action = pathParts.first ?? "start"

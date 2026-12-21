@@ -13,7 +13,7 @@ grant any of them, or take them back, whenever you like.
 |---|---|---|
 | **Calendars** | Today's meetings on Home, one-click **Join**, a heads-up before meetings start | No meetings appear |
 | **Reminders** | Reminders due today on Home, ticked off from the notch | No reminders appear |
-| **Accessibility** | SkyDock's HUD instead of the macOS volume and brightness HUD; pasting a clipboard item as you pick it; paste as plain text | Volume and brightness changes still show in the notch, next to the macOS HUD. Picking a clipboard item copies it, ready for <kbd>⌘V</kbd> |
+| **Accessibility** | SkyDock's HUD instead of the macOS volume and brightness HUD; pasting a clipboard item as you pick it; paste as plain text; the selected text in Quick Ask | Volume and brightness changes still show in the notch, next to the macOS HUD. Picking a clipboard item copies it, ready for <kbd>⌘V</kbd>. Quick Ask asks without the selected text |
 | **Camera** | The Mirror tab, a camera preview. The camera is on only while that tab is open | Mirror asks for access |
 | **Screen Recording** | **Copy Text from Screen** and **Scan QR Code on Screen**. SkyDock looks only at the area you select, only when you ask, and reads it on your Mac | Those two tools ask for access |
 | **Automation** | **Toggle Dark Mode** and **Empty Trash**; controlling Music and Spotify in a rare fallback mode | macOS asks the first time you use one |

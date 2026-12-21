@@ -211,9 +211,11 @@ final class ScreenCoordinator {
             }
         }
         if flags == .command, let chars = event.charactersIgnoringModifiers {
-            if let digit = Int(chars), digit >= 1 {
+            // ⌘1…⌘9 pick the first nine tabs and ⌘0 the tenth, as in Safari and Finder.
+            if chars.count == 1, let digit = Int(chars) {
                 let tabs = services.settings.prefs.visibleTabs
-                if digit <= tabs.count { services.dock.select(tabs[digit - 1]) }
+                let index = digit == 0 ? 9 : digit - 1
+                if tabs.indices.contains(index) { services.dock.select(tabs[index]) }
                 return nil
             }
             if chars == "," {

@@ -200,7 +200,12 @@ final class KeepAwakeService: ObservableObject {
 
     deinit {
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        expiryTimer?.invalidate()
+        if assertion != 0 { IOPMAssertionRelease(assertion) }
     }
+
+    /// The longest timed Keep Awake: a week.
+    static let maximumMinutes = 7 * 24 * 60
 
     func toggle() { isActive ? stop() : start() }
 

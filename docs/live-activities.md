@@ -83,15 +83,15 @@ this off with **Show downloads** in **Settings → Live Activities**.
 Shows while SkyDock keeps your Mac awake, with a countdown when you chose a time.
 [More about Keep Awake →](developer-tools.md#keep-awake)
 
-## AI coding agents
+## Agent Hub
 
 <p align="center">
-  <img src="images/activity-agent.png" width="520" alt="An agent working, shown beside the notch">
-  <img src="images/banner-agent.png" width="520" alt="Claude Code needs you banner">
+  <img src="images/activity-agent-hub.png" width="520" alt="One badge per agent at work, with 2 running and 1 waiting">
+  <img src="images/banner-agent-finished.png" width="520" alt="Claude finished, with a View Output button">
 </p>
 
-See when Claude Code, Codex or Gemini CLI is working, and get a banner the moment one needs
-you. [More about AI coding agents →](ai-agents.md)
+See which agents are at work and how many chats wait for you, approve what they want to do
+from the notch, and get a banner when one finishes. [More about the Agent Hub →](agent-hub.md#in-the-notch)
 
 ## Commands, tasks and progress
 
@@ -155,7 +155,7 @@ In **Settings → Live Activities**:
   keeps it open.
 
 **When several things happen at once**, SkyDock shows the most important one, in this order:
-volume and brightness, notifications, coding agents, commands and tasks, timers, meetings,
+volume and brightness, notifications, Agent Hub chats, commands and tasks, timers, meetings,
 battery, downloads, dev servers, now playing, then Keep Awake.
 
 **Sound and touch.** In **Settings → Appearance → Feedback**:

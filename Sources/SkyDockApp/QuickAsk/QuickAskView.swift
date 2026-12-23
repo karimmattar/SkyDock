@@ -45,7 +45,7 @@ struct QuickAskView: View {
             }
             if model.needsProvider {
                 notice {
-                    Text("Add a provider to your Gateway to ask a model.")
+                    Text("Add a model provider in Settings → AI → Models to ask a model.")
                     Button("Open Settings", action: model.openGatewaySettings).buttonStyle(.link)
                 }
             } else if let error = model.error {
@@ -101,7 +101,7 @@ struct QuickAskView: View {
                 }
             }
             if !model.models.isEmpty { Divider() }
-            Button("Gateway Settings…", action: model.openGatewaySettings)
+            Button("Model Settings…", action: model.openGatewaySettings)
         } label: {
             Text(model.modelName)
                 .font(.callout)
@@ -204,7 +204,7 @@ struct QuickAskView: View {
     }
 
     private var footerNote: String {
-        var note = "Answers through your Gateway"
+        var note = "Answers with your models"
         if let cost = model.usage?.costAmount, cost > 0 {
             note += " · " + UsageBadge.cost(cost, currency: model.usage?.costCurrency)
         }

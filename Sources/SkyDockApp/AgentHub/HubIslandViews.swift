@@ -211,7 +211,7 @@ private struct ApprovalButton: View {
 // MARK: - Agents tab
 
 /// The Agents tab's main card: the Agent Hub's chats and automations, and coding agents
-/// running in a terminal once their hooks are on (Settings → AI → Terminal).
+/// running in a terminal once their hooks are on (Settings → AI → Agents → Terminal).
 struct AgentHubCard: View {
     @ObservedObject var hub: AgentHub
     @ObservedObject var agents: AgentService
@@ -279,8 +279,8 @@ struct AgentHubCard: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .off:
-            EmptyStateView(symbol: "sparkles", title: "Agent Hub is off",
-                           message: "Turn it on in Settings → AI → Agents to run Claude, GPT, Gemini and Antigravity from here. To follow agents you run in a terminal, turn on Terminal Sessions in Settings → AI → Terminal.")
+            EmptyStateView(symbol: "sparkles", title: "Agents are off",
+                           message: "Turn on “Run agents from SkyDock” in Settings → AI → Agents to run Claude, GPT, Gemini and Antigravity from here. To follow agents you run in a terminal, turn them on in Settings → AI → Agents → Terminal.")
         case let .failed(message):
             EmptyStateView(symbol: "exclamationmark.triangle", title: "The agent service isn't running", message: message,
                            actionTitle: "Try Again") { hub.restartService() }

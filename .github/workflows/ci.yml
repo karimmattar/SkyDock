@@ -280,7 +280,7 @@ jobs:
           grep -q "Claude Code hooks in ~/.claude/settings.json" uninstall-plan.txt
           grep -q "Shell setup in ~/.zshrc" uninstall-plan.txt
           grep -q "skydock command: $HOME/.local/bin/skydock" uninstall-plan.txt
-          grep -q "Agent Hub agents, worktrees and logs: ~/.skydock" uninstall-plan.txt
+          grep -q "The agents SkyDock runs, their worktrees and logs: ~/.skydock" uninstall-plan.txt
           test -d "$INSTALLED"
           test -L ~/.local/bin/skydock
           grep -q agent-hook ~/.claude/settings.json

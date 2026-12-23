@@ -267,8 +267,8 @@ func cmdGateway(_ rest: [String]) {
         }
 
     case "usage":
-        let window = a.positional.first.flatMap(GatewayUsageWindow.init(loose:)) ?? .day
-        if a.positional.first != nil, GatewayUsageWindow(loose: a.positional[0]) == nil {
+        let window = args.first.flatMap(GatewayUsageWindow.init(loose:)) ?? .day
+        if let first = args.first, GatewayUsageWindow(loose: first) == nil {
             fail("usage: skydock gateway usage [24h|7d|30d] [--json]", code: 64)
         }
         let value = hubCall(DaemonMethod.gatewayUsage, ["window": .string(window.rawValue)])["report"] ?? [:]

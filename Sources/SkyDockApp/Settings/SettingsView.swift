@@ -4,14 +4,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 import SkyDockKit
 
+/// The pages of Settings: seven in the sidebar. The AI entry holds three pages, in a picker on
+/// top. Every page a feature used to have (Clipboard, Timers, Quick Actions, Developer…) is
+/// now that feature's options, under Features.
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, appearance, behavior, tabs, activities, clipboard, developer, agents, agentHub, gateway, timers, actions, shortcuts, permissions, storage, about
-    /// AI → Tools (MCP). Added after the others so the pages before keep their snapshot numbers.
-    case aiTools
+    case general, island, features
+    /// AI → Agents, Models and Tools, in the sidebar's order (see `sidebar`).
+    case agentHub, gateway, aiTools
+    case shortcuts, privacy, about
 
     /// The pages under one AI entry in the sidebar, in the order of its picker. `agentHub` is the
     /// first, so it stands for the entry.
-    static let aiPages: [SettingsSection] = [.agentHub, .gateway, .aiTools, .agents]
+    static let aiPages: [SettingsSection] = [.agentHub, .gateway, .aiTools]
 
     var isAIPage: Bool { Self.aiPages.contains(self) }
 
@@ -32,9 +36,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var aiTitle: String {
         switch self {
         case .agentHub: return "Agents"
-        case .gateway: return "Gateway"
+        case .gateway: return "Models"
         case .aiTools: return "Tools"
-        case .agents: return "Terminal"
         default: return title
         }
     }
@@ -44,38 +47,12 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .appearance: return "Appearance"
-        case .behavior: return "Island Behavior"
-        case .tabs: return "Tabs"
-        case .activities: return "Live Activities"
-        case .clipboard: return "Clipboard"
-        case .developer: return "Developer"
-        case .agents, .agentHub, .gateway, .aiTools: return "AI"
-        case .timers: return "Timers"
-        case .actions: return "Quick Actions"
+        case .island: return "Island"
+        case .features: return "Features"
+        case .agentHub, .gateway, .aiTools: return "AI"
         case .shortcuts: return "Shortcuts"
-        case .permissions: return "Permissions"
-        case .storage: return "Storage"
+        case .privacy: return "Privacy & Data"
         case .about: return "About"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .general: return "gearshape"
-        case .appearance: return "paintbrush"
-        case .behavior: return "cursorarrow.motionlines"
-        case .tabs: return "square.grid.2x2"
-        case .activities: return "capsule.inset.filled"
-        case .clipboard: return "doc.on.clipboard"
-        case .developer: return "terminal"
-        case .agents, .agentHub, .gateway, .aiTools: return "sparkles"
-        case .timers: return "timer"
-        case .actions: return "bolt"
-        case .shortcuts: return "keyboard"
-        case .permissions: return "lock.shield"
-        case .storage: return "internaldrive"
-        case .about: return "info.circle"
         }
     }
 
@@ -83,18 +60,11 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var tileSymbol: String {
         switch self {
         case .general: return "gearshape.fill"
-        case .appearance: return "paintbrush.fill"
-        case .behavior: return "cursorarrow.motionlines"
-        case .tabs: return "square.grid.2x2.fill"
-        case .activities: return "capsule.inset.filled"
-        case .clipboard: return "doc.on.clipboard.fill"
-        case .developer: return "terminal.fill"
-        case .agents, .agentHub, .gateway, .aiTools: return "sparkles"
-        case .timers: return "timer"
-        case .actions: return "bolt.fill"
+        case .island: return "rectangle.topthird.inset.filled"
+        case .features: return "square.grid.2x2.fill"
+        case .agentHub, .gateway, .aiTools: return "sparkles"
         case .shortcuts: return "keyboard.fill"
-        case .permissions: return "lock.shield.fill"
-        case .storage: return "internaldrive.fill"
+        case .privacy: return "lock.shield.fill"
         case .about: return "info.circle.fill"
         }
     }
@@ -103,19 +73,11 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var tileColor: Color {
         switch self {
         case .general: return Color(nsColor: .systemGray)
-        case .appearance: return Color(nsColor: .systemBlue)
-        case .behavior: return Color(nsColor: .systemPurple)
-        case .tabs: return Color(nsColor: .systemIndigo)
-        case .activities: return .brandSky
-        // A part's page wears the part's color.
-        case .clipboard: return FeatureArea.clipboard.tint
-        case .developer: return FeatureArea.dev.tint
-        case .agents, .agentHub, .gateway, .aiTools: return FeatureArea.agents.tint
-        case .timers: return FeatureArea.timers.tint
-        case .actions: return FeatureArea.actions.tint
+        case .island: return Color(nsColor: .systemPurple)
+        case .features: return Color(nsColor: .systemIndigo)
+        case .agentHub, .gateway, .aiTools: return FeatureArea.agents.tint
         case .shortcuts: return Color(nsColor: .systemGray)
-        case .permissions: return Color(nsColor: .systemBlue)
-        case .storage: return Color(nsColor: .systemGray)
+        case .privacy: return Color(nsColor: .systemBlue)
         case .about: return .brandDeepSky
         }
     }
@@ -139,8 +101,13 @@ struct SettingsTile: View {
 
 final class SettingsNavigation: ObservableObject {
     @Published var section: SettingsSection? = .general {
-        didSet { if let section, section.isAIPage { lastAIPage = section } }
+        didSet {
+            if let section, section.isAIPage { lastAIPage = section }
+            if section != .features { feature = nil }
+        }
     }
+    /// The feature whose options Features shows; nil shows the list of features.
+    @Published var feature: FeatureArea?
     /// The AI page last shown, so the sidebar's AI entry opens it again.
     private(set) var lastAIPage: SettingsSection = .agentHub
 
@@ -148,10 +115,23 @@ final class SettingsNavigation: ObservableObject {
     var sidebarSelection: SettingsSection? {
         get { section?.sidebarEntry }
         set {
-            guard newValue != section?.sidebarEntry else { return }
+            guard newValue != section?.sidebarEntry else {
+                // Clicking Features again goes back to the list.
+                if newValue == .features { feature = nil }
+                return
+            }
             section = newValue == .agentHub ? lastAIPage : newValue
         }
     }
+
+    /// Opens a feature's options.
+    func show(_ feature: FeatureArea) {
+        section = .features
+        self.feature = feature.hasOptions ? feature : nil
+    }
+
+    /// The window's title: the feature whose options show, or the page.
+    var title: String { feature?.title ?? section?.title ?? "SkyDock" }
 }
 
 struct SettingsView: View {
@@ -196,7 +176,7 @@ struct SettingsView: View {
     /// The selected page. Each page is its own `SettingsPage` form.
     private var detailForm: some View {
         detail
-            .navigationTitle(navigation.section?.title ?? "SkyDock")
+            .navigationTitle(navigation.title)
     }
 
     /// App icon, name and version above the sidebar, like the account row in System Settings.
@@ -222,18 +202,11 @@ struct SettingsView: View {
     private var detail: some View {
         switch navigation.section ?? .general {
         case .general: GeneralSettings()
-        case .appearance: AppearanceSettings()
-        case .behavior: BehaviorSettings()
-        case .tabs: TabsSettings()
-        case .activities: ActivitiesSettings()
-        case .clipboard: ClipboardSettings()
-        case .developer: DeveloperSettings()
-        case .agents, .agentHub, .gateway, .aiTools: AISettings(navigation: navigation)
-        case .timers: TimerSettings()
-        case .actions: QuickActionsSettings()
+        case .island: IslandSettings()
+        case .features: FeaturesSettings(navigation: navigation, hub: services.hub)
+        case .agentHub, .gateway, .aiTools: AISettings(navigation: navigation)
         case .shortcuts: ShortcutSettings()
-        case .permissions: PermissionsSettings(permissions: services.permissions)
-        case .storage: StorageSettings(uninstaller: services.uninstaller)
+        case .privacy: PrivacySettings(permissions: services.permissions, uninstaller: services.uninstaller)
         case .about: AboutSettings(updates: services.updates)
         }
     }
@@ -385,19 +358,6 @@ struct GeneralSettings: View {
                 }))
                 ToggleRow(title: "Show menu bar icon", subtitle: "If hidden, reopen SkyDock from Finder or Spotlight to get back to Settings.",
                           isOn: $settings.prefs.showMenuBarIcon)
-                ToggleRow(title: "Check for updates automatically", isOn: $settings.prefs.checkForUpdates)
-            }
-            SettingsGroup(title: "Displays") {
-                SettingRow(title: "Show the island on") {
-                    MenuPicker(selection: $settings.prefs.displayPlacement,
-                               options: DisplayPlacement.allCases.map { ($0, $0.title) })
-                }
-                SettingRow(title: "On displays without a notch", subtitle: "External monitors and older MacBooks get a virtual notch.") {
-                    MenuPicker(selection: $settings.prefs.virtualNotchStyle,
-                               options: VirtualNotchStyle.allCases.map { ($0, $0.title) })
-                }
-                ToggleRow(title: "Hide while an app is full screen", subtitle: "Videos, games and presentations stay distraction-free. The shortcut still opens the island.",
-                          isOn: $settings.prefs.hideInFullscreen)
             }
             SettingsGroup(title: "Command-line tool",
                           footer: "The skydock command lets scripts, shells and AI agents talk to the island: skydock notify, skydock run, skydock timer, skydock chat…") {
@@ -422,173 +382,6 @@ struct GeneralSettings: View {
                 SettingRow(title: "Show the welcome tour again") {
                     Button("Open Tour") { services.showOnboarding() }
                 }
-            }
-        }
-    }
-}
-
-// MARK: - Appearance
-
-struct AppearanceSettings: View {
-    @EnvironmentObject var settings: SettingsStore
-
-    var body: some View {
-        SettingsPage {
-            SettingsGroup(title: "Island") {
-                SettingRow(title: "Expanded size") {
-                    Picker("Expanded size", selection: $settings.prefs.islandSize) {
-                        ForEach(IslandSize.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
-                }
-                SettingRow(title: "Animation") {
-                    Picker("Animation", selection: $settings.prefs.animationStyle) {
-                        ForEach(AnimationStyle.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
-                }
-                ToggleRow(title: "Drop shadow", isOn: $settings.prefs.showShadow)
-            }
-            SettingsGroup(title: "Feedback") {
-                ToggleRow(title: "Haptic feedback", subtitle: "A light tap on Force Touch trackpads when the island opens.",
-                          isOn: $settings.prefs.hapticFeedback)
-                ToggleRow(title: "Sound effects", subtitle: "Command finished, timer done, agent needs you.",
-                          isOn: $settings.prefs.soundEffects)
-            }
-        }
-    }
-}
-
-// MARK: - Behavior
-
-struct BehaviorSettings: View {
-    @EnvironmentObject var settings: SettingsStore
-
-    var body: some View {
-        SettingsPage {
-            SettingsGroup(title: "Opening") {
-                ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
-                SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
-                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200)
-                        .accessibilityLabel("Hover delay")
-                        .accessibilityValue("\(Int(settings.prefs.hoverDelay * 1000)) milliseconds")
-                }
-                .disabled(!settings.prefs.openOnHover)
-                SettingRow(title: "Close delay", subtitle: "\(Int(settings.prefs.collapseDelay * 1000)) ms after the pointer leaves") {
-                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200)
-                        .accessibilityLabel("Close delay")
-                        .accessibilityValue("\(Int(settings.prefs.collapseDelay * 1000)) milliseconds")
-                }
-            }
-            SettingsGroup(title: "Tabs") {
-                SettingRow(title: "Open to") {
-                    MenuPicker(selection: $settings.prefs.defaultTab,
-                               options: settings.prefs.visibleTabs.map { ($0, $0.title) })
-                }
-                ToggleRow(title: "Remember the last tab", isOn: $settings.prefs.rememberLastTab)
-            }
-        }
-    }
-}
-
-// MARK: - Tabs
-
-struct TabsSettings: View {
-    @EnvironmentObject var settings: SettingsStore
-    /// Every row gets this height, so the list can be sized to show them all without scrolling.
-    /// Measuring doesn't work here (a list's rows don't report their size to it), and the
-    /// natural height differs between macOS versions: macOS 26's taller switches made it 36 pt.
-    private static let rowHeight: CGFloat = 36
-
-    var body: some View {
-        SettingsPage {
-            SettingsGroup(title: "Tabs", footer: "Drag to reorder. Hidden tabs keep working in the background (e.g. the clipboard keeps recording).") {
-                List {
-                    ForEach(settings.prefs.tabOrder, id: \.self) { tab in
-                        HStack(spacing: 10) {
-                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
-                            Image(systemName: tab.symbolName).frame(width: 20).foregroundStyle(tab.tint)
-                            Text(tab.title)
-                            Spacer()
-                            Toggle("Show \(tab.title)", isOn: Binding(
-                                get: { !settings.prefs.hiddenTabs.contains(tab) },
-                                set: { visible in
-                                    if visible {
-                                        settings.prefs.hiddenTabs.removeAll { $0 == tab }
-                                    } else if settings.prefs.visibleTabs.count > 1 {
-                                        settings.prefs.hiddenTabs.append(tab)
-                                    }
-                                })
-                            )
-                            .toggleStyle(.switch)
-                            .labelsHidden()
-                        }
-                    }
-                    .onMove { from, to in settings.prefs.tabOrder.move(fromOffsets: from, toOffset: to) }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .environment(\.defaultMinListRowHeight, Self.rowHeight)
-                .frame(height: CGFloat(settings.prefs.tabOrder.count) * Self.rowHeight)
-                // Everything fits, so scrolling over the list moves the page instead.
-                .scrollDisabled(true)
-                Button("Restore Default Order") {
-                    settings.prefs.tabOrder = DockTab.defaultOrder
-                    settings.prefs.hiddenTabs = []
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Live activities
-
-struct ActivitiesSettings: View {
-    @EnvironmentObject var settings: SettingsStore
-    @EnvironmentObject var services: AppServices
-
-    var body: some View {
-        SettingsPage {
-            SettingsGroup(title: "Show around the notch", footer: "When several are active, the most important one is shown; the rest are a click away.") {
-                ForEach(ActivityKind.allCases) { kind in
-                    ToggleRow(title: kind.title, isOn: Binding(
-                        get: { !settings.prefs.disabledActivities.contains(kind) },
-                        set: { on in
-                            if on { settings.prefs.disabledActivities.removeAll { $0 == kind } }
-                            else if !settings.prefs.disabledActivities.contains(kind) { settings.prefs.disabledActivities.append(kind) }
-                        }))
-                }
-            }
-            SettingsGroup(title: "Details") {
-                SettingRow(title: "Banner duration", subtitle: String(format: "%.1f s", settings.prefs.bannerDuration)) {
-                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200)
-                        .accessibilityLabel("Banner duration")
-                        .accessibilityValue(String(format: "%.1f seconds", settings.prefs.bannerDuration))
-                }
-                ToggleRow(title: "Keep showing media while paused", isOn: $settings.prefs.showMediaWhenPaused)
-                SettingRow(title: "Announce meetings", subtitle: "\(settings.prefs.meetingLeadMinutes) minutes before they start") {
-                    Stepper("Announce meetings", value: $settings.prefs.meetingLeadMinutes, in: 1...30).labelsHidden()
-                }
-                SettingRow(title: "Low battery warning", subtitle: "At \(settings.prefs.lowBatteryThreshold)%") {
-                    Stepper("Low battery warning", value: $settings.prefs.lowBatteryThreshold, in: 5...50, step: 5).labelsHidden()
-                }
-                ToggleRow(title: "Show downloads", subtitle: "Progress for files arriving in ~/Downloads, with Add to Shelf.",
-                          isOn: $settings.prefs.watchDownloads)
-                ToggleRow(title: "System alerts", subtitle: "Warn when memory runs low, the Mac runs hot or the disk is nearly full.",
-                          isOn: $settings.prefs.systemAlerts)
-            }
-            SettingsGroup(title: "Volume & brightness",
-                          footer: "SkyDock shows volume and brightness changes next to the macOS HUD. To show only SkyDock's, replace the system HUD: it handles the volume and brightness keys itself and needs Accessibility. Brightness is for the built-in display.") {
-                ToggleRow(title: "Show volume changes", isOn: $settings.prefs.showVolumeHUD)
-                ToggleRow(title: "Show brightness changes", isOn: $settings.prefs.showBrightnessHUD)
-                ToggleRow(title: "Replace the system HUD", isOn: Binding(get: { settings.prefs.replaceSystemHUD }, set: { on in
-                    settings.prefs.replaceSystemHUD = on
-                    if on && !AXIsProcessTrusted() { services.permissions.requestAccessibility() }
-                }))
             }
         }
     }
@@ -672,6 +465,8 @@ struct ClipboardSettings: View {
                     Button("Choose App…", action: chooseApp)
                 }
             }
+            FeatureIslandGroup(area: .clipboard,
+                               footer: "Without the tab, the history is still recorded and opens with its shortcut.")
         }
     }
 
@@ -740,6 +535,7 @@ struct DeveloperSettings: View {
             SettingsGroup(title: "Keep awake") {
                 ToggleRow(title: "Keep the display on too", subtitle: "Off: only prevents system sleep (builds and downloads keep running).",
                           isOn: $settings.prefs.awakeKeepsDisplayOn)
+                ActivityToggle(kind: .awake, title: "Show around the notch while it's on")
             }
             SettingsGroup(title: "Scripting", footer: "Most commands also work as links, e.g. skydock://notify?title=Deployed&style=success") {
                 Group {
@@ -748,6 +544,7 @@ struct DeveloperSettings: View {
                     }
                 }
             }
+            FeatureIslandGroup(area: .dev)
         }
     }
 
@@ -772,9 +569,12 @@ struct DeveloperSettings: View {
     }
 }
 
-// MARK: - Agents
+// MARK: - Agents in a terminal
 
-struct AgentSettings: View {
+/// The part of Settings → AI → Agents about agents SkyDock doesn't run: those in a terminal,
+/// an editor or the Antigravity app (the Agents tab's Terminal list), with the notifications
+/// and usage every agent shares. Groups for the Agents page's form, not a page of their own.
+struct TerminalAgentGroups: View {
     @ObservedObject var agents: AgentService
     @EnvironmentObject var settings: SettingsStore
     /// What the last switch did, in the CLI's words (or why it couldn't).
@@ -783,57 +583,54 @@ struct AgentSettings: View {
     @State private var makingPlugin = false
 
     var body: some View {
-        SettingsPage {
-            SettingsGroup(title: "Terminal Sessions", footer: footer) {
-                ForEach(shownAgents, id: \.self) { agent in
-                    SettingRow(title: agent.displayName, subtitle: location(agent)) {
-                        if busy == agent {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Toggle(agent.displayName, isOn: hooks(for: agent))
-                                .toggleStyle(.switch)
-                                .labelsHidden()
-                        }
+        SettingsGroup(title: "Terminal", footer: footer) {
+            ForEach(shownAgents, id: \.self) { agent in
+                SettingRow(title: agent.displayName, subtitle: location(agent)) {
+                    if busy == agent {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Toggle(agent.displayName, isOn: hooks(for: agent))
+                            .toggleStyle(.switch)
+                            .labelsHidden()
                     }
                 }
-                if hasClaudeApp {
-                    SettingRow(title: "Claude Cowork",
-                               subtitle: "Cowork runs hooks only from a plugin. Make it here, then upload it once in Claude → Customize → Plugins. Claude's chats have no hooks.") {
-                        if makingPlugin {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Button("Make Plugin…") { makeCoworkPlugin() }
-                        }
+            }
+            if hasClaudeApp {
+                SettingRow(title: "Claude Cowork",
+                           subtitle: "Cowork runs hooks only from a plugin. Make it here, then upload it once in Claude → Customize → Plugins. Claude's chats have no hooks.") {
+                    if makingPlugin {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Make Plugin…") { makeCoworkPlugin() }
                     }
                 }
-                SettingRow(title: "Other agents (Aider, opencode, Kiro, Cline…)",
-                           subtitle: "In the agent's hook or notification settings, run skydock agent-hook <name> with the event JSON on stdin.") {
-                    EmptyView()
-                }
             }
-            SettingsGroup(title: "Notifications",
-                          footer: "For terminal sessions and for chats in the Agent Hub. To run Claude, GPT, Gemini and Antigravity from SkyDock, turn on Settings → AI → Agents.") {
-                // One switch per behavior: "needs your input" alerts (sound and haptic), the
-                // "finished" banner, and whether either of them makes a sound.
-                ToggleRow(title: "Alert when an agent needs your input",
-                          subtitle: "When a session or a chat waits for you. The Agent Hub's approval card shows either way.",
-                          isOn: $settings.prefs.agentNotifyOnWaiting)
-                ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
-                ToggleRow(title: "Play a sound", subtitle: "With either of the two above.", isOn: $settings.prefs.agentSound)
-                    .disabled(!settings.prefs.agentNotifyOnWaiting && !settings.prefs.agentNotifyOnDone)
-            }
-            SettingsGroup(title: "Usage & Limits",
-                          footer: "Read only on this Mac, from ~/.claude/projects and ~/.codex/sessions; nothing is sent anywhere. The dollar figure is what the same tokens would cost at public API prices, not what your plan charges. Also in Terminal: skydock usage") {
-                ToggleRow(title: "Show token usage and plan limits",
-                          subtitle: "Today's tokens and API value, the last 7 days, Claude's 5-hour window and Codex's limits, in the Agents tab.",
-                          isOn: $settings.prefs.agentUsageEnabled)
-                ToggleRow(title: "Warn when a Codex limit is almost used up",
-                          subtitle: "A banner at \(Int(UsageService.warningPercent))%, with the time it resets.",
-                          isOn: $settings.prefs.agentLimitWarnings)
-                    .disabled(!settings.prefs.agentUsageEnabled)
+            SettingRow(title: "Other agents (Aider, opencode, Kiro, Cline…)",
+                       subtitle: "In the agent's hook or notification settings, run skydock agent-hook <name> with the event JSON on stdin.") {
+                EmptyView()
             }
         }
-        .onAppear { agents.refreshInstallState() }
+        SettingsGroup(title: "Notifications",
+                      footer: "For agents in a terminal and for chats in SkyDock.") {
+            // One switch per behavior: "needs your input" alerts (sound and haptic), the
+            // "finished" banner, and whether either of them makes a sound.
+            ToggleRow(title: "Alert when an agent needs your input",
+                      subtitle: "When a session or a chat waits for you. A chat's approval card shows either way.",
+                      isOn: $settings.prefs.agentNotifyOnWaiting)
+            ToggleRow(title: "Banner when an agent finishes", isOn: $settings.prefs.agentNotifyOnDone)
+            ToggleRow(title: "Play a sound", subtitle: "With either of the two above.", isOn: $settings.prefs.agentSound)
+                .disabled(!settings.prefs.agentNotifyOnWaiting && !settings.prefs.agentNotifyOnDone)
+        }
+        SettingsGroup(title: "Usage & Limits",
+                      footer: "Read only on this Mac, from ~/.claude/projects and ~/.codex/sessions; nothing is sent anywhere. The dollar figure is what the same tokens would cost at public API prices, not what your plan charges. Also on the command line: skydock usage") {
+            ToggleRow(title: "Show token usage and plan limits",
+                      subtitle: "Today's tokens and API value, the last 7 days, Claude's 5-hour window and Codex's limits, in the Agents tab.",
+                      isOn: $settings.prefs.agentUsageEnabled)
+            ToggleRow(title: "Warn when a Codex limit is almost used up",
+                      subtitle: "A banner at \(Int(UsageService.warningPercent))%, with the time it resets.",
+                      isOn: $settings.prefs.agentLimitWarnings)
+                .disabled(!settings.prefs.agentUsageEnabled)
+        }
     }
 
     private var footer: String {
@@ -925,6 +722,7 @@ struct TimerSettings: View {
                     Button("Save", action: savePresets)
                 }
             }
+            FeatureIslandGroup(area: .timers)
         }
         .onAppear { presetsText = settings.prefs.timerPresets.map(String.init).joined(separator: ", ") }
     }
@@ -977,6 +775,8 @@ struct QuickActionsSettings: View {
                     Button("Restore Defaults…") { confirmingRestore = true }
                 }
             }
+            FeatureIslandGroup(area: .actions,
+                               footer: "Without the tab, your quick actions are still in the Command Bar.")
         }
         .confirmationDialog("Delete “\(deleting?.title ?? "")”?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -1091,7 +891,7 @@ struct ShortcutSettings: View {
                         Toggle("Open the Command Bar", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
                     }
                 }
-                SettingRow(title: "Quick Ask", subtitle: "Ask a model through your Gateway from any app, with the text you selected. Needs Agents turned on; reading the selection needs Accessibility.") {
+                SettingRow(title: "Quick Ask", subtitle: "Ask one of your models from any app, with the text you selected. Needs “Run agents from SkyDock” and a model provider, in Settings → AI; reading the selection needs Accessibility.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.quickAskHotkey)
                         Toggle("Quick Ask", isOn: $settings.prefs.quickAskHotkeyEnabled).toggleStyle(.switch).labelsHidden()
@@ -1183,40 +983,6 @@ struct KeyCaptureView: NSViewRepresentable {
 
         deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
-        }
-    }
-}
-
-// MARK: - Permissions
-
-struct PermissionsSettings: View {
-    @ObservedObject var permissions: PermissionsCenter
-    @EnvironmentObject var services: AppServices
-    @EnvironmentObject var settings: SettingsStore
-
-    var body: some View {
-        SettingsPage {
-            SettingsGroup(title: "Permissions", footer: "Every permission is optional. SkyDock works without them; each one unlocks the feature described. To take one back, turn SkyDock off in System Settings → Privacy & Security.") {
-                ForEach(PermissionKind.allCases) { kind in
-                    let active = kind.uses(settings.prefs).filter(\.active).map(\.feature)
-                    let unused = permissions.granted[kind] == true && active.isEmpty
-                    PermissionRow(kind: kind,
-                                  usedBy: kind == .automation ? [] : active,
-                                  warning: unused ? "Nothing you have turned on uses this any more. You can switch it off in System Settings."
-                                      : permissions.deniedNote(kind)) {
-                        if unused {
-                            Button("Open System Settings") { permissions.openSettings(kind) }
-                        } else {
-                            PermissionAccessControl(kind: kind, permissions: permissions)
-                        }
-                    }
-                }
-            }
-        }
-        // Status is read again whenever you come back from System Settings.
-        .onAppear { permissions.refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            permissions.refresh()
         }
     }
 }
@@ -1333,8 +1099,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func show(section: SettingsSection? = nil) {
-        if let section { navigation.section = section }
+    func show(section: SettingsSection? = nil, feature: FeatureArea? = nil) {
+        if let feature {
+            navigation.show(feature)
+        } else if let section {
+            navigation.section = section
+        }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }

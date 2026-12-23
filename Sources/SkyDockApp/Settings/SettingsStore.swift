@@ -23,7 +23,7 @@ final class SettingsStore: ObservableObject {
         if let data = defaults.data(forKey: Self.defaultsKey) {
             prefs = Preferences.decode(data)
         } else {
-            prefs = Preferences()
+            prefs = .newInstall
         }
     }
 
@@ -106,7 +106,7 @@ final class SettingsStore: ObservableObject {
     }
 
     func resetToDefaults() {
-        var fresh = Preferences()
+        var fresh = Preferences.newInstall
         fresh.onboardingCompleted = true
         prefs = fresh
         saveNow()

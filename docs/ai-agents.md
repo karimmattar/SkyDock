@@ -22,9 +22,8 @@ today, without a dashboard or an API key.
 
 ### Turn it on: one switch per agent
 
-1. Open **Settings → AI → Terminal**.
-2. Under **Terminal Sessions**, switch on the agents you use. Only agents that have run on this
-   Mac are listed.
+1. Open **Settings → AI → Agents → Terminal**.
+2. Switch on the agents you use. Only agents that have run on this Mac are listed.
 3. Start, or restart, your agent. That's it.
 
 You turn this on in Settings only: the notch never changes your agents' settings on its own.
@@ -52,7 +51,7 @@ can't follow them.
 Cowork doesn't read `~/.claude/settings.json`: it runs hooks only from plugins, on your Mac.
 SkyDock makes that plugin for you, and you add it to Claude once.
 
-1. In **Settings → AI → Terminal**, click **Make Plugin…** beside **Claude Cowork**. SkyDock
+1. In **Settings → AI → Agents → Terminal**, click **Make Plugin…** beside **Claude Cowork**. SkyDock
    saves **SkyDock for Claude.zip** in Downloads and opens Claude's plugin page.
 2. In Claude, choose **Add → Upload plugin** and pick the zip.
 
@@ -140,12 +139,9 @@ breakdowns (`--days 30` for a month, `--json` for scripts).
 
 ## Settings
 
-<p align="center"><img src="images/settings-agents.png" width="680" alt="SkyDock Settings, AI page, Terminal: terminal sessions, notifications, and usage and limits"></p>
+In **Settings → AI → Agents**, below the agents SkyDock runs, you can choose:
 
-In **Settings → AI → Terminal** you can choose:
-
-- **Terminal Sessions**: one switch for each agent that has run on this Mac (off until you
-  turn it on).
+- **Terminal**: one switch for each agent that has run on this Mac (off until you turn it on).
 - **Alert when an agent needs your input**: a sound (and a tap on the trackpad, if haptic
   feedback is on) when a terminal session or an [Agent Hub](agent-hub.md) chat waits for you.
   The Agent Hub's approval card shows either way.
@@ -154,7 +150,7 @@ In **Settings → AI → Terminal** you can choose:
 - **Show token usage and plan limits**.
 - **Warn when a Codex limit is almost used up**.
 
-Everything except the Terminal Sessions switches is on by default.
+Everything except the Terminal switches is on by default.
 
 ## Permissions
 

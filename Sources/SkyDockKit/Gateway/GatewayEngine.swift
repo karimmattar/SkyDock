@@ -141,6 +141,9 @@ public enum GatewayDialect: Sendable {
     case anthropic
     /// OpenAI Responses (`/v1/responses`), which Codex speaks.
     case responses
+    /// Google's Gemini API (`/v1beta/models/<model>:generateContent`), which Gemini CLI and
+    /// Antigravity speak. Translated to Chat Completions on the way in.
+    case gemini
 }
 
 /// The gateway's request handling, independent of sockets, Keychain and storage, which the
@@ -150,9 +153,12 @@ public enum GatewayDialect: Sendable {
 /// - `POST /v1/chat/completions` (OpenAI format) and `POST /v1/messages` (Anthropic format),
 ///   streaming or not, try the request's targets in order. It moves to the next on a 429, a 5xx, a timeout or a provider it can't reach,
 ///   and skips providers without a key or at one of the person's limits. Once a provider
-///   starts answering, the answer comes from that provider alone. A 4xx other than 429 is the
-///   request's own problem and goes straight back.
+///   starts answering, the answer comes from that provider alone. A 402 (out of credits) and a
+///   404 (that provider doesn't have the model, such as one it retired) also move on. Any other
+///   4xx is the request's own problem and goes straight back.
 /// - `POST /v1/responses` (OpenAI's Responses format, which Codex speaks) works the same way.
+/// - `POST /v1beta/models/<model>:generateContent` and `:streamGenerateContent` (Google's Gemini
+///   format, which Gemini CLI and Antigravity speak) too, and `:countTokens` gets a rough count.
 /// - `POST /v1/messages/count_tokens` answers with SkyDock's rough count.
 public final class GatewayEngine: @unchecked Sendable {
     public struct Environment: Sendable {
@@ -214,7 +220,12 @@ public final class GatewayEngine: @unchecked Sendable {
     public func respond(to request: HTTPRequest, output: GatewayOutput) async {
         var path = request.path
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        let dialect: GatewayDialect = path.hasPrefix("/v1/messages") ? .anthropic : path == "/v1/responses" ? .responses : .openAI
+        let gemini = GatewayGemini.parse(path: path)
+        // `/model/<model>/v1/…`: every request goes to that model (see `GatewayRouter.baseURL`).
+        let pinned = GatewayRouter.pinnedModel(in: path)
+        if gemini == nil, let pinned { path = pinned.rest }
+        let dialect: GatewayDialect = gemini != nil ? .gemini
+            : path.hasPrefix("/v1/messages") ? .anthropic : path == "/v1/responses" ? .responses : .openAI
         if let host = request.header("host"), !Self.isLoopbackHost(host) {
             await output.send(errorResponse(dialect, 403, "Host not allowed", type: "permission_error"))
             return
@@ -227,12 +238,25 @@ public final class GatewayEngine: @unchecked Sendable {
             await output.send(errorResponse(dialect, 503, "The SkyDock gateway isn't ready", type: "server_error"))
             return
         }
+        // Gemini clients send their key as `x-goog-api-key` (or `?key=`).
         let presented = MCPHTTPEndpoint.bearerToken(request.header("authorization")) ?? request.header("x-api-key")
+            ?? request.header("x-goog-api-key") ?? request.query["key"]
         guard let presented, MCPHTTPEndpoint.constantTimeEquals(presented, expected) else {
             var response = errorResponse(dialect, 401, "Send your SkyDock gateway token as the API key",
                                          type: "authentication_error", code: "invalid_api_key")
             response.headers.append(("WWW-Authenticate", "Bearer"))
             await output.send(response)
+            return
+        }
+        if let gemini {
+            guard request.method == "POST" else { return await output.send(methodNotAllowed(dialect)) }
+            if let type = request.header("content-type"), !type.lowercased().hasPrefix("application/json") {
+                return await output.send(errorResponse(dialect, 415, "Send application/json", type: "invalid_request_error"))
+            }
+            guard let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)), body.objectValue != nil else {
+                return await output.send(errorResponse(dialect, 400, "The body isn't a JSON object", type: "invalid_request_error"))
+            }
+            await respondToGemini(gemini, body: body, output: output)
             return
         }
         switch path {
@@ -244,9 +268,10 @@ public final class GatewayEngine: @unchecked Sendable {
             if let type = request.header("content-type"), !type.lowercased().hasPrefix("application/json") {
                 return await output.send(errorResponse(dialect, 415, "Send application/json", type: "invalid_request_error"))
             }
-            guard let body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)), body.objectValue != nil else {
+            guard var body = try? JSONParser.parse(String(decoding: request.body, as: UTF8.self)), body.objectValue != nil else {
                 return await output.send(errorResponse(dialect, 400, "The body isn't a JSON object", type: "invalid_request_error"))
             }
+            if let pinned { body = body.setting("model", to: .string(pinned.model)) }
             switch path {
             case "/v1/chat/completions":
                 await respondLocally(body: body, output: output)
@@ -275,7 +300,25 @@ public final class GatewayEngine: @unchecked Sendable {
                 message, type: GatewayAnthropic.errorType(status: status, openAIType: type)))
             response.headers.append(contentsOf: headers)
             return response
+        case .gemini:
+            return GatewayGemini.errorResponse(status, message, headers: headers)
         }
+    }
+
+    /// A Gemini API call that has passed the checks.
+    func respondToGemini(_ call: GatewayGemini.Call, body: JSONValue, output: GatewayOutput) async {
+        if call.operation == .countTokens {
+            let characters = GatewayGemini.promptCharacters(body)
+            return await output.send(.json(200, ["totalTokens": JSONValue(GatewayOpenAI.estimateTokens(characters: characters))]))
+        }
+        let request: JSONValue
+        do {
+            request = try GatewayGemini.chatRequest(from: body, stream: call.operation == .stream)
+        } catch {
+            let message = (error as? GatewayGemini.TranslationError)?.description ?? "SkyDock couldn't read the request"
+            return await output.send(errorResponse(.gemini, 400, message, type: "invalid_request_error"))
+        }
+        await chat(body: request, model: call.model, dialect: .gemini, output: output)
     }
 
     /// A Responses request that has passed the checks.
@@ -302,6 +345,7 @@ public final class GatewayEngine: @unchecked Sendable {
         case .openAI: return false
         case .anthropic: return provider.format == .anthropic
         case .responses: return provider.format == .openAI && provider.preset == "openai"
+        case .gemini: return false
         }
     }
 
@@ -357,8 +401,8 @@ public final class GatewayEngine: @unchecked Sendable {
         let started: Date
         let requestedModel: String
         let dialect: GatewayDialect
-        /// A Responses request's custom (free-form) tools.
-        var customTools: Set<String> = []
+        /// A Responses request's tools, by the name the model sees.
+        var tools = GatewayResponses.ToolMap()
         let stream: Bool
         let clientWantsUsage: Bool
         let promptCharacters: Int
@@ -384,7 +428,7 @@ public final class GatewayEngine: @unchecked Sendable {
                               promptCharacters: dialect == .anthropic ? GatewayAnthropic.promptCharacters(body)
                                   : dialect == .responses ? GatewayResponses.promptCharacters(body)
                                   : GatewayOpenAI.promptCharacters(body))
-        if dialect == .responses { context.customTools = GatewayResponses.customTools(body) }
+        if dialect == .responses { context.tools = GatewayResponses.ToolMap(body) }
         let targets: [GatewayTarget]
         do {
             targets = try GatewayRouter.targets(for: model, in: config)
@@ -406,6 +450,12 @@ public final class GatewayEngine: @unchecked Sendable {
             if provider.needsKey, key == nil {
                 context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "no_key"))
                 limitNotes.append("\(provider.name): no API key")
+                continue
+            }
+            if provider.rateLimitsPerModel, let until = limiter.coolingDown(provider: provider.id, model: target.model) {
+                context.attempts.append(GatewayAttempt(provider: provider.id, model: target.model, outcome: "cooldown"))
+                limitNotes.append("\(provider.name) \(target.model): rate limited by the provider")
+                soonest = min(soonest ?? until, until)
                 continue
             }
             let ticket: GatewayLimiter.Ticket
@@ -461,14 +511,34 @@ public final class GatewayEngine: @unchecked Sendable {
                 let detail = GatewayOpenAI.errorMessage(errorBody ?? Data()).map { String($0.prefix(500)) } ?? "HTTP \(status)"
                 if status == 429 {
                     let until = clock().addingTimeInterval(GatewayRetryAfter.wait(headers: response.headers, now: clock()))
-                    limiter.coolDown(provider: provider.id, until: until)
+                    if provider.rateLimitsPerModel {
+                        limiter.coolDown(provider: provider.id, model: target.model, until: until)
+                        limitNotes.append("\(provider.name) \(target.model): rate limited by the provider")
+                    } else {
+                        limiter.coolDown(provider: provider.id, until: until)
+                        limitNotes.append("\(provider.name): rate limited by the provider")
+                    }
                     soonest = min(soonest ?? until, until)
-                    limitNotes.append("\(provider.name): rate limited by the provider")
                     lastFailure = Failure(status: 429, message: "\(provider.name): \(detail)")
                     continue
                 }
                 if status >= 500 || status == 408 {
                     lastFailure = Failure(status: 502, message: "\(provider.name): \(detail)")
+                    continue
+                }
+                if status == 402 {
+                    // Out of credits (OpenRouter, DeepSeek): the account's problem, not the
+                    // request's, so another provider may still answer. No cool-down: credits can
+                    // be added at any moment. The provider's message (how much it can afford)
+                    // reaches the client if nobody answers.
+                    lastFailure = Failure(status: 402, message: "\(provider.name): \(detail)")
+                    continue
+                }
+                if status == 404 {
+                    // The provider doesn't have this model (retired, renamed, or not for this
+                    // API, like OpenRouter's batch models). The route's next model may answer; if
+                    // none does, the provider's own words reach the client.
+                    lastFailure = Failure(status: 404, message: "\(provider.name): \(detail)")
                     continue
                 }
                 if dialect == .anthropic, provider.format == .anthropic, let errorBody {
@@ -558,11 +628,17 @@ public final class GatewayEngine: @unchecked Sendable {
         switch provider.format {
         case .openAI:
             path = "/chat/completions"
-            let source = dialect == .anthropic ? try GatewayAnthropic.openAIRequest(from: body) : body
+            var source = dialect == .anthropic ? try GatewayAnthropic.openAIRequest(from: body) : body
+            // Thought signatures are for Google only, and Google wants one on every step's
+            // first call: a client that lost it gets Google's stand-in.
+            source = provider.preset == "google" ? GatewayGemini.withSignatures(source) : GatewayGemini.withoutSignatures(source)
             var openAI = source.setting("model", to: .string(model))
-            // OpenAI's newer models take only `max_completion_tokens`.
-            if dialect == .anthropic, provider.preset == "openai", let maxTokens = openAI["max_tokens"] {
-                openAI = openAI.removing("max_tokens").setting("max_completion_tokens", to: maxTokens)
+            // OpenAI's newer models refuse `max_tokens` and take only `max_completion_tokens`
+            // (which its older ones take too), whatever API the client speaks. SkyDock's own
+            // chats send `max_tokens`, which every other provider reads.
+            if provider.preset == "openai", let maxTokens = openAI["max_tokens"] {
+                openAI = openAI.removing("max_tokens")
+                if openAI["max_completion_tokens"] == nil { openAI = openAI.setting("max_completion_tokens", to: maxTokens) }
             }
             if stream, provider.reportsStreamUsage {
                 let options = (body["stream_options"]?.objectValue != nil ? body["stream_options"]! : [:])
@@ -622,6 +698,11 @@ public final class GatewayEngine: @unchecked Sendable {
             guard var id = entry["id"]?.stringValue ?? entry["name"]?.stringValue else { continue }
             // Gemini's OpenAI-compatible list names models "models/<id>".
             if provider.preset == "google", id.hasPrefix("models/") { id.removeFirst("models/".count) }
+            // OpenRouter lists batch-only variants that its chat API refuses (404), so a chat
+            // with one could never answer.
+            if provider.preset == "openrouter", id.hasSuffix(":batch") { continue }
+            // Google lists models that can't chat (speech, embeddings, images…).
+            if provider.preset == "google", GatewayPresets.isGoogleNonChatModel(id) { continue }
             if !id.isEmpty, !ids.contains(id) { ids.append(id) }
         }
         return ids
@@ -695,7 +776,9 @@ public final class GatewayEngine: @unchecked Sendable {
         case (.responses, _):
             answerBody = passthrough ? json : GatewayResponses.response(
                 fromCompletion: completion, model: json["model"]?.stringValue ?? model, usage: usage, created: created,
-                customTools: context.customTools)
+                tools: context.tools)
+        case (.gemini, _):
+            answerBody = GatewayGemini.response(fromCompletion: completion, model: model, usage: usage)
         }
         var answer = HTTPResponse.json(200, answerBody)
         answer.headers.append(contentsOf: answerHeaders(provider, model))
@@ -719,8 +802,10 @@ public final class GatewayEngine: @unchecked Sendable {
         // chunks become Responses events.
         let responsesAsSent = dialect == .responses && Self.passesThrough(dialect, provider)
         var toResponses = dialect == .responses && !responsesAsSent
-            ? GatewayResponses.ChunkTranslator(model: model, created: Int(clock().timeIntervalSince1970), customTools: context.customTools)
+            ? GatewayResponses.ChunkTranslator(model: model, created: Int(clock().timeIntervalSince1970), tools: context.tools)
             : nil
+        // Everyone's chunks become Gemini answers for a Gemini client.
+        var toGemini = dialect == .gemini ? GatewayGemini.ChunkTranslator(model: model) : nil
         var started = false
         var clientGone = false
         var ended = false
@@ -769,6 +854,10 @@ public final class GatewayEngine: @unchecked Sendable {
                                 for out in responding.translate(chunk) { data.append(out.encoded) }
                                 toResponses = responding
                             }
+                            if var answering = toGemini {
+                                for out in answering.translate(chunk) { data.append(out.encoded) }
+                                toGemini = answering
+                            }
                         case let .error(message):
                             failure = message
                             failed = true
@@ -805,6 +894,12 @@ public final class GatewayEngine: @unchecked Sendable {
                 if var responding = toResponses {
                     for out in responding.translate(chunk) { data.append(out.encoded) }
                     toResponses = responding
+                    outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
+                    continue
+                }
+                if var answering = toGemini {
+                    for out in answering.translate(chunk) { data.append(out.encoded) }
+                    toGemini = answering
                     outputCharacters += GatewayOpenAI.deltaCharacters(chunk)
                     continue
                 }
@@ -854,8 +949,9 @@ public final class GatewayEngine: @unchecked Sendable {
             return finishStream(clientGone: true, usage: usage, outputCharacters: outputCharacters, provider: provider,
                                 model: model, ticket: ticket, context: &context, firstByteMs: firstByteMs, failure: nil)
         }
-        if !started {
+        if !started, failure != nil || !(toGemini?.holdsCalls ?? false) {
             // An error before any text, or an empty answer: the next provider can still answer.
+            // (A Gemini answer that is only tool calls sends them all in its last event, below.)
             limiter.complete(ticket, tokens: 0, cost: nil)
             return .tryNext(failure == nil ? "empty" : "stream_error")
         }
@@ -891,8 +987,18 @@ public final class GatewayEngine: @unchecked Sendable {
                                                     output: GatewayOpenAI.estimateTokens(characters: outputCharacters), estimated: true)
                 for event in responding.finish(usage: counted) { tail.append(event.encoded) }
             }
+        case .gemini:
+            if var answering = toGemini {
+                if let failure {
+                    for event in answering.failed(failure) { tail.append(event.encoded) }
+                } else {
+                    let counted = usage ?? GatewayUsage(input: GatewayOpenAI.estimateTokens(characters: context.promptCharacters),
+                                                        output: GatewayOpenAI.estimateTokens(characters: outputCharacters), estimated: true)
+                    for event in answering.finish(usage: counted) { tail.append(event.encoded) }
+                }
+            }
         }
-        let delivered = tail.isEmpty ? true : await output.write(tail)
+        let delivered = await forward(tail)
         await output.finish()
         return finishStream(clientGone: !delivered, usage: usage, outputCharacters: outputCharacters,
                             provider: provider, model: model, ticket: ticket, context: &context, firstByteMs: firstByteMs,

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Settings → AI: one sidebar entry for everything AI, with its pages in a picker on top.
-/// Agents (the Agent Hub), Gateway (the LLM gateway), Tools (MCP) and Terminal (agents run in
-/// a terminal, and AI usage). Each page is still its own `SettingsSection`, so a link to one
+/// Agents (the agents SkyDock runs, those in a terminal, and AI usage), Models (the LLM gateway)
+/// and Tools (MCP). Each page is still its own `SettingsSection`, so a link to one
 /// (`openSettings(.gateway)`) opens it.
 struct AISettings: View {
     @EnvironmentObject var services: AppServices
@@ -34,7 +34,6 @@ struct AISettings: View {
         switch page {
         case .gateway: GatewaySettings(hub: services.hub)
         case .aiTools: AIToolsSettings(hub: services.hub)
-        case .agents: AgentSettings(agents: services.agents)
         default: AgentHubSettings(hub: services.hub)
         }
     }

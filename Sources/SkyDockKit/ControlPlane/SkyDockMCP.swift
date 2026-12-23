@@ -134,6 +134,13 @@ public enum SkyDockMCP {
         "description": "Which notes: your task's, your folder's, the person's global ones, or all of them (default).",
     ]
 
+    /// For apps outside SkyDock's chats, which have no folder of their own: which folder's notes
+    /// and artifacts to use. A chat's agent always works in its chat's folder and task.
+    static let contextFolderSchema: JSONValue = [
+        "type": "string",
+        "description": "Apps outside SkyDock's chats only: the absolute path of the folder whose notes and artifacts to use. Needed for workspace scope. Agents in SkyDock chats leave it out: they use their chat's folder.",
+    ]
+
     static let providerSchema: JSONValue = [
         "type": "string", "enum": ["claude", "gpt", "gemini", "antigravity"],
         "description": "Which provider's agent: claude, gpt (Codex), gemini (Gemini CLI) or antigravity (Antigravity CLI).",
@@ -193,6 +200,7 @@ public enum SkyDockMCP {
              inputSchema: schema([
                 ("query", ["type": "string", "description": "Words to look for."]),
                 ("scope", readScopeSchema),
+                ("workspace_path", contextFolderSchema),
                 ("limit", ["type": "integer", "minimum": 1, "maximum": 50, "description": "At most this many (default 10)."]),
              ], required: ["query"]),
              readOnly: true, destructive: false),
@@ -200,6 +208,7 @@ public enum SkyDockMCP {
              description: "Lists the shared notes for this task, this folder and everywhere, pinned ones first.",
              inputSchema: schema([
                 ("scope", readScopeSchema),
+                ("workspace_path", contextFolderSchema),
                 ("pinned_only", ["type": "boolean", "description": "Only notes the person pinned."]),
                 ("limit", ["type": "integer", "minimum": 1, "maximum": 100, "description": "At most this many (default 30)."]),
              ], required: []),
@@ -210,6 +219,7 @@ public enum SkyDockMCP {
                 ("key", ["type": "string", "maxLength": 120, "description": "A short name, e.g. auth-decision or test-command."]),
                 ("content", ["type": "string"]),
                 ("scope", writableScopeSchema),
+                ("workspace_path", contextFolderSchema),
                 ("tags", ["type": "array", "items": ["type": "string"], "maxItems": 12]),
                 ("expected_version", ["type": "integer", "minimum": 0, "description": "The version you read; 0 when the note must be new."]),
              ], required: ["key", "content"]),
@@ -220,6 +230,7 @@ public enum SkyDockMCP {
                 ("memory_id", ["type": "string"]),
                 ("key", ["type": "string"]),
                 ("scope", writableScopeSchema),
+                ("workspace_path", contextFolderSchema),
              ], required: []),
              readOnly: false, destructive: true),
         Tool(name: "skydock_artifact_put", title: "Save an artifact",
@@ -230,6 +241,7 @@ public enum SkyDockMCP {
                 ("body", ["type": "string"]),
                 ("summary", ["type": "string", "description": "One line other agents see in lists."]),
                 ("scope", writableScopeSchema),
+                ("workspace_path", contextFolderSchema),
                 ("mime_type", ["type": "string", "description": "Default text/markdown."]),
              ], required: ["name", "body"]),
              readOnly: false, destructive: false),
@@ -245,6 +257,7 @@ public enum SkyDockMCP {
              description: "Lists the artifacts saved for this task and this folder, newest first.",
              inputSchema: schema([
                 ("scope", ["type": "string", "enum": ["all", "task", "workspace"]]),
+                ("workspace_path", contextFolderSchema),
                 ("limit", ["type": "integer", "minimum": 1, "maximum": 100]),
              ], required: []),
              readOnly: true, destructive: false),

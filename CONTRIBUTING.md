@@ -110,6 +110,19 @@ doing so. The app and the agent service are macOS only.
   `-c commit.gpgsign=false` (or `GIT_CONFIG_GLOBAL=/dev/null`), or a signing setup that asks
   for a passphrase will hang the test run.
 
+### Scripts
+
+| Script | What it does |
+|---|---|
+| `scripts/build-app.sh` | Universal app, signing, DMG and ZIP, checksums. `ARCHS=arm64` builds one architecture. |
+| `scripts/verify-app.sh` | Checks a built app |
+| `scripts/smoke-agent-service.sh` | Drives `skydockd` end to end with its built-in test agent (CI) |
+| `scripts/update-adapters.sh` | Pins new versions of the agents SkyDock installs (`Resources/Adapters`) |
+| `scripts/docs/make-media.py` | The User Guide's and README's pictures, and the demo video ([how](RELEASING.md#refresh-the-pictures-and-the-demo)) |
+| `scripts/record-demo.sh` | A scripted tour of the real app, for your own screen recording |
+| `scripts/brand/render.py` | The icon, glyph, banners and DMG background, from code ([Brand](Brand/README.md)) |
+| `scripts/bump-version.sh`, `check-release.sh`, `make-cask.sh`, `setup-github.sh` | Releases and repository settings ([RELEASING.md](RELEASING.md)) |
+
 ## Pull requests
 
 1. Branch from `main` and keep the change focused on one thing.
@@ -134,4 +147,5 @@ doing so. The app and the agent service are macOS only.
 
 ## Releases (maintainers)
 
-See [Releasing a new version](README.md#releasing-a-new-version) in the README.
+See [RELEASING.md](RELEASING.md): starting, dating and tagging a version, refreshing the pictures,
+signing, Homebrew and the repository's rules.

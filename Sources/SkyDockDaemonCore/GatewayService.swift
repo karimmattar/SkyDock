@@ -289,13 +289,9 @@ final class GatewayService: @unchecked Sendable {
         if provider.needsKey, key(for: provider) == nil {
             throw AgentError.invalid("Add \(provider.name)'s API key first.")
         }
-        var models = try await engine.fetchModels(provider: provider, key: key(for: provider))
-        guard !models.isEmpty else { throw AgentError.invalid("\(provider.name) didn't list any models.") }
-        if let current = provider.models.first, let index = models.firstIndex(of: current) {
-            models.remove(at: index)
-            models.insert(current, at: 0)
-        }
-        let fetched = models
+        let listed = try await engine.fetchModels(provider: provider, key: key(for: provider))
+        guard !listed.isEmpty else { throw AgentError.invalid("\(provider.name) didn't list any models.") }
+        let fetched = provider.refreshedModels(listed)
         try await DaemonQueue.run {
             var config = self.config
             guard let index = config.providers.firstIndex(where: { $0.id == providerID }) else { return }

@@ -299,6 +299,7 @@ public final class Daemon: @unchecked Sendable {
         let auth = (purpose == .automation ? settings?.automationAuth : settings?.chatAuth) ?? .auto
         var apiKey = secrets.secret(profile.apiKeySecret)
         var extraArguments: [String] = []
+        var signIn: JSONValue?
         switch auth {
         case .auto:
             break
@@ -315,21 +316,40 @@ public final class Daemon: @unchecked Sendable {
             // Model requests go to SkyDock's gateway with its key: no provider key, no sign-in.
             let who = purpose == .automation ? "automations" : "chats"
             guard gateway.isRunning else {
-                throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) use the SkyDock gateway, "
-                                             + "but its address is off. Turn it on in Settings → AI → Gateway, or pick another sign-in.")
+                throw AgentError.needsSignIn(provider: provider, hint: "Settings say \(provider.displayName) \(who) sign in with SkyDock's models, "
+                                             + "but sharing them with apps is off. Turn on “Share with apps on this Mac” in Settings → AI → Models, or pick another sign-in.")
             }
             guard let routed = profile.gatewayLaunch(origin: "http://127.0.0.1:\(gateway.port)", token: gateway.token,
                                                      model: settings?.gatewayModel) else {
-                throw AgentError.invalid("\(provider.agentName) can't use the SkyDock gateway yet. Pick another sign-in.")
+                throw AgentError.invalid("\(provider.agentName) can't sign in with SkyDock's models yet. Pick another sign-in.")
             }
-            apiKey = nil
+            apiKey = routed.apiKey
             for name in Self.apiKeyVariables + Self.gatewayVariables { env.removeValue(forKey: name) }
             env.merge(routed.environment) { _, new in new }
             extraArguments = routed.arguments
+            signIn = routed.signIn
+            if routed.writesAntigravitySettings {
+                try Self.writeAntigravitySettings(home: env["HOME"] ?? NSHomeDirectory())
+            }
         }
         env.merge(profile.environment(apiKey: apiKey)) { _, new in new }
         return AgentLaunchSpec(command: command + extraArguments, legacy: legacy.map { $0 + extraArguments }, environment: env,
-                               apiKey: apiKey, source: source)
+                               apiKey: apiKey, source: source, signIn: signIn)
+    }
+
+    /// Antigravity's settings for runs on SkyDock's models (see `ProviderProfile.antigravitySettings`),
+    /// rewritten at each start so changes to the person's own settings carry over.
+    static func writeAntigravitySettings(home: String) throws {
+        let own = home + "/.gemini/antigravity-cli"
+        let folder = own + "/" + ProviderProfile.antigravitySettingsFolder
+        let current = (try? String(contentsOfFile: own + "/settings.json", encoding: .utf8)).flatMap { try? JSONParser.parse($0) }
+        do {
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try Data(ProviderProfile.antigravitySettings(from: current).compactText.utf8)
+                .write(to: URL(fileURLWithPath: folder + "/settings.json"), options: .atomic)
+        } catch {
+            throw AgentError.startFailed("SkyDock couldn't write Antigravity's settings for SkyDock's models: \(error.localizedDescription)")
+        }
     }
 
     /// Environment variables CLIs read API keys from; left out when signing in with a subscription.
@@ -343,7 +363,8 @@ public final class Daemon: @unchecked Sendable {
     static let gatewayVariables = ["ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
                                    "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
                                    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-                                   "OPENAI_BASE_URL"]
+                                   "OPENAI_BASE_URL", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL", "GEMINI_MODEL",
+                                   "GOOGLE_GENAI_USE_VERTEXAI"]
 
     /// What to run in Terminal to sign in with the provider's own account: the command the agent
     /// offered (ACP terminal sign-in), else the CLI's own login. State queue.
@@ -491,12 +512,14 @@ public final class Daemon: @unchecked Sendable {
         do {
             do {
                 connection = try await ACPConnection.launch(provider: provider, workspace: folder, command: command,
-                                                            environment: spec.environment, apiKey: spec.apiKey, delegate: nil)
+                                                            environment: spec.environment, apiKey: spec.apiKey,
+                                                            signIn: spec.signIn, delegate: nil)
             } catch AgentError.unknownFlag(let stderr) {
                 guard let legacy = spec.legacy else { throw AgentError.startFailed(stderr) }
                 command = legacy
                 connection = try await ACPConnection.launch(provider: provider, workspace: folder, command: legacy,
-                                                            environment: spec.environment, apiKey: spec.apiKey, delegate: nil)
+                                                            environment: spec.environment, apiKey: spec.apiKey,
+                                                            signIn: spec.signIn, delegate: nil)
             }
             guard let connection else { throw AgentError.startFailed("No connection") }
             defer { connection.shutdown() }
@@ -859,7 +882,7 @@ public final class Daemon: @unchecked Sendable {
             var settings = try (params["settings"] ?? params).decode(ProviderSettings.self)
             if [settings.chatAuth, settings.automationAuth].contains(.gateway),
                !ProviderCatalog.profile(for: settings.provider).supportsGateway {
-                throw AgentError.invalid("\(settings.provider.agentName) can't use the SkyDock gateway yet.")
+                throw AgentError.invalid("\(settings.provider.agentName) can't sign in with SkyDock's models yet.")
             }
             settings.gatewayModel = settings.gatewayModel?.trimmingCharacters(in: .whitespacesAndNewlines)
             if settings.gatewayModel?.isEmpty == true { settings.gatewayModel = nil }
@@ -871,6 +894,12 @@ public final class Daemon: @unchecked Sendable {
                 if previous?.customCommand != settings.customCommand {
                     self.checked[settings.provider] = nil
                     self.ensureAdapters()
+                }
+                // The sign-in is fixed when an agent starts: idle ones restart so the next turn
+                // uses the new one (busy ones finish first).
+                if previous?.customCommand != settings.customCommand || previous?.chatAuth != settings.chatAuth
+                    || previous?.automationAuth != settings.automationAuth || previous?.gatewayModel != settings.gatewayModel {
+                    self.pool.restartIdle(provider: settings.provider)
                 }
                 self.bus.publish(DaemonEventType.providersUpdated, [:])
             }
@@ -1267,4 +1296,6 @@ struct AgentLaunchSpec {
     var environment: [String: String]
     var apiKey: String?
     var source: AdapterStatus.Source
+    /// The `authenticate` request to send right after the handshake (see `ACPConnection.launch`).
+    var signIn: JSONValue?
 }

@@ -2,10 +2,12 @@ import AppKit
 import SwiftUI
 import SkyDockKit
 
-// MARK: - Storage
+// MARK: - Privacy & Data
 
-/// What SkyDock keeps on this Mac and what it added to it, with the ways to remove it all.
-struct StorageSettings: View {
+/// Settings → Privacy & Data: what SkyDock may use on this Mac (permissions), what it keeps
+/// here and what it added, with the ways to remove it all.
+struct PrivacySettings: View {
+    @ObservedObject var permissions: PermissionsCenter
     @ObservedObject var uninstaller: UninstallService
     @EnvironmentObject var settings: SettingsStore
     @State private var confirming: UninstallService.Mode?
@@ -13,8 +15,24 @@ struct StorageSettings: View {
 
     var body: some View {
         SettingsPage {
+            SettingsGroup(title: "Permissions", footer: "Every permission is optional. SkyDock works without them; each one unlocks the feature described. To take one back, turn SkyDock off in System Settings → Privacy & Security.") {
+                ForEach(PermissionKind.allCases) { kind in
+                    let active = kind.uses(settings.prefs).filter(\.active).map(\.feature)
+                    let unused = permissions.granted[kind] == true && active.isEmpty
+                    PermissionRow(kind: kind,
+                                  usedBy: kind == .automation ? [] : active,
+                                  warning: unused ? "Nothing you have turned on uses this any more. You can switch it off in System Settings."
+                                      : permissions.deniedNote(kind)) {
+                        if unused {
+                            Button("Open System Settings") { permissions.openSettings(kind) }
+                        } else {
+                            PermissionAccessControl(kind: kind, permissions: permissions)
+                        }
+                    }
+                }
+            }
             SettingsGroup(title: "Stored on this Mac",
-                          footer: "Other accounts on this Mac can't read it. Nothing leaves this Mac except the optional update check, Spotify album art and, with the Agent Hub on, what your agents send to their providers and the agents SkyDock downloads.") {
+                          footer: "Other accounts on this Mac can't read it. Nothing leaves this Mac except the optional update check, Spotify album art and, while SkyDock runs agents, what your agents and models send to their providers and the agents SkyDock downloads.") {
                 if dataRows.isEmpty {
                     Text("Nothing stored yet.").foregroundStyle(.secondary)
                 }
@@ -35,7 +53,7 @@ struct StorageSettings: View {
                 statusRow("Open at Login", uninstaller.loginItemEnabled ? "On" : "Off")
                 statusRow("The skydock command", uninstaller.inventory.commandLineLinks.isEmpty
                           ? "Not installed" : uninstaller.inventory.commandLineLinks.joined(separator: ", "))
-                // Turned on in Settings → AI → Terminal → Terminal Sessions.
+                // Turned on in Settings → AI → Agents → Terminal.
                 statusRow("Coding-agent hooks", uninstaller.inventory.agentHooks.isEmpty
                           ? "None" : uninstaller.inventory.agentHooks.map(\.agent.displayName).joined(separator: ", "))
                 statusRow("Shell setup", shellSummary)
@@ -64,7 +82,14 @@ struct StorageSettings: View {
                 }
             }
         }
-        .onAppear { uninstaller.refresh() }
+        .onAppear {
+            permissions.refresh()
+            uninstaller.refresh()
+        }
+        // Permissions are read again whenever you come back from System Settings.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            permissions.refresh()
+        }
         .onReceive(uninstaller.$pendingRequest) { request in
             guard let request else { return }
             DispatchQueue.main.async {
@@ -260,7 +285,7 @@ struct UninstallSheet: View {
             items.append(Item(symbol: "externaldrive",
                               title: hub ? "Clipboard history, shelf, notes, agent chats and settings" : "Clipboard history, shelf, notes and settings",
                               detail: "\(Format.bytes(Double(inventory.dataBytes))) in \(places), including caches"
-                                + (hub ? ", crash reports and the Agent Hub's agents" : " and crash reports")))
+                                + (hub ? ", crash reports and the agents SkyDock downloaded" : " and crash reports")))
         }
         if !inventory.agentHooks.isEmpty {
             let names = inventory.agentHooks.map(\.agent.displayName).joined(separator: " and ")

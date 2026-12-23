@@ -27,7 +27,7 @@ struct ActionsTab: View {
         if actions.isEmpty {
             EmptyStateView(symbol: "bolt", title: "No quick actions",
                            message: "Add apps, folders, URLs, shell commands or Shortcuts to launch from the notch.",
-                           actionTitle: "Add Actions…") { services.openSettings(.actions) }
+                           actionTitle: "Add Actions…") { services.openSettings(feature: .actions) }
         } else if actions.count <= Self.columns {
             HStack(spacing: 8) {
                 ForEach(actions) { tile(for: $0) }
@@ -100,7 +100,7 @@ struct SystemToolsRow: View {
             }
             .help("Search apps, actions and clipboard from anywhere")
             IconButton(symbol: "slider.horizontal.3", size: metrics.symbolSize, help: "Edit quick actions in Settings", cornerRadius: 100) {
-                services.openSettings(.actions)
+                services.openSettings(feature: .actions)
             }
         }
     }

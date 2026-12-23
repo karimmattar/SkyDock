@@ -1,9 +1,9 @@
-# LLM Gateway
+# Models and the LLM Gateway
 
 One address on your Mac, in front of your own AI provider accounts. Point any app, script or
-tool that speaks the OpenAI or Anthropic API at it, Claude Code and Codex included, and it can use every
-provider you added: when one is busy, at a limit you set, or down, the request goes to the
-next one.
+tool that speaks the OpenAI, Anthropic or Gemini API at it (Claude Code, Codex and Gemini CLI
+included) and it can use every provider you added: when one is busy, at a limit you set, or
+down, the request goes to the next one.
 
 **Why you'll love it**
 - One base URL and one key for every provider, instead of a key in every app.
@@ -11,17 +11,21 @@ next one.
 - Limits and budgets per provider, so a script can't run up a bill or burn a free tier.
 - Works with local models (Ollama, LM Studio) too, and `skydock/local` keeps a request on your Mac.
 
-The gateway runs in SkyDock's agent service, so turn on the [Agent Hub](agent-hub.md) first.
-Its address is off until you turn it on in **Settings → AI → Gateway**. SkyDock's own
-[chats with a model](agent-hub.md#start-a-chat) (no folder) use your providers, routes and
-limits either way, without the address or its key.
+In SkyDock this is **Settings → AI → Models**: your providers, their keys and default models,
+routes and limits. SkyDock's own [chats with a model](agent-hub.md#start-a-chat) (no folder) and
+Quick Ask use them directly. The gateway is the same models shared with other apps, through an
+address that's off until you switch on **Share with apps on this Mac** under **Let other apps
+use these models**. Models run in SkyDock's agent service, so turn on the
+[Agent Hub](agent-hub.md) (**Run agents from SkyDock**) first.
 
-<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, LLM Gateway page: the gateway switch, base URL, key and port, and the first providers"></p>
+<p align="center"><img src="images/settings-gateway.png" width="680" alt="SkyDock Settings, AI page, Models: providers and routes"></p>
 
 ## Set it up
 
-1. Open **Settings → AI → Gateway** and switch on **Run the gateway**.
-2. **Add Provider** and pick yours. Paste its API key when asked; SkyDock lists its models.
+1. Open **Settings → AI → Models**, click **Add Provider** and pick yours. Paste its API key
+   when asked; SkyDock lists its models. To pick the model it uses by default, choose **Choose
+   Default Model…** from the provider's **⋯** menu and search the list.
+2. Under **Let other apps use these models**, switch on **Share with apps on this Mac**.
 3. Copy the **Base URL** (`http://127.0.0.1:4141/v1`) and the **API key** into your app.
 
 In Terminal:
@@ -43,7 +47,7 @@ curl http://127.0.0.1:4141/v1/chat/completions \
 
 The OpenAI SDKs work as they are: set the base URL and the API key.
 
-## Claude Code, Codex and other apps
+## Claude Code, Codex, Gemini CLI and other apps
 
 The gateway also speaks Anthropic's Messages API (`POST /v1/messages`), so Claude Code, the
 Anthropic SDKs and other Anthropic apps can use it. For Claude Code, the base URL has no `/v1`:
@@ -78,8 +82,10 @@ What reaches each provider:
 The gateway also speaks OpenAI's Responses API (`POST /v1/responses`), which Codex uses. OpenAI
 gets those requests exactly as they came; other providers get them as Chat Completions
 (reasoning and OpenAI's own tools, such as web search, are left out), and their answers come
-back as Responses. SkyDock keeps no answers, so send the whole conversation each time (Codex
-does) rather than `previous_response_id`. In Codex's `config.toml`:
+back as Responses. Tools Codex declares inside the request (`additional_tools`, grouped in
+namespaces) reach the model too, and calls come back under their own name and namespace.
+SkyDock keeps no answers, so send the whole conversation each time (Codex does) rather than
+`previous_response_id`. In Codex's `config.toml`:
 
 ```toml
 model_provider = "skydock"
@@ -92,8 +98,29 @@ env_key = "SKYDOCK_KEY"           # the environment variable holding your gatewa
 wire_api = "responses"
 ```
 
-To run SkyDock's own Claude Code or Codex chats this way, set **Settings → AI → Agents →
-Chats sign in with** to **SkyDock gateway** ([more](agent-hub.md#subscription-or-api-key)).
+The gateway also speaks Google's Gemini API (`POST /v1beta/models/<model>:generateContent`,
+`:streamGenerateContent` and `:countTokens`), which Gemini CLI and Antigravity CLI use. Every
+provider gets these requests in its own format; tool calls, images and JSON answers carry over.
+Point a Gemini client at the gateway with two variables:
+
+```sh
+export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:4141"
+export GEMINI_API_KEY="<your gateway key>"
+```
+
+These clients call several models of their own, which your providers may not list. To send
+all of them to one of yours, name it in the address: `http://127.0.0.1:4141/model/skydock%2Fsmart`
+(the model with `/` written `%2F`). Antigravity also needs `"modelProvider": "gemini"` in its
+settings.
+
+Gemini 3 models want each tool call's thought signature back on the next turn. Gemini clients
+send it themselves; for Codex the gateway keeps it in the call's id. A call that arrives
+without one gets Google's stand-in (`skip_thought_signature_validator`), which Google accepts
+but says can make answers a little worse.
+
+To run SkyDock's own agent chats this way (Claude Code, Codex, Gemini CLI or Antigravity), set
+**Settings → AI → Agents → Chats sign in with** to **SkyDock's models**
+([more](agent-hub.md#subscription-or-api-key)).
 
 ## Providers
 
@@ -110,7 +137,13 @@ SkyDock keeps one key per provider, in your Keychain, and sends it only to that 
 doesn't pool accounts or rotate keys to get around a provider's limits.
 
 Model names aren't built into SkyDock: **Refresh Models** asks the provider for its current
-list, and the first model is the provider's default.
+list, and the first model is the provider's default. OpenRouter lists its newest model first,
+so for OpenRouter SkyDock starts with its Auto router (`openrouter/auto`) instead, and for
+Google with its current Flash (`gemini-flash-latest`). To change the
+default, choose **Choose Default Model…** from the provider's **⋯** menu and search for the
+model (on OpenRouter, `free` finds the models that need no credits). OpenRouter's `:batch`
+models aren't listed: its chat API doesn't take them. Neither are Google's models that can't
+chat (speech, embeddings, images, video and music).
 
 ## Choosing a model
 
@@ -126,16 +159,24 @@ list, and the first model is the provider's default.
 
 ## When a provider can't answer
 
-- **Busy (429), a server error, no answer in time, or unreachable**: the next model in the
-  route answers. A 429 also pauses that provider for as long as it asked (`Retry-After` or its
-  rate-limit headers).
+- **Busy (429), out of credits (402), no such model (404, for example one the provider
+  retired), a server error, no answer in time, or unreachable**: the next model in the route
+  answers. A 429 also pauses that provider for as long as it asked
+  (`Retry-After` or its rate-limit headers). On OpenRouter and Google, which limit models one
+  by one, only the model that got the 429 pauses, so a route such as
+  `skydock gateway route auto google/gemini-flash-latest google/gemini-3.5-flash-lite` still
+  reaches Flash Lite when Flash is busy. A route named `auto` takes the place of **Auto**.
 - **At one of your limits, or missing its key**: skipped without being asked.
-- **Anything else** (a bad request, a wrong key, an unknown model): the error comes back
-  straight away, because another provider wouldn't do better.
+- **Anything else** (a bad request or a wrong key): the error comes back straight away,
+  because another provider wouldn't do better.
 - **Once text starts arriving**, the answer comes from that provider alone. If its stream
   breaks, the stream ends with an error rather than switching mid-sentence.
 
 If every provider is at a limit, the gateway answers 429 with `Retry-After`.
+
+SkyDock's own chats and Quick Ask ask for answers of up to 8,192 tokens. Some providers
+(OpenRouter among them) set aside the cost of the longest possible answer before answering,
+so this limit keeps a short question from needing more credits than you have.
 
 Each answer says who gave it in the `X-SkyDock-Provider` and `X-SkyDock-Model` headers.
 
@@ -152,11 +193,11 @@ token counts, SkyDock estimates them (about four characters a token) and marks t
 
 ## Usage
 
-**Settings → AI → Gateway → Usage** shows what went through the gateway in the last 24 hours, 7
+**Settings → AI → Models → Usage** shows what went through the gateway in the last 24 hours, 7
 days or 30 days: requests (and how many failed), tokens in and out, cost, and speed (time to
 the first token and tokens a second). A bar for each hour or day shows when, and each provider
 gets a line, with its models when you hover it. It counts everything: apps using the address,
-SkyDock's chats with a model, Quick Ask, and agents signed in with **SkyDock gateway**.
+SkyDock's chats with a model, Quick Ask, and agents signed in with **SkyDock's models**.
 
 <p align="center"><img src="images/gateway-usage.png" width="560" alt="The Usage section: the period picker, tiles for requests, tokens, cost and speed, a bar a day for the last week, and a line for each provider"></p>
 
@@ -186,7 +227,14 @@ report comes from the same 35-day log as everything else here, so it never sees 
 | `POST /v1/messages` | Anthropic format. Streaming or not, tools, images; everything else for Claude models |
 | `POST /v1/messages/count_tokens` | A rough count of a Messages request |
 | `POST /v1/responses` | OpenAI's Responses format. Streaming or not, tools (function and custom), images; everything else for OpenAI models |
+| `POST /v1beta/models/<model>:generateContent` | Google's Gemini format; `:streamGenerateContent?alt=sse` streams. Tools, images, JSON answers |
+| `POST /v1beta/models/<model>:countTokens` | A rough count of a Gemini request |
 | `GET /v1/models` | Routes and every `provider/model` |
 
-The key goes in `Authorization: Bearer …` or `x-api-key`. `skydock gateway help` lists the
+Any endpoint can start with `/model/<model>` (the model with `/` written `%2F`, such as
+`/model/skydock%2Fsmart/v1/responses`): every request through it goes to that model, whatever
+model the request names. That's how SkyDock points Codex, Gemini CLI and Antigravity, which ask
+for models of their own, at the model you picked.
+
+The key goes in `Authorization: Bearer …`, `x-api-key` or `x-goog-api-key`. `skydock gateway help` lists the
 Terminal commands.

@@ -93,7 +93,7 @@ public enum FeatureArea: String, CaseIterable, Identifiable, Codable {
     }
 
     /// On while any part of it is: its tab, one of its live activities, or the work behind it.
-    /// A tab hidden in Settings → Tabs keeps working, so hiding it alone doesn't switch an
+    /// A tab hidden on its own (in its feature's options) keeps working, so hiding it alone doesn't switch an
     /// area off, and the tour must not count that area as off.
     public func isOn(in prefs: Preferences) -> Bool {
         let tabShown = tab.map { !prefs.hiddenTabs.contains($0) } ?? false
@@ -163,46 +163,47 @@ public enum FeatureArea: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// Ready-made sets of areas, offered as starting points in the welcome tour.
+/// Ready-made sets of areas, offered as starting points in the welcome tour. A new install
+/// starts with Essentials (`Preferences.newInstall`).
 public enum FeaturePreset: String, CaseIterable, Identifiable {
-    case everything, developer, light
+    case essentials, developer, everything
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .everything: return "Everything"
+        case .essentials: return "Essentials"
         case .developer: return "Developer"
-        case .light: return "Light"
+        case .everything: return "Everything"
         }
     }
 
     public var subtitle: String {
         switch self {
+        case .essentials: return "Music, files, clipboard, timers and AI agents"
+        case .developer: return "Adds dev servers, quick actions and system stats"
         case .everything: return "Every feature, ready to go"
-        case .developer: return "Dev servers, AI agents and clipboard tools"
-        case .light: return "The essentials, lightest on battery"
         }
     }
 
     public var symbolName: String {
         switch self {
-        case .everything: return "square.grid.2x2.fill"
+        case .essentials: return "star.fill"
         case .developer: return "chevron.left.forwardslash.chevron.right"
-        case .light: return "leaf.fill"
+        case .everything: return "square.grid.2x2.fill"
         }
     }
 
     public var areas: Set<FeatureArea> {
         switch self {
-        case .everything:
-            return Set(FeatureArea.allCases)
+        case .essentials:
+            // Five tabs: Home, Shelf, Clipboard, Timer and Agents, plus the volume, brightness
+            // and battery activities that have no tab.
+            return [.home, .shelf, .clipboard, .timers, .agents, .levels, .battery]
         case .developer:
             return Set(FeatureArea.allCases).subtracting([.notes, .mirror])
-        case .light:
-            // Nothing that keeps watching in the background: no clipboard history, port scans,
-            // agent usage reads or system sampling.
-            return [.home, .shelf, .timers, .actions, .levels, .battery]
+        case .everything:
+            return Set(FeatureArea.allCases)
         }
     }
 

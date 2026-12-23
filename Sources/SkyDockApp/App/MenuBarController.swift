@@ -104,8 +104,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
                 .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium),
             ])
             button.imagePosition = .imageLeading
-            button.toolTip = (button.toolTip ?? "SkyDock") + " — LLM gateway, last 24 hours: " + GatewayUsageReport.line(usage.total)
-            button.setAccessibilityValue("LLM gateway, last 24 hours: " + GatewayUsageReport.line(usage.total))
+            button.toolTip = (button.toolTip ?? "SkyDock") + " — models, last 24 hours: " + GatewayUsageReport.line(usage.total)
+            button.setAccessibilityValue("Models, last 24 hours: " + GatewayUsageReport.line(usage.total))
         } else {
             button.title = ""
             button.imagePosition = .imageOnly
@@ -169,7 +169,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         if prefs.agentHubEnabled, let usage = gatewayUsage, usage.total.requests > 0 {
-            let entry = item("Gateway, 24 h: " + GatewayUsageReport.line(usage.total), #selector(openGatewaySettings))
+            let entry = item("Models, 24 h: " + GatewayUsageReport.line(usage.total), #selector(openGatewaySettings))
             entry.toolTip = GatewayUsageReport.speed(usage.total)
             entry.image = NSImage(systemSymbolName: "chart.bar", accessibilityDescription: nil)
             menu.addItem(entry)

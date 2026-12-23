@@ -287,7 +287,7 @@ struct OnboardingView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Other permissions").font(.headline)
-                        Text("For features you turn on later. You can also allow them in Settings → Permissions.")
+                        Text("For features you turn on later. You can also allow them in Settings → Privacy & Data.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -413,7 +413,7 @@ struct OnboardingView: View {
                 SettingsTile(symbol: "sparkles", color: FeatureArea.agents.tint, size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI coding agents")
-                    Text("Turn on Settings → AI → Agents to chat with Claude, GPT, Gemini and Antigravity, approve their actions from the notch, and run automations. To follow agents you run in a terminal, turn on Terminal Sessions in Settings → AI → Terminal.")
+                    Text("Turn on Settings → AI → Agents to chat with Claude, GPT, Gemini and Antigravity, approve their actions from the notch, and run automations. To follow agents you run in a terminal, turn them on in Settings → AI → Agents → Terminal.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

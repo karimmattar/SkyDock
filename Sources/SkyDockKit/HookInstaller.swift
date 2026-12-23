@@ -2,7 +2,7 @@ import Foundation
 
 /// Adds and removes SkyDock's hooks in coding agents' settings files without disturbing
 /// anything else in them (key order, unrelated hooks, formatting of values). The person turns
-/// them on and off in Settings → AI → Terminal (or with `skydock install-hooks`); SkyDock never
+/// them on and off in Settings → AI → Agents → Terminal (or with `skydock install-hooks`); SkyDock never
 /// adds them on its own. When the app moves, hooks that are already on are pointed at the new
 /// `skydock` so agents never call a missing program.
 public enum HookInstaller {

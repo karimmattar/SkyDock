@@ -66,6 +66,19 @@ public enum GatewayPresets {
     ]
 
     public static func preset(_ id: String) -> GatewayPreset? { all.first { $0.id == id } }
+
+    /// The default model to start with, for presets whose own list doesn't begin with a good
+    /// one. OpenRouter lists its newest model first (whatever came out this week, often paid);
+    /// its Auto router is a stable name that picks a capable model for each prompt.
+    /// Google's list starts with speech models; its `-latest` alias follows its current Flash.
+    public static let suggestedDefaults: [String: String] = ["openrouter": "openrouter/auto", "google": "gemini-flash-latest"]
+
+    /// True for a Google model that can't chat (speech, embeddings, images, video, music), which
+    /// Google lists with the rest.
+    public static func isGoogleNonChatModel(_ id: String) -> Bool {
+        let lower = id.lowercased()
+        return ["-tts", "embedding", "imagen", "veo-", "aqa", "native-audio", "lyria", "-image"].contains { lower.contains($0) }
+    }
 }
 
 /// Limits the person sets for a provider, usually a little under the provider's own. A
@@ -178,7 +191,26 @@ public struct GatewayProvider: Codable, Equatable, Sendable, Identifiable {
         presetInfo?.reportsStreamUsage ?? false
     }
 
+    /// A 429 pauses only the model that got it, not the whole provider. OpenRouter stands in
+    /// front of many companies and rate-limits its free models one by one, and Google limits
+    /// each Gemini model on its own, so one busy model says nothing about the others: a route
+    /// from Gemini Flash to Flash Lite still reaches Flash Lite.
+    public var rateLimitsPerModel: Bool { preset == "openrouter" || preset == "google" }
+
     public func price(for model: String) -> GatewayModelPrice? { prices[model] }
+
+    /// The model list after Refresh Models: the provider's list, with the current default kept
+    /// first. Without a default yet, the preset's suggestion goes first when the provider lists
+    /// it; otherwise the provider's own order stands.
+    public func refreshedModels(_ fetched: [String]) -> [String] {
+        var models = fetched
+        let first = self.models.first ?? GatewayPresets.suggestedDefaults[preset]
+        if let first, let index = models.firstIndex(of: first) {
+            models.remove(at: index)
+            models.insert(first, at: 0)
+        }
+        return models
+    }
 }
 
 /// A target for a named route: a provider and one of its models.

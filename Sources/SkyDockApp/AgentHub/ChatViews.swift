@@ -282,7 +282,7 @@ struct ChatDetailView: View {
 
     /// Under the title: the agent, the folder, what it's doing and what it has used.
     private var subtitle: String {
-        var parts = [chat.agentName, chat.hasFolder ? (chat.workspacePath as NSString).lastPathComponent : "Gateway"]
+        var parts = [chat.agentName, chat.hasFolder ? (chat.workspacePath as NSString).lastPathComponent : "No folder"]
         if waiting {
             parts.append("Needs you")
         } else if chat.status == .running {
@@ -709,8 +709,8 @@ struct EmptyChatView: View {
             Text(chat.hasFolder
                  ? "It works in \((chat.workspacePath as NSString).lastPathComponent). Describe what you want, attach files or screenshots, and approve what it asks to do."
                  : chat.mcpProfileID == nil
-                 ? "It answers through your gateway, with no folder and no tools. Attach images or text files to ask about them."
-                 : "It answers through your gateway, with no folder. It may use your profile's tools, and asks you before each call.")
+                 ? "It answers with one of your models, with no folder and no tools. Attach images or text files to ask about them."
+                 : "It answers with one of your models, with no folder. It may use your profile's tools, and asks you before each call.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -746,6 +746,7 @@ struct NewChatSheet: View {
     @State private var remotes: [A2AAgentRecord] = []
     @State private var starting = false
     @State private var error: String?
+    @EnvironmentObject private var services: AppServices
 
     private var provider: AgentProvider {
         switch target {
@@ -766,7 +767,8 @@ struct NewChatSheet: View {
     /// Folders of recent chats, newest first.
     private var recentFolders: [String] {
         var seen = Set<String>()
-        return hub.chats.sorted { $0.updatedAt > $1.updatedAt }.map(\.workspacePath).filter { seen.insert($0).inserted }.prefix(8).map { $0 }
+        return hub.chats.filter(\.hasFolder).sorted { $0.updatedAt > $1.updatedAt }.map(\.workspacePath)
+            .filter { seen.insert($0).inserted }.prefix(8).map { $0 }
     }
 
     var body: some View {
@@ -785,6 +787,16 @@ struct NewChatSheet: View {
                     }
                 }
                 if !isRemote, let status { providerNote(status) }
+                if !isRemote {
+                    // What the agent runs on is the agent's setting, chosen once in Settings.
+                    LabeledContent("Runs on") {
+                        HStack(spacing: 8) {
+                            Text(hub.chatModelsSummary(for: provider)).foregroundStyle(.secondary)
+                            Button("Change…") { services.openSettings(.agentHub) }
+                        }
+                    }
+                    .help("Set in Settings → AI → Agents, for all \(provider.displayName) chats")
+                }
                 if !isRemote {
                     HStack {
                         TextField("Folder", text: $folder, prompt: Text("The project folder the agent works in"))
@@ -805,7 +817,7 @@ struct NewChatSheet: View {
                     if let detail = modes.first(where: { $0.id == mode })?.detail {
                         Text(detail).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let models = status?.models, !models.isEmpty {
+                    if let models = status?.models, !models.isEmpty, !hub.usesPinnedSkyDockModel(provider) {
                         Picker("Model", selection: $modelID) {
                             Text("Default").tag("")
                             Divider()
@@ -908,11 +920,12 @@ struct NewChatSheet: View {
         if let folder = draft.folder { self.folder = folder } else if let recent = recentFolders.first { folder = recent }
         if let provider = hub.project(for: folder)?.provider {
             target = .provider(provider)
-        } else if let last = hub.chats.first(where: { $0.origin == .user }) {
+        } else if let last = hub.chats.filter({ $0.origin == .user && $0.hasFolder }).max(by: { $0.updatedAt < $1.updatedAt }) {
             target = .provider(last.provider)
         }
         mode = defaultMode()
         modelID = defaultModel()
+        hub.reloadProviders()
         hub.call(DaemonMethod.mcpProfilesList) { result in
             guard case let .success(value) = result else { return }
             profiles = (try? value["profiles"]?.decode([MCPProfile].self)) ?? []

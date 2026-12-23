@@ -84,6 +84,8 @@ public final class GatewayLimiter: @unchecked Sendable {
 
     private let lock = NSLock()
     private var states: [String: State] = [:]
+    /// Pauses for one model of a provider, by "provider\0model" (see `coolDown(provider:model:until:)`).
+    private var modelCoolUntil: [String: Date] = [:]
     private var nextID: UInt64 = 0
     private let clock: @Sendable () -> Date
     private let calendar: Calendar
@@ -187,6 +189,26 @@ public final class GatewayLimiter: @unchecked Sendable {
         if let current = state.coolUntil, current >= until { return }
         state.coolUntil = until
         states[provider] = state
+    }
+
+    /// One model of the provider asked to wait until `until`; its other models carry on. For
+    /// providers in front of many others (OpenRouter), where a 429 is about one model: a free
+    /// model's daily limit, or the one company behind a model being busy.
+    public func coolDown(provider: String, model: String, until: Date) {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = provider + "\u{0}" + model
+        if let current = modelCoolUntil[key], current >= until { return }
+        modelCoolUntil[key] = until
+    }
+
+    /// Until when one of the provider's models is paused, if it is.
+    public func coolingDown(provider: String, model: String) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        let now = clock()
+        modelCoolUntil = modelCoolUntil.filter { $0.value > now }
+        return modelCoolUntil[provider + "\u{0}" + model]
     }
 
     /// Restores counts kept by the daemon after a restart: recent requests (time and tokens) and

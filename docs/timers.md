@@ -35,7 +35,7 @@ Click **Pomodoro** for 25 minutes of focus, then a 5-minute break. Every fourth 
 
 SkyDock moves to the next phase by itself and tells you: *Focus session done — take a break*,
 then *Break's over — back to focus*. **Skip** jumps straight to the next phase. Change the
-lengths in **Settings → Timers**.
+lengths in **Settings → Features → Timers & Focus**.
 
 ## Stopwatch
 
@@ -47,7 +47,7 @@ shown beside the notch.
 
 <p align="center"><img src="images/settings-timers.png" width="680" alt="SkyDock Settings, Timers page"></p>
 
-In **Settings → Timers**:
+In **Settings → Features → Timers & Focus**:
 
 | Setting | Default |
 |---|---|
@@ -57,7 +57,7 @@ In **Settings → Timers**:
 | Long break after | 4 focus sessions (2–8) |
 | Presets | 1, 5, 10, 15, 25, 45, 60 minutes. Up to 8, separated by commas |
 
-Sounds follow **Sound effects** in **Settings → Appearance**.
+Sounds follow **Sound effects** in **Settings → Island**.
 
 ## Permissions
 

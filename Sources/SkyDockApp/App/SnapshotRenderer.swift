@@ -54,6 +54,8 @@ enum SnapshotRenderer {
         defaults.removePersistentDomain(forName: "app.skydock.snapshots")
         let settings = SettingsStore(defaults: defaults)
         settings.prefs.onboardingCompleted = true
+        // A new install starts with Essentials; the User Guide shows every feature.
+        FeaturePreset.everything.apply(to: &settings.prefs)
         // Rendering must never play a sound or tap the trackpad.
         settings.prefs.soundEffects = false
         settings.prefs.agentSound = false
@@ -139,7 +141,7 @@ enum SnapshotRenderer {
             services.dock.collapse()
             services.hub.loadDemo(approval: false, finished: true)
         }))
-        // Coding agents in a terminal, reported by the hooks turned on in Settings → AI → Terminal.
+        // Coding agents in a terminal, reported by the hooks turned on in Settings → AI → Agents → Terminal.
         scenarios.append(Scenario("37-expanded-agents-terminal", notched, {
             services.activities.clearAll()
             services.agents.loadDemo()
@@ -191,6 +193,19 @@ enum SnapshotRenderer {
                 .background(Color(nsColor: .windowBackgroundColor))
             let number = laterPages[section] ?? 40 + (numberedPages.firstIndex(of: section) ?? 0)
             let name = String(format: "%02d-settings-%@.png", number, section.rawValue)
+            capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
+        }
+        // Each feature's options, under Features.
+        let featurePages = FeatureArea.allCases.filter(\.hasOptions)
+        for (index, area) in featurePages.enumerated() {
+            let navigation = SettingsNavigation()
+            navigation.show(area)
+            let view = SettingsView(navigation: navigation)
+                .environmentObject(services.settings)
+                .environmentObject(services)
+                .frame(width: settingsSize.width, height: settingsSize.height)
+                .background(Color(nsColor: .windowBackgroundColor))
+            let name = String(format: "%02d-settings-feature-%@.png", 69 + index, area.rawValue)
             capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
         }
         // Dark Mode for the two windows people see first.
@@ -260,7 +275,7 @@ enum SnapshotRenderer {
         .background(Color(nsColor: .windowBackgroundColor))
         capture(codeAndDiff, size: fittingSize(of: codeAndDiff, width: 680),
                 to: directory.appendingPathComponent("99-hub-code-diff-dark.png"), appearance: .darkAqua)
-        // Settings → AI → Gateway → Usage, over a month of demo traffic.
+        // Settings → AI → Models → Usage, over a month of demo traffic.
         let usageDefaults = UserDefaults(suiteName: "app.skydock.snapshots.usage") ?? .standard
         usageDefaults.set(GatewayUsageWindow.week.rawValue, forKey: "gateway.usageWindow")
         let usage = Form { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }
@@ -297,9 +312,12 @@ enum SnapshotRenderer {
             capture(view, size: size, to: directory.appendingPathComponent("\(sheet.name).png"),
                     appearance: sheet.dark ? .darkAqua : .aqua)
         }
-        // The welcome tour, every page, plus the first page in Dark Mode.
+        // The welcome tour, every page, plus the first page in Dark Mode, with the features a
+        // new install starts with.
         let tourSize = OnboardingView.size
         var tourCount = 0
+        let shownFeatures = services.settings.prefs
+        FeaturePreset.essentials.apply(to: &services.settings.prefs)
         for page in 0..<OnboardingView.pages {
             for dark in page == 0 ? [false, true] : [false] {
                 let view = OnboardingView(permissions: services.permissions, initialPage: page) {}
@@ -311,6 +329,7 @@ enum SnapshotRenderer {
                 tourCount += 1
             }
         }
+        services.settings.prefs = shownFeatures
         // The Command Bar over a desktop: suggestions, a search, and a unit conversion in Dark Mode.
         let barDefaults = UserDefaults(suiteName: "app.skydock.snapshots.commandbar") ?? .standard
         barDefaults.removeObject(forKey: "SkyDock.commandBarRecents")
@@ -378,6 +397,7 @@ enum SnapshotRenderer {
         // too long to type-check, and the build fails.
         var rendered: Int = scenarios.count + sheets.count + tourCount
         rendered += SettingsSection.allCases.count + 1
+        rendered += featurePages.count
         rendered += bars.count + desktopBars + hubWindows.count + 5
         print("Rendered \(rendered) snapshots to \(directory.path)")
     }

@@ -232,7 +232,8 @@ final class ACPAgentDriver: AgentDriver, ACPConnectionDelegate, @unchecked Senda
     func setMode(_ chat: ChatSession, mode: String) async throws {
         guard let binding = await DaemonQueue.run({ self.bindings[chat.id] }) else { return }
         if !binding.setup.modes.isEmpty, !binding.setup.modes.contains(where: { $0.id == mode }) {
-            throw AgentError.invalid("\(chat.provider.agentName) doesn't have a “\(mode)” mode.")
+            let modes = binding.setup.modes.map(\.id).joined(separator: ", ")
+            throw AgentError.invalid("\(chat.provider.agentName) doesn't have a “\(mode)” mode. Its modes: \(modes).")
         }
         do {
             try await binding.connection.setMode(sessionID: binding.externalID, modeID: mode,

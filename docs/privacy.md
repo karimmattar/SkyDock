@@ -5,7 +5,7 @@ SkyDock is built to keep your information on your Mac.
 - **No account, no tracking, no analytics.**
 - **Nothing leaves your Mac** except an optional once-a-day check for a new version. It asks
   GitHub for the latest release, with no personal information. Turn it off in **Settings →
-  General**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
+  About**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
   Spotify's own app does. With the [Agent Hub](agent-hub.md) on, the agents you start talk to
   their own providers, as they do in Terminal, and a remote agent you add sees the chats you start
   with it. To install Claude Code, Codex and Gemini CLI, SkyDock downloads them from npm, and
@@ -32,7 +32,7 @@ SkyDock is built to keep your information on your Mac.
 
 ## What SkyDock keeps
 
-**Settings → Storage** lists everything, with sizes and a **Show in Finder** button.
+**Settings → Privacy & Data** lists everything, with sizes and a **Show in Finder** button.
 
 | What | Where |
 |---|---|
@@ -46,14 +46,14 @@ SkyDock is built to keep your information on your Mac.
 It also lists anything SkyDock added to your Mac:
 - Open at Login.
 - The `skydock` command.
-- Coding-agent hooks you turned on in Settings → AI → Terminal, and their backups.
+- Coding-agent hooks you turned on in Settings → AI → Agents → Terminal, and their backups.
 - Shell lines for long-command alerts.
 
-<p align="center"><img src="images/settings-storage.png" width="680" alt="SkyDock Settings, Storage page"></p>
+<p align="center"><img src="images/settings-privacy.png" width="680" alt="SkyDock Settings, Privacy & Data page"></p>
 
 ## Move your settings to another Mac
 
-1. On your current Mac, open **Settings → Storage** and click **Export…**.
+1. On your current Mac, open **Settings → Privacy & Data** and click **Export…**.
 2. On the new Mac, click **Import…** and choose the file.
 
 If the file adds Quick Actions, SkyDock lists them and asks before adding any. Only the
@@ -61,14 +61,14 @@ settings move; clipboard history, the Shelf and Notes stay where they are.
 
 ## Start fresh
 
-In **Settings → Storage**, click **Erase…** next to **Erase All Data**. It removes everything
+In **Settings → Privacy & Data**, click **Erase…** next to **Erase All Data**. It removes everything
 SkyDock stored and added, then restarts it as if it were newly installed.
 
 ## Uninstall SkyDock
 
 The thorough way, which leaves nothing behind:
 
-1. Open **Settings → Storage**.
+1. Open **Settings → Privacy & Data**.
 2. Next to **Uninstall SkyDock**, click **Uninstall…**.
 3. Read the list of what will be removed, then click **Uninstall**.
 
@@ -95,7 +95,13 @@ the Mac, its hook exits straight away.
   <img src="images/uninstall-progress.png" width="560" alt="Uninstall in progress, with each step ticked off">
 </p>
 
-From Terminal, `skydock uninstall` opens the same confirmation.
+From Terminal, `skydock uninstall` opens the same confirmation, and `skydock uninstall --erase`
+opens **Erase All Data**. For scripts and device management, the app can do it without asking:
+
+```sh
+"/Applications/SkyDock.app/Contents/MacOS/SkyDock" --uninstall         # list what would go
+"/Applications/SkyDock.app/Contents/MacOS/SkyDock" --uninstall --yes   # remove it all
+```
 
 **Already dragged SkyDock to the Trash?** Install it again, then uninstall it from Settings.
 It finds everything the earlier copy left behind.

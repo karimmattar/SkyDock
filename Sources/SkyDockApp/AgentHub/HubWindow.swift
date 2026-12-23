@@ -161,6 +161,7 @@ struct HubWindowView: View {
                 model.newChat = nil
                 if let created { model.selectedChatID = created.id }
             }
+            .environmentObject(services)
         }
     }
 
@@ -197,7 +198,7 @@ struct HubWindowView: View {
         case .connecting:
             banner(StatusNote(text: "Connecting to SkyDock's agent service…", kind: .info, symbol: "hourglass"), action: nil)
         case .off:
-            banner(StatusNote(text: "The Agent Hub is off. Turn it on in Settings → AI → Agents.", kind: .info, symbol: "power"), action: nil)
+            banner(StatusNote(text: "Agents are off. Turn on “Run agents from SkyDock” in Settings → AI → Agents.", kind: .info, symbol: "power"), action: nil)
         case let .failed(message):
             banner(StatusNote(text: message, kind: .warning)) { hub.restartService() }
         }

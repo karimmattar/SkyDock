@@ -8,12 +8,15 @@ SkyDock draws its real views with demo data (no personal data, no screen recordi
 This script then:
   * crops and compresses those renders into docs/images/ (images), and
   * cuts them into a ~30 second captioned demo: docs/media/skydock-demo.mp4 plus a light
-    GIF for the README (video).
+    GIF for the README (video), and
+  * arranges a few of the docs/images/ pictures on a sky background for the README's feature
+    sections: docs/media/readme-*.png (readme).
 
 Usage (macOS, Python 3 with Pillow):
     python3 scripts/docs/make-media.py images /tmp/showcase
     python3 scripts/docs/make-media.py video  /tmp/showcase
     python3 scripts/docs/make-media.py all    /tmp/showcase
+    python3 scripts/docs/make-media.py readme          # from docs/images, no renders needed
 
 The MP4 is encoded by scripts/docs/encode-video.swift (AVFoundation), compiled on first use,
 so no ffmpeg is needed. Re-run after UI changes to keep the guide in step with the app.
@@ -84,20 +87,22 @@ ISLAND_IMAGES = {
 }
 WINDOW_IMAGES = {
     "40-settings-general": "settings-general",
-    "41-settings-appearance": "settings-appearance",
-    "42-settings-behavior": "settings-behavior",
-    "43-settings-tabs": "settings-tabs",
-    "44-settings-activities": "settings-live-activities",
-    "45-settings-clipboard": "settings-clipboard",
-    "46-settings-developer": "settings-developer",
-    "47-settings-agents": "settings-agents",
-    "48-settings-agentHub": "settings-agent-hub",
-    "49-settings-timers": "settings-timers",
-    "50-settings-actions": "settings-quick-actions",
-    "51-settings-shortcuts": "settings-shortcuts",
-    "52-settings-permissions": "settings-permissions",
-    "53-settings-storage": "settings-storage",
-    "54-settings-about": "settings-about",
+    "41-settings-island": "settings-island",
+    "42-settings-features": "settings-features",
+    "43-settings-agentHub": "settings-agent-hub",
+    "44-settings-shortcuts": "settings-shortcuts",
+    "45-settings-privacy": "settings-privacy",
+    "46-settings-about": "settings-about",
+    "69-settings-feature-home": "settings-now-playing",
+    "70-settings-feature-shelf": "settings-shelf",
+    "71-settings-feature-clipboard": "settings-clipboard",
+    "72-settings-feature-timers": "settings-timers",
+    "73-settings-feature-actions": "settings-quick-actions",
+    "74-settings-feature-dev": "settings-developer",
+    "75-settings-feature-agents": "settings-feature-agents",
+    "76-settings-feature-system": "settings-system",
+    "77-settings-feature-levels": "settings-volume-brightness",
+    "78-settings-feature-battery": "settings-battery",
     "55-settings-general-dark": "settings-dark-mode",
     "56-uninstall-confirm": "uninstall-confirm",
     "57-uninstall-review": "uninstall-progress",
@@ -446,7 +451,81 @@ def make_video(renders: Path) -> None:
     print(f"{gif.relative_to(ROOT)}: {gif.stat().st_size / 1_048_576:.1f} MB, {len(images)} frames")
 
 
+# ---------------------------------------------------------------------------------------------
+# README pictures
+# ---------------------------------------------------------------------------------------------
+
+README_W = 1680  # shown at 840 pt
+# The brand's sky (see Brand/README.md).
+SKY = ((0xA8, 0xE0, 0xFF), (0x4B, 0xA3, 0xFF), (0x2C, 0x5B, 0xE6))
+
+
+def sky(width: int, height: int) -> Image.Image:
+    """The brand's sky, Daybreak to Deep Sky, with two rows of clouds along the bottom."""
+    column = Image.new("RGB", (1, height))
+    for y in range(height):
+        t = 2 * y / max(1, height - 1)
+        start, end, mix = (SKY[0], SKY[1], t) if t < 1 else (SKY[1], SKY[2], t - 1)
+        column.putpixel((0, y), tuple(round(lerp(a, b, mix)) for a, b in zip(start, end)))
+    canvas = column.resize((width, height)).convert("RGBA")
+    for lift, alpha, phase in ((150, 70, 0.0), (80, 235, 1.7)):
+        mask = Image.new("L", (width * 2, height * 2), 0)  # drawn at 2x for smooth edges
+        draw = ImageDraw.Draw(mask)
+        for i, x in enumerate(range(-100, width + 200, 130)):
+            radius = 105 + 38 * math.sin(i * 1.9 + phase)
+            center = height - lift + radius + 14 * math.cos(i * 2.3 + phase)
+            draw.ellipse([2 * v for v in (x - radius, center - radius, x + radius, center + radius)], fill=alpha)
+        layer = Image.new("RGBA", canvas.size, (255, 255, 255, 0))
+        layer.putalpha(mask.resize(canvas.size, Image.Resampling.LANCZOS))
+        canvas.alpha_composite(layer)
+    return canvas
+
+
+def place(canvas: Image.Image, picture: Image.Image, at: tuple[int, int], width: int, radius: int,
+          square_top: bool = False) -> None:
+    """Puts a picture on the canvas with rounded corners and a soft shadow."""
+    height = round(picture.height * width / picture.width)
+    picture = picture.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+    mask = Image.new("L", (width * 4, height * 4), 0)
+    top = -radius * 8 if square_top else 0
+    ImageDraw.Draw(mask).rounded_rectangle((0, top, width * 4 - 1, height * 4 - 1), radius=radius * 4, fill=255)
+    mask = mask.resize((width, height), Image.Resampling.LANCZOS)
+    shade = Image.new("L", canvas.size, 0)
+    shade.paste(mask.point(lambda v: v * 95 // 255), (at[0], at[1] + 18))
+    shadow = Image.new("RGBA", canvas.size, (8, 18, 60, 0))
+    shadow.putalpha(shade.filter(ImageFilter.GaussianBlur(26)))
+    canvas.alpha_composite(shadow)
+    canvas.paste(picture, at, mask)
+
+
+def make_readme() -> None:
+    """The README's feature pictures. They're built from docs/images, so they follow the app
+    whenever those are rendered again."""
+    MEDIA.mkdir(parents=True, exist_ok=True)
+
+    def picture(name: str) -> Image.Image:
+        return Image.open(IMAGES / f"{name}.png").convert("RGB")
+
+    # An agent asks from the notch, over the chat it's working in.
+    agents = sky(README_W, 1180)
+    place(agents, picture("agents-window-chat"), (150, 330), 1380, 20)
+    place(agents, picture("approval").crop((80, 0, 988, 288)), (386, 0), 908, 48, square_top=True)
+
+    # The Models page (without the sidebar), and Quick Ask answering with those models.
+    models = sky(README_W, 1010)
+    place(models, picture("settings-gateway").crop((412, 0, 1640, 860)), (70, 80), 1040, 20)
+    place(models, picture("quick-ask").crop((124, 101, 1278, 955)), (770, 330), 840, 24)
+
+    for name, canvas in (("readme-agents", agents), ("readme-models", models)):
+        path = MEDIA / f"{name}.png"
+        save_png(canvas, path)
+        print(f"{path.relative_to(ROOT)}: {path.stat().st_size / 1024:.0f} KB")
+
+
 def main() -> None:
+    if sys.argv[1:] == ["readme"]:
+        make_readme()
+        return
     if len(sys.argv) != 3 or sys.argv[1] not in {"images", "video", "all"}:
         sys.exit(__doc__)
     renders = Path(sys.argv[2]).expanduser().resolve()
@@ -454,6 +533,8 @@ def main() -> None:
         sys.exit(f"no such folder: {renders}")
     if sys.argv[1] in {"images", "all"}:
         make_images(renders)
+    if sys.argv[1] == "all":
+        make_readme()
     if sys.argv[1] in {"video", "all"}:
         make_video(renders)
 

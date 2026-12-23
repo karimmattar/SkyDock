@@ -104,11 +104,11 @@ struct HubStartView: View {
         switch target {
         case let .gateway(id):
             if gateway != nil, gatewayModels.isEmpty {
-                return "Add a provider in Settings → AI → Gateway to chat with a model."
+                return "Add a provider in Settings → AI → Models to chat with a model."
             }
             let first = gateway.flatMap { GatewayChat.firstProvider(forModel: id, in: $0.config)?.name }
             let tools = toolProfile.map { "tools from \($0.name), and asks you before each call" } ?? "no tools"
-            return "\(targetName) answers through your gateway\(first.map { " (\($0) first)" } ?? ""). No folder, \(tools)."
+            return "\(targetName) answers with your models\(first.map { " (\($0) first)" } ?? ""). No folder, \(tools)."
         case let .agent(provider):
             guard !folder.isEmpty else { return "Choose the folder \(provider.displayName) works in." }
             let project = hub.project(for: (folder as NSString).expandingTildeInPath)
@@ -116,7 +116,8 @@ struct HubStartView: View {
             let mode = ProviderCatalog.profile(for: provider).knownModes.first { $0.id == modeID }
             let asks = mode?.isUnrestricted == true ? "works without asking" : "asks before it edits files or runs commands"
             let follows = project?.promptPreamble != nil ? " It gets this project's instructions." : ""
-            return "\(provider.displayName) works in \((folder as NSString).lastPathComponent) and \(asks).\(follows)"
+            let models = hub.settings(for: provider).chatAuth == .gateway ? " with \(hub.chatModelsSummary(for: provider))" : ""
+            return "\(provider.displayName) works in \((folder as NSString).lastPathComponent)\(models) and \(asks).\(follows)"
         }
     }
 
@@ -161,15 +162,18 @@ struct HubStartView: View {
     private var chips: some View {
         HStack(spacing: 6) {
             targetMenu
-            if isGateway { toolsMenu } else { folderMenu }
+            // A chat with a model has tools but no folder. The folder stays offered, so it's clear
+            // how to work in one: choosing a folder hands the chat to an agent.
+            if isGateway { toolsMenu }
+            folderMenu
         }
     }
 
     private var targetMenu: some View {
         Menu {
-            Section("Models through your gateway") {
+            Section("Your models") {
                 if gatewayModels.isEmpty {
-                    Button("Set Up the Gateway…") { services.openSettings(.gateway) }
+                    Button("Add Models…") { services.openSettings(.gateway) }
                 } else {
                     ForEach(gatewayModels) { option in
                         Button { choose(.gateway(option.id)) } label: {
@@ -233,27 +237,34 @@ struct HubStartView: View {
 
     private var folderMenu: some View {
         Menu {
+            if isGateway {
+                Text("A model can't work in a folder.")
+                Text("Choosing one switches to \(folderAgent.displayName), which can.")
+                Divider()
+            }
             ForEach(recentFolders, id: \.self) { path in
-                Button { folder = path } label: {
-                    menuItem((path as NSString).abbreviatingWithTildeInPath, selected: folder == path)
+                Button { pick(folder: path) } label: {
+                    menuItem((path as NSString).abbreviatingWithTildeInPath, selected: !isGateway && folder == path)
                 }
             }
             if !recentFolders.isEmpty { Divider() }
             Button("Choose…", action: chooseFolder)
-            if !folder.isEmpty {
+            if !folder.isEmpty, !isGateway {
                 Divider()
                 Button("Project Settings…") { model.project = ProjectRef(path: (folder as NSString).expandingTildeInPath) }
             }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "folder")
-                Text(folder.isEmpty ? "Choose a folder" : (folder as NSString).lastPathComponent).lineLimit(1)
+                Text(isGateway ? "No folder" : folder.isEmpty ? "Choose a folder" : (folder as NSString).lastPathComponent)
+                    .lineLimit(1)
             }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .modifier(StartChip())
-        .help(folder.isEmpty ? "The project folder the agent works in" : folder)
+        .help(isGateway ? "A model can't work in a folder. Choose one to hand the chat to an agent."
+                        : folder.isEmpty ? "The project folder the agent works in" : folder)
     }
 
     @ViewBuilder
@@ -339,12 +350,31 @@ struct HubStartView: View {
         pick(folder: url.path)
     }
 
-    /// A folder whose project names an agent switches to it, unless you picked one yourself.
-    private func pick(folder path: String) {
-        folder = path
-        if !chosen, let provider = hub.project(for: (path as NSString).expandingTildeInPath)?.provider {
-            target = .agent(provider)
+    /// The agent a folder hands a chat with a model to: the folder's project's agent, else the
+    /// agent of your last chat in a folder, else the first one that's ready (Claude when none is).
+    private var folderAgent: AgentProvider {
+        if !folder.isEmpty, let provider = hub.project(for: (folder as NSString).expandingTildeInPath)?.provider {
+            return provider
         }
+        let ready = Set(hub.providers.filter { $0.state == .ready }.map(\.provider))
+        if let last = hub.chats.filter({ $0.hasFolder && $0.origin == .user }).max(by: { $0.updatedAt < $1.updatedAt })?.provider,
+           ready.isEmpty || ready.contains(last) {
+            return last
+        }
+        return AgentProvider.allCases.first(where: ready.contains) ?? .claude
+    }
+
+    /// A folder whose project names an agent switches to it, unless you picked one yourself.
+    /// With a model, a folder always switches to an agent: a model can't work in one.
+    private func pick(folder path: String) {
+        let wasGateway = isGateway
+        folder = path
+        if let provider = hub.project(for: (path as NSString).expandingTildeInPath)?.provider, !chosen || wasGateway {
+            target = .agent(provider)
+        } else if wasGateway {
+            target = .agent(folderAgent)
+        }
+        if wasGateway { chosen = true }
     }
 
     private func send() {

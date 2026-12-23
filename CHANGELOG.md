@@ -2,6 +2,98 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [3.1.0] - 2026-12-23
+
+Every agent can now run on the models you've added to SkyDock: Gemini CLI and Antigravity join
+Claude Code and Codex. Settings is down to seven pages with one switch per feature, new installs
+start with five tabs, and chats move on when a model is busy, retired or out of credits.
+
+### Changed
+- **Gemini CLI and Antigravity can run on SkyDock's models**, like Claude Code and Codex: set
+  **Chats sign in with** to **SkyDock's models** in Settings → AI → Agents. The LLM Gateway now
+  speaks Google's Gemini API (`/v1beta/models/<model>:generateContent`, streaming and
+  `:countTokens`), so any Gemini client can use it with `GOOGLE_GEMINI_BASE_URL`.
+- **Settings has seven pages instead of sixteen**: General, Island, Features, AI, Shortcuts,
+  Privacy & Data and About.
+  - **Features** has one switch per feature, the same as the welcome tour's. It turns the whole
+    feature on or off: its tab, what it shows around the notch and the work it does in the
+    background. Click a feature for its options, which now include the old Clipboard,
+    Developer, Timers and Quick Actions pages, and its own tab and live activity switches.
+  - **Island** brings together Appearance, Island Behavior, the tab order, Displays and
+    banners. Tabs, Live Activities and Storage are gone as separate pages, so each switch is
+    in one place only.
+  - **AI** has three parts: Agents, Models and Tools. Agents you run in a terminal, and the
+    notifications and usage every agent shares, are now in **Agents**, under the agents SkyDock
+    runs. The notification switches appear once instead of twice.
+  - **Check for updates automatically** is only on the About page now, not on General as well.
+- **New installs start with fewer tabs**: Home, Shelf, Clipboard, Timer and Agents (the new
+  **Essentials** set in the welcome tour). Developer Tools, Quick Actions, System Monitor,
+  Notes and Mirror are a switch away in **Settings → Features**. Existing setups don't change.
+  **Essentials** replaces the tour's **Light** set.
+- **The LLM Gateway is now called “Models” in the app.** Providers, routes and usage come
+  first. The address for other apps is under **Let other apps use these models**, off until
+  you turn on **Share with apps on this Mac**. **Choose Default Model…** in a provider's menu
+  picks its default from a searchable list, so you don't have to edit a list of hundreds of
+  OpenRouter models.
+
+### Fixed
+- **Codex on SkyDock's models can use its tools.** Codex 2.15 declares its tools inside the
+  request (`additional_tools`, grouped in namespaces), and the gateway dropped them, so Codex
+  wrote commands as text instead of running them. Tools now reach the model, and calls go back
+  under their own name and namespace.
+- **Tool calls with Gemini models keep working after the first step.** Gemini 3 needs each
+  tool call's thought signature back on the next turn. For Codex the gateway keeps it in the
+  call's id; for a client that lost it, Google gets its documented stand-in instead of
+  refusing with “Function call is missing a thought_signature”.
+- **Gemini CLI and Antigravity can write files on SkyDock's models.** An answer that was only
+  a tool call counted as empty, and Antigravity's tool results (which it sends in a model
+  turn) were dropped, so Google refused with “Requests ending with a model turn are not
+  supported”.
+- **One busy Gemini model no longer blocks the rest.** Google limits each model on its own, so
+  a rate limit (429) now pauses only that model, and a route can move on to another Gemini.
+- Google in Models starts with its current Flash (`gemini-flash-latest`) instead of a speech
+  model, and leaves out models that can't chat (speech, embeddings, images, video, music), so
+  **Auto** answers.
+- The New Chat sheet shows what the agent runs on (its sign-in, or SkyDock's models and which
+  one), with **Change…** to Settings, instead of offering only the agent's own model list.
+  Changing an agent's sign-in now restarts its idle agents, so the next turn uses it; before,
+  a warm agent kept the old sign-in for up to 15 minutes.
+- The New Chat sheet no longer starts with an empty folder when your last chat was with a model.
+- New Chat keeps the folder chip when a model is picked. It reads **No folder**, and choosing a
+  folder switches to an agent, which can work in it; before, the chip disappeared.
+- A chat's MCP server that quits without a word (a command such as `pwd`, which isn't an MCP
+  server) now says it quit before answering, with its exit status and an example of a real
+  server, in place of "Connection closed".
+- **Chats and Quick Ask with OpenRouter no longer fail on a small balance.** SkyDock's chats
+  now ask for answers of up to 8,192 tokens. Without a limit, OpenRouter set aside a model's
+  whole maximum output (often 131,072 tokens) from your credits and refused with “requires
+  more credits” even for a short question.
+- **Out of credits moves on.** When a provider answers that it needs more credits (402), the
+  gateway tries the next model in the route, as it does when a provider is busy. If nobody
+  answers, the chat says to add credits or choose another model, and on OpenRouter mentions
+  the models ending in “:free”.
+- **One busy OpenRouter model no longer blocks the rest.** A rate limit (429) used to pause
+  all of OpenRouter, for up to an hour, so a free model at its daily limit also stopped every
+  paid one. Now only the model that hit the limit waits.
+- **OpenRouter's default model.** The first **Refresh Models** used to make OpenRouter's newest
+  model the default, often a paid one released that week. SkyDock now starts with OpenRouter's
+  Auto router.
+- A model whose answer hit the limit before any text now says so, instead of “sent an empty
+  answer”. VoiceOver reads why a Quick Ask question got no answer.
+- **A route moves on when a provider no longer has a model.** If a provider answers 404, for
+  example for a model it retired, the route's next model answers instead of the request failing.
+- OpenRouter's `:batch` models are no longer listed: its chat API refuses them, so a chat with
+  one could never answer.
+- Apps that use SkyDock's MCP tools from outside its chats can now save notes and artifacts.
+  The tools didn't list the `workspace_path` argument these apps need, so strict clients
+  couldn't send it.
+- `skydock gateway usage` works again: it rejected every call, with or without `24h`, `7d` or
+  `30d`.
+- `skydock chat show` marks a step you denied, or one that failed, with ✕ instead of ✓. Asking
+  for a mode an agent doesn't have now lists the modes it has.
+- Names like `openai/gpt-4o` reach OpenRouter when your own OpenAI provider is turned off.
+  OpenAI's newer models get `max_completion_tokens` from any client.
+
 ## [3.0.0] - 2026-12-19
 
 Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, approvals in the
@@ -482,6 +574,7 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
+[3.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v3.1.0
 [3.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v3.0.0
 [2.1.1]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.1
 [2.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.0

@@ -23,12 +23,12 @@ in **Settings → Shortcuts**.
 
 - **Click an item** to copy it, then paste with <kbd>⌘V</kbd>.
   - Want it pasted for you? Turn on **Paste when selecting an item** in **Settings →
-    Clipboard**. It needs [Accessibility](permissions.md).
+    Features → Clipboard History**. It needs [Accessibility](permissions.md).
 - **Search**: type in **Search clipboard**. It matches loosely, so typing *json* or *link* also
   finds items of that kind.
 - **Right-click** an item to **Copy, Pin/Unpin** or **Delete** it. Pinned items stay at the top
   and are never removed automatically. You can pin up to 50 items (change it in **Settings →
-  Clipboard**).
+  Features → Clipboard History**).
 - **Pause** with the **⏸** button before copying something you don't want kept. Recording stays
   paused, even after a restart, until you click it again.
 - **Clear** from the **…** menu, with **Clear History (Keep Pinned)…** or **Clear Everything…**.
@@ -87,7 +87,7 @@ Click a tool to see the result. Then click **Copy Result** to copy it, or **Back
 
 ## Storage
 
-History keeps to three limits, all in **Settings → Clipboard → Storage**:
+History keeps to three limits, all in **Settings → Features → Clipboard History → Storage**:
 
 - **Storage limit**: 500 MB for everything together, pinned items included.
 - **Pinned items**: up to 50.
@@ -103,7 +103,7 @@ deleted to make room.
 
 <p align="center"><img src="images/settings-clipboard.png" width="680" alt="SkyDock Settings, Clipboard page"></p>
 
-In **Settings → Clipboard**:
+In **Settings → Features → Clipboard History**:
 
 | Setting | Default |
 |---|---|

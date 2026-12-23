@@ -16,7 +16,7 @@ to see the track, or click to open Home and its controls. It works with Apple Mu
 Podcasts, web browsers and any app that shows up in the macOS Now Playing controls.
 
 When you pause, it goes away after a few seconds. To keep it, turn on **Keep showing media
-while paused** in **Settings → Live Activities**.
+while paused** in **Settings → Features → Now Playing & Calendar**.
 
 ## Volume and brightness
 
@@ -29,7 +29,7 @@ Change the volume or the screen brightness and the level appears right in the no
 the usual macOS display. No permission needed. Brightness works on the built-in display.
 
 Want SkyDock's display **instead of** the macOS one? Turn on **Replace the system HUD** in
-**Settings → Live Activities**. It needs [Accessibility](permissions.md). SkyDock then handles
+**Settings → Features → Volume & Brightness**. It needs [Accessibility](permissions.md). SkyDock then handles
 the volume and brightness keys itself; hold <kbd>⌥⇧</kbd> while pressing them for finer steps.
 
 ## Meetings
@@ -45,7 +45,7 @@ This needs [Calendars](permissions.md).
 
 It recognizes Zoom, Google Meet, Microsoft Teams, Webex, FaceTime, Slack huddles, Whereby,
 Around, Jitsi, Amazon Chime, GoTo Meeting, BlueJeans and Discord. Change the heads-up time in
-**Settings → Live Activities → Announce meetings**.
+**Settings → Features → Now Playing & Calendar → Announce meetings**.
 
 ## Timers and Pomodoro
 
@@ -74,7 +74,7 @@ MacBooks only.
 
 While Safari, Chrome, Firefox or another browser downloads into your Downloads folder, a spinner
 shows the file's name. When it's done, a **Downloaded** banner offers **Add to Shelf**. Turn
-this off with **Show downloads** in **Settings → Live Activities**.
+this off with **Watch the Downloads folder** in **Settings → Features → File Shelf**.
 
 ## Keep Awake
 
@@ -139,18 +139,23 @@ needs you:
 
 Each alert appears once, then waits until things are back to normal before it can appear again.
 The checks cost next to nothing: SkyDock listens for macOS's own signals and looks at the disk
-twice an hour. Switch them off with **System alerts** in **Settings → Live Activities**.
+twice an hour. Switch them off with **System alerts** in **Settings → Features → System Monitor**.
 
 ## Choose what appears
 
-<p align="center"><img src="images/settings-live-activities.png" width="680" alt="SkyDock Settings, Live Activities page"></p>
+<p align="center"><img src="images/settings-now-playing.png" width="680" alt="SkyDock Settings, Features, Now Playing & Calendar options, with its switches under In the island"></p>
 
-In **Settings → Live Activities**:
+Each live activity belongs to a feature. Switch a feature off in **Settings → Features** and its
+activities go with it. To keep a feature but not its activity, click the feature and switch the
+activity off under **In the island**. That hides it from the notch and stops its banners and
+sounds, such as a meeting starting, a low battery or an agent that needs you. The feature
+itself keeps working in its tab.
 
-- **Show around the notch** has a switch for each kind. Turning one off hides it from the
-  notch and stops its banners and sounds, such as a meeting starting, a low battery or an
-  agent that needs you. The feature itself keeps working in its tab.
-- **Notifications** turns off banners, except for errors.
+In **Settings → Island → Banners and feedback**:
+
+- **Notifications** turns off banners from the `skydock` command and long shell commands,
+  except for errors. **Tasks and progress** does the same for `skydock run` and scripts'
+  progress.
 - **Banner duration** sets how long banners stay (4 seconds by default). Hovering over a banner
   keeps it open.
 
@@ -158,7 +163,7 @@ In **Settings → Live Activities**:
 volume and brightness, notifications, Agent Hub chats, commands and tasks, timers, meetings,
 battery, downloads, dev servers, now playing, then Keep Awake.
 
-**Sound and touch.** In **Settings → Appearance → Feedback**:
+**Sound and touch.** In **Settings → Island → Banners and feedback**:
 
 - **Sound effects** plays a short sound when a timer ends, a command finishes, a meeting starts
   or the battery is critically low.

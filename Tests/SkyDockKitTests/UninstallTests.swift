@@ -234,6 +234,9 @@ import Glibc
         #expect(Set(inventory.data.map(\.kind)) == [.appData, .preferences, .caches, .networkStorage, .windowState, .crashReports,
                                                      .agentBackups, .agentHub])
         #expect(inventory.data.count == 8)
+        // Antigravity's settings for SkyDock's models go; its own settings file stays.
+        #expect(Uninstaller.isSafeToDelete(home + "/.gemini/antigravity-cli/skydock-models", home: home, bundleIdentifier: id))
+        #expect(!Uninstaller.isSafeToDelete(home + "/.gemini/antigravity-cli", home: home, bundleIdentifier: id))
         #expect((inventory.data.first { $0.kind == .appData }?.bytes) == Int64(#"{"items":[]}"#.utf8.count + 3))
         #expect(inventory.agentHooks.map(\.agent) == [.claude, .codex])
         #expect(inventory.shellSetup.map(\.path) == [home + "/.zshrc", home + "/.bashrc"])

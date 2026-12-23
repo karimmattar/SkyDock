@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let services = AppServices()
         self.services = services
-        services.openSettingsHandler = { [weak self] section in self?.showSettings(section) }
+        services.openSettingsHandler = { [weak self] section, feature in self?.showSettings(section, feature: feature) }
         services.showOnboardingHandler = { [weak self] in self?.showOnboarding() }
         services.start()
         menuBar = MenuBarController(services: services)
@@ -85,10 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Windows
 
-    private func showSettings(_ section: SettingsSection? = nil) {
+    private func showSettings(_ section: SettingsSection? = nil, feature: FeatureArea? = nil) {
         guard let services else { return }
         if settingsWindow == nil { settingsWindow = SettingsWindowController(services: services) }
-        settingsWindow?.show(section: section)
+        settingsWindow?.show(section: section, feature: feature)
     }
 
     private func showOnboarding() {

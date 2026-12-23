@@ -45,7 +45,7 @@ full, or how much time is left.
 ## Turn it on
 
 Home is always there. Music needs nothing. Meetings need **Calendars** and reminders need
-**Reminders**: grant them in the welcome tour or in **Settings → Permissions**
+**Reminders**: grant them in the welcome tour or in **Settings → Privacy & Data**
 ([how](permissions.md)). Until you do, Home shows a **Connect Calendar** button. If you declined
 Calendars earlier, it shows **Open System Settings**, where you can switch SkyDock on.
 
@@ -63,9 +63,9 @@ time.
 
 ## Tips
 
-- Make Home the tab the island opens to: **Settings → Island Behavior → Open to**.
+- Make Home the tab the island opens to: **Settings → Island → Open to**.
 - Want the music to stay beside the notch while paused? Turn on **Keep showing media while
-  paused** in **Settings → Live Activities**.
+  paused** in **Settings → Features → Now Playing & Calendar**.
 
 ---
 

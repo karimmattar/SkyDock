@@ -11,6 +11,11 @@ public enum GatewayChat {
     /// The largest file a turn sends: images, and text files.
     public static let maxImageBytes = 5 * 1_048_576
     public static let maxTextBytes = 256 * 1024
+    /// The longest answer a turn asks for, in tokens. Without a limit, OpenRouter sets aside a
+    /// model's whole maximum output (often 131,072 tokens) from the person's credits before
+    /// answering, and refuses with 402 when the balance can't cover that. 8,192 fits every
+    /// provider's models (Groq refuses limits above a model's own) and is room for a long answer.
+    public static let maxAnswerTokens = 8192
 
     // MARK: Names
 
@@ -204,10 +209,11 @@ public enum GatewayChat {
         return messages
     }
 
-    /// A streaming Chat Completions request that asks for usage at the end.
+    /// A streaming Chat Completions request that asks for usage at the end, with answers up to
+    /// `maxAnswerTokens` long.
     public static func request(model: String, messages: [JSONValue], tools: [JSONValue] = []) -> JSONValue {
         var request: JSONValue = ["model": .string(model), "messages": .array(messages), "stream": true,
-                                  "stream_options": ["include_usage": true]]
+                                  "stream_options": ["include_usage": true], "max_tokens": JSONValue(maxAnswerTokens)]
         if !tools.isEmpty {
             request = request.setting("tools", to: .array(tools)).setting("tool_choice", to: "auto")
         }
@@ -276,8 +282,16 @@ public enum GatewayChat {
     public static func errorMessage(status: Int, body: Data) -> String {
         let detail = GatewayOpenAI.errorMessage(body).map { String($0.prefix(600)) }
         switch status {
-        case 404 where detail == nil: return "The gateway has no model by that name. Choose another model."
-        default: return detail ?? "The gateway answered \(status)."
+        case 404 where detail == nil: return "There's no model by that name. Choose another model."
+        case 402:
+            // The provider's own words say how much it can afford; add what the person can do.
+            var message = (detail ?? "The provider needs more credits for this model.")
+                + "\n\nAdd credits to that account, or choose another model."
+            if detail?.lowercased().contains("openrouter") == true {
+                message += " On OpenRouter, models whose names end in “:free” need no credits."
+            }
+            return message
+        default: return detail ?? "The model's provider answered \(status)."
         }
     }
 

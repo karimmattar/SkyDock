@@ -252,10 +252,33 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         config.providers[0].enabled = false
         #expect(try GatewayRouter.targets(for: "skydock/fast", in: config) == [GatewayTarget(provider: "groq", model: "llama-x")])
         #expect(throws: GatewayRouter.NotFound.self) { try GatewayRouter.targets(for: "openai/gpt-a", in: config) }
+        // With OpenAI off, an OpenRouter name that starts with "openai/" goes to OpenRouter.
+        config.providers[3].models.append("openai/gpt-a")
+        #expect(try GatewayRouter.targets(for: "openai/gpt-a", in: config) == [GatewayTarget(provider: "openrouter", model: "openai/gpt-a")])
+        config.providers[3].models.removeLast()
 
         let names = GatewayRouter.modelList(config).map(\.id)
         #expect(names.prefix(4) == ["skydock/fast", "skydock/smart", "skydock/auto", "skydock/local"])
         #expect(names.contains("openrouter/meta/llama-3") && !names.contains("openai/gpt-a"))
+    }
+
+    @Test func keepsTheDefaultModelFirstAfterARefresh() {
+        let listed = ["brand-new/model", "openrouter/auto", "meta/llama-3"]
+        // No default yet: OpenRouter starts with its Auto router, not its newest model.
+        let openRouter = GatewayProvider(preset: GatewayPresets.preset("openrouter")!)
+        #expect(openRouter.refreshedModels(listed) == ["openrouter/auto", "brand-new/model", "meta/llama-3"])
+        #expect(openRouter.refreshedModels(["a", "b"]) == ["a", "b"])
+        // A default the person has stays first.
+        let chosen = GatewayProvider(preset: GatewayPresets.preset("openrouter")!, models: ["meta/llama-3"])
+        #expect(chosen.refreshedModels(listed) == ["meta/llama-3", "brand-new/model", "openrouter/auto"])
+        // Google starts with its current Flash, not the speech models it lists first.
+        let google = GatewayProvider(preset: GatewayPresets.preset("google")!)
+        #expect(google.refreshedModels(["gemini-2.5-pro", "gemini-flash-latest"]).first == "gemini-flash-latest")
+        #expect(GatewayPresets.isGoogleNonChatModel("gemini-2.5-flash-preview-tts") && GatewayPresets.isGoogleNonChatModel("lyria-4"))
+        #expect(!GatewayPresets.isGoogleNonChatModel("gemini-3.5-flash-lite") && !GatewayPresets.isGoogleNonChatModel("gemma-4-31b-it"))
+        // Other presets keep the provider's own order.
+        let groq = GatewayProvider(preset: GatewayPresets.preset("groq")!)
+        #expect(groq.refreshedModels(["x", "openrouter/auto"]) == ["x", "openrouter/auto"])
     }
 }
 
@@ -493,6 +516,77 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         #expect(harness.transport.requests.count == 1)
     }
 
+    @Test func movesOnWhenAProviderIsOutOfCredits() async throws {
+        let harness = Harness(twoProviders)
+        let noCredits = #"{"error":{"message":"This request requires more credits, or fewer max_tokens.","code":402}}"#
+        harness.transport.enqueue("api.openai.com", .answer(status: 402, chunks: [noCredits]))
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        let writer = await harness.call(body: chatBody("skydock/fast"))
+        #expect(writer.response?.status == 200)
+        #expect(writer.header("X-SkyDock-Provider") == "groq")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_402", "ok"])
+
+        // No cool-down (credits can come back at any moment), and when nobody else answers the
+        // provider's own message comes back as a 402.
+        harness.transport.enqueue("api.openai.com", .answer(status: 402, chunks: [noCredits]))
+        let alone = await harness.call(body: chatBody("openai/gpt-a"))
+        #expect(alone.response?.status == 402)
+        #expect(alone.json?[path: "error", "message"]?.stringValue == "OpenAI: This request requires more credits, or fewer max_tokens.")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_402"])
+    }
+
+    @Test func movesOnWhenAProviderNoLongerHasTheModel() async throws {
+        // A route whose first model the provider retired still answers from the next one.
+        let harness = Harness(twoProviders)
+        let retired = #"{"error":{"message":"This model is no longer available to new users.","code":404}}"#
+        harness.transport.enqueue("api.openai.com", .answer(status: 404, chunks: [retired]))
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        let writer = await harness.call(body: chatBody("skydock/fast"))
+        #expect(writer.response?.status == 200)
+        #expect(writer.header("X-SkyDock-Provider") == "groq")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["http_404", "ok"])
+
+        // Asked for that model alone, the provider's own words come back as a 404.
+        harness.transport.enqueue("api.openai.com", .answer(status: 404, chunks: [retired]))
+        let alone = await harness.call(body: chatBody("openai/gpt-a"))
+        #expect(alone.response?.status == 404)
+        #expect(alone.json?[path: "error", "message"]?.stringValue == "OpenAI: This model is no longer available to new users.")
+    }
+
+    @Test(arguments: [("openrouter", "openrouter.ai"), ("google", "generativelanguage.googleapis.com")])
+    func pausesOnlyTheModelThatWasRateLimited(preset: String, host: String) async throws {
+        let config = GatewayConfig(enabled: true, providers: [
+            GatewayProvider(preset: GatewayPresets.preset(preset)!, models: ["paid/model", "some/model:free"]),
+        ])
+        let harness = Harness(config, keys: [preset: "sk-or"])
+        harness.transport.enqueue(host, .answer(status: 429, headers: ["Retry-After": "600"],
+                                                          chunks: [#"{"error":{"message":"Rate limit exceeded: free-models-per-day"}}"#]))
+        let limited = await harness.call(body: chatBody("\(preset)/some/model:free"))
+        #expect(limited.response?.status == 429)
+
+        // The paid model isn't held back by the free one's limit…
+        harness.transport.enqueue(host, .answer(status: 200, chunks: [completionJSON]))
+        #expect(await harness.call(body: chatBody("\(preset)/paid/model")).response?.status == 200)
+        #expect(harness.transport.requests.count == 2)
+        // …while the free one waits without asking the provider again.
+        let again = await harness.call(body: chatBody("\(preset)/some/model:free"))
+        #expect(again.response?.status == 429)
+        #expect(again.header("Retry-After") == "600")
+        #expect(harness.records.value.last?.attempts.map(\.outcome) == ["cooldown"])
+        #expect(harness.transport.requests.count == 2)
+    }
+
+    @Test func sendsOpenAIMaxCompletionTokensAndOthersMaxTokens() async throws {
+        let harness = Harness(twoProviders)
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: [completionJSON]))
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        _ = await harness.call(body: chatBody("openai/gpt-a", extra: #","max_tokens":8192"#))
+        _ = await harness.call(body: chatBody("groq/llama-x", extra: #","max_tokens":8192"#))
+        let sent = try harness.transport.requests.map { try JSONParser.parse(String(decoding: $0.body, as: UTF8.self)) }
+        #expect(sent[0]["max_completion_tokens"]?.intValue == 8192 && sent[0]["max_tokens"] == nil)
+        #expect(sent[1]["max_tokens"]?.intValue == 8192 && sent[1]["max_completion_tokens"] == nil)
+    }
+
     @Test func movesOnFromServerErrorsMissingKeysAndUnreachableProviders() async {
         var config = twoProviders
         config.routes.append(GatewayRoute(name: "all", targets: [
@@ -612,6 +706,12 @@ private func chatBody(_ model: String, stream: Bool = false, extra: String = "")
         await #expect(throws: GatewayConfigError.self) {
             try await harness.engine.fetchModels(provider: GatewayProvider(preset: GatewayPresets.preset("anthropic")!), key: "bad")
         }
+        // OpenRouter's batch-only variants can't chat, so they aren't offered.
+        harness.transport.enqueue("openrouter.ai", .answer(status: 200, chunks: [
+            #"{"data":[{"id":"google/gemini-x"},{"id":"google/gemini-x:batch"},{"id":"some/model:free"}]}"#,
+        ]))
+        let openRouter = try await harness.engine.fetchModels(provider: GatewayProvider(preset: GatewayPresets.preset("openrouter")!), key: "or")
+        #expect(openRouter == ["google/gemini-x", "some/model:free"])
     }
 
     /// The whole path over a real socket: chunked streaming through `HTTPServer`.
@@ -907,6 +1007,50 @@ private let openAIHeaders = ["Authorization": "Bearer \(token)", "Content-Type":
         #expect(messages[8]["content"]?.stringValue == "Now patch")
     }
 
+    /// Codex 2.15 declares its tools in an `additional_tools` input item, grouped in namespaces,
+    /// and expects calls back with their own name and namespace.
+    @Test func takesCodexsNamespacedTools() async throws {
+        let harness = Harness(twoProviders)
+        let completion = #"{"id":"c","object":"chat.completion","model":"llama-x","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_9","type":"function","function":{"name":"exec","arguments":"{\"input\":\"ls\"}"}},{"id":"call_10","type":"function","function":{"name":"clock__sleep","arguments":"{\"duration_ms\":5}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":50,"completion_tokens":20}}"#
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completion]))
+        let body = #"""
+        {"model":"groq/llama-x","tool_choice":"auto",
+         "input":[{"type":"additional_tools","id":"at_1","role":"developer","tools":[
+                     {"type":"namespace","name":"functions","description":"","tools":[
+                        {"type":"custom","name":"exec","description":"Run code","format":{"type":"grammar","syntax":"lark","definition":"start: x"}},
+                        {"type":"function","name":"wait","strict":"false","parameters":{"type":"object","properties":{"cell_id":{"type":"string"}}}}]},
+                     {"type":"namespace","name":"clock","tools":[
+                        {"type":"function","name":"sleep","parameters":{"type":"object","properties":{"duration_ms":{"type":"number"}}}}]},
+                     {"type":"namespace","name":"collaboration","tools":[
+                        {"type":"function","name":"send_message","parameters":{"type":"object","properties":{"message":{"type":"string","encrypted":true},"encrypted":{"type":"boolean"}}}}]},
+                     {"type":"tool_search"}]},
+                  {"type":"message","role":"user","content":[{"type":"input_text","text":"Wait"}]},
+                  {"type":"function_call","call_id":"call_1","name":"sleep","namespace":"clock","arguments":"{}"},
+                  {"type":"function_call_output","call_id":"call_1","output":"slept"},
+                  {"type":"custom_tool_call","call_id":"call_2","name":"exec","namespace":"functions","input":"pwd"},
+                  {"type":"custom_tool_call_output","call_id":"call_2","output":"/w"}]}
+        """#
+        let writer = await harness.call("POST", "/v1/responses", body: body, headers: openAIHeaders)
+        #expect(writer.response?.status == 200)
+        let output = writer.json?["output"]?.arrayValue ?? []
+        #expect(output.map { $0["type"]?.stringValue ?? "" } == ["custom_tool_call", "function_call"])
+        #expect(output[0]["name"]?.stringValue == "exec" && output[0]["namespace"]?.stringValue == "functions")
+        #expect(output[0]["input"]?.stringValue == "ls")
+        #expect(output[1]["name"]?.stringValue == "sleep" && output[1]["namespace"]?.stringValue == "clock")
+
+        let sent = try JSONParser.parse(String(decoding: try #require(harness.transport.requests.first).body, as: UTF8.self))
+        let tools = sent["tools"]?.arrayValue ?? []
+        #expect(tools.compactMap { $0[path: "function", "name"]?.stringValue } == ["exec", "wait", "clock__sleep", "collaboration__send_message"])
+        #expect(tools[1][path: "function"]?["strict"] == nil)
+        let schema = try #require(tools[3][path: "function", "parameters", "properties"])
+        #expect(schema["message"]?["encrypted"] == nil && schema["encrypted"]?["type"]?.stringValue == "boolean")
+        #expect(sent["tool_choice"]?.stringValue == "auto")
+        let messages = sent["messages"]?.arrayValue ?? []
+        #expect(messages.map { $0["role"]?.stringValue ?? "" } == ["user", "assistant", "tool", "assistant", "tool"])
+        #expect(messages[1][path: "tool_calls"]?.arrayValue?.first?[path: "function", "name"]?.stringValue == "clock__sleep")
+        #expect(messages[3][path: "tool_calls"]?.arrayValue?.first?[path: "function", "name"]?.stringValue == "exec")
+    }
+
     @Test func streamsOtherProvidersAsResponsesEvents() async throws {
         let harness = Harness(twoProviders)
         let stream = [
@@ -962,6 +1106,22 @@ private let openAIHeaders = ["Authorization": "Bearer \(token)", "Content-Type":
         #expect(named.last?.json?[path: "response", "usage", "output_tokens"]?.intValue == 4)
     }
 
+    @Test func sendsEveryRequestToThePinnedModel() async throws {
+        // `/model/<model>/v1/…`, as Codex is pointed at SkyDock: its own model names don't matter.
+        let harness = Harness(twoProviders)
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completionJSON]))
+        let writer = await harness.call("POST", "/model/groq%2Fllama-x/v1/responses", body: #"{"model":"gpt-6.3-astra","input":"Hi"}"#,
+                                        headers: openAIHeaders)
+        #expect(writer.response?.status == 200 && writer.json?["object"]?.stringValue == "response")
+        let sent = try JSONParser.parse(String(decoding: try #require(harness.transport.requests.last).body, as: UTF8.self))
+        #expect(sent["model"]?.stringValue == "llama-x")
+        #expect(harness.records.value.last?.requestedModel == "groq/llama-x")
+        harness.transport.enqueue("api.openai.com", .answer(status: 200, chunks: [completionJSON]))
+        let chat = await harness.call("POST", "/model/skydock%2Ffast/v1/chat/completions", body: chatBody("anything"))
+        #expect(chat.response?.status == 200 && harness.transport.requests.last?.url.host == "api.openai.com")
+        #expect(await harness.call("GET", "/model/skydock%2Ffast/v1/models").response?.status == 200)
+    }
+
     @Test func refusesWhatItCantDo() async {
         let harness = Harness(twoProviders)
         let previous = await harness.call("POST", "/v1/responses", body: #"{"model":"openai/gpt-a","input":"Hi","previous_response_id":"resp_1"}"#,
@@ -972,5 +1132,237 @@ private let openAIHeaders = ["Authorization": "Bearer \(token)", "Content-Type":
                                       headers: openAIHeaders)
         #expect(file.response?.status == 400 && file.json?[path: "error", "message"]?.stringValue?.contains("OpenAI") == true)
         #expect(harness.transport.requests.isEmpty)
+    }
+}
+
+// MARK: - Gemini format (`/v1beta/models/<model>:generateContent`)
+
+private let geminiHeaders = ["x-goog-api-key": token, "Content-Type": "application/json"]
+
+private let withGoogle = GatewayConfig(enabled: true, providers: [
+    GatewayProvider(preset: GatewayPresets.preset("groq")!, models: ["llama-x"]),
+    GatewayProvider(preset: GatewayPresets.preset("google")!, models: ["gemini-x"]),
+    GatewayProvider(preset: GatewayPresets.preset("anthropic")!, models: ["claude-x"]),
+], routes: [
+    GatewayRoute(name: "smart", targets: [GatewayTarget(provider: "groq", model: "llama-x")]),
+])
+
+@Suite struct GatewayGeminiTests {
+    @Test func readsPathsAndBaseURLs() {
+        #expect(GatewayGemini.parse(path: "/v1beta/models/gemini-x:generateContent")
+                == .init(model: "gemini-x", operation: .generate))
+        #expect(GatewayGemini.parse(path: "/v1beta/models/gemini-x:streamGenerateContent")?.operation == .stream)
+        #expect(GatewayGemini.parse(path: "/v1/models/openrouter%2Fmeta%2Fllama:countTokens")
+                == .init(model: "openrouter/meta/llama", operation: .countTokens))
+        // A model named in the base URL takes every request, whatever model the path names.
+        let base = GatewayGemini.baseURL(origin: "http://127.0.0.1:4141", model: "skydock/smart")
+        #expect(base == "http://127.0.0.1:4141/model/skydock%2Fsmart")
+        #expect(GatewayGemini.parse(path: "/model/skydock%2Fsmart/v1beta/models/gemini-3.1-flash-lite:generateContent")
+                == .init(model: "skydock/smart", operation: .generate))
+        #expect(GatewayGemini.parse(path: "/model/x%3Afree/v1beta/models/m:streamGenerateContent")?.model == "x:free")
+        #expect(GatewayGemini.baseURL(origin: "http://127.0.0.1:4141", model: nil) == "http://127.0.0.1:4141")
+        #expect(GatewayGemini.parse(path: "/v1beta/models/gemini-x:embedContent") == nil)
+        #expect(GatewayGemini.parse(path: "/v1/chat/completions") == nil)
+    }
+
+    @Test func translatesRequests() throws {
+        let body = try JSONParser.parse(#"""
+        {"systemInstruction":{"parts":[{"text":"You are Gemini CLI."}]},
+         "contents":[
+           {"role":"user","parts":[{"text":"List files"},{"inlineData":{"mimeType":"image/png","data":"iVBOR"}}]},
+           {"role":"model","parts":[{"text":"Thinking…","thought":true},{"text":"Let me look."},
+                                    {"functionCall":{"name":"ls","args":{"path":"."}},"thoughtSignature":"sig-1"},
+                                    {"functionCall":{"name":"ls","args":{"path":"src"}}}]},
+           {"role":"user","parts":[{"functionResponse":{"name":"ls","response":{"output":"a.txt"}}},
+                                   {"functionResponse":{"name":"ls","response":{"files":["b.swift"]}}}]},
+           {"role":"user","parts":[{"text":"Thanks"}]}],
+         "tools":[{"functionDeclarations":[
+            {"name":"ls","description":"List","parametersJsonSchema":{"type":"object","properties":{"path":{"type":"string"}}}},
+            {"name":"grep","parameters":{"type":"OBJECT","properties":{"pattern":{"type":"STRING"}}}}]},
+           {"googleSearch":{}}],
+         "toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["ls"]}},
+         "generationConfig":{"temperature":0.2,"maxOutputTokens":800,"stopSequences":["END"],
+                             "responseMimeType":"application/json","responseJsonSchema":{"type":"object"}}}
+        """#)
+        let chat = try GatewayGemini.chatRequest(from: body, stream: true)
+        let messages = chat["messages"]?.arrayValue ?? []
+        #expect(messages.map { $0["role"]?.stringValue ?? "" } == ["system", "user", "assistant", "tool", "tool", "user"])
+        #expect(messages[0]["content"]?.stringValue == "You are Gemini CLI.")
+        #expect(messages[1]["content"]?.arrayValue?.last?[path: "image_url", "url"]?.stringValue == "data:image/png;base64,iVBOR")
+        #expect(messages[2]["content"]?.stringValue == "Let me look.")
+        let calls = messages[2]["tool_calls"]?.arrayValue ?? []
+        #expect(calls.count == 2 && calls[0][path: "function", "arguments"]?.stringValue == #"{"path":"."}"#)
+        #expect(calls[0][path: "extra_content", "google", "thought_signature"]?.stringValue == "sig-1")
+        // Results without ids answer the calls in order.
+        #expect(messages[3]["tool_call_id"] == calls[0]["id"] && messages[4]["tool_call_id"] == calls[1]["id"])
+        #expect(messages[3]["content"]?.stringValue == "a.txt" && messages[4]["content"]?.stringValue == #"{"files":["b.swift"]}"#)
+        let tools = chat["tools"]?.arrayValue ?? []
+        #expect(tools.compactMap { $0[path: "function", "name"]?.stringValue } == ["ls", "grep"])
+        #expect(tools[1][path: "function", "parameters", "properties", "pattern", "type"]?.stringValue == "string")
+        #expect(chat[path: "tool_choice", "function", "name"]?.stringValue == "ls")
+        #expect(chat["max_tokens"]?.intValue == 800 && chat["stream"]?.boolValue == true)
+        #expect(chat["stop"]?.arrayValue?.first?.stringValue == "END")
+        #expect(chat[path: "response_format", "type"]?.stringValue == "json_schema")
+        // Signatures go only to Google.
+        #expect(GatewayGemini.withoutSignatures(chat)["messages"]?.arrayValue?[2]["tool_calls"]?.arrayValue?
+            .allSatisfy { $0["extra_content"] == nil } == true)
+        #expect(throws: GatewayGemini.TranslationError.self) { try GatewayGemini.chatRequest(from: ["contents": []], stream: false) }
+
+        // Antigravity sends a tool's result in a model turn.
+        let antigravity = try GatewayGemini.chatRequest(from: try JSONParser.parse(#"""
+        {"contents":[{"role":"user","parts":[{"text":"Write a.txt"}]},
+                     {"role":"model","parts":[{"functionCall":{"id":"w1","name":"write_file","args":{}},"thoughtSignature":"s"}]},
+                     {"role":"model","parts":[{"functionResponse":{"id":"w1","name":"write_file","response":{"output":"ok"}}}]}]}
+        """#), stream: true)
+        let turns = antigravity["messages"]?.arrayValue ?? []
+        #expect(turns.map { $0["role"]?.stringValue ?? "" } == ["user", "assistant", "tool"])
+        #expect(turns[2]["tool_call_id"]?.stringValue == "w1" && turns[2]["content"]?.stringValue == "ok")
+        // Google gets a signature on every step's first call.
+        let signed = GatewayGemini.withSignatures(chat)["messages"]?.arrayValue?[2]["tool_calls"]?.arrayValue ?? []
+        #expect(signed.map { $0[path: "extra_content", "google", "thought_signature"]?.stringValue } == ["sig-1", nil])
+        let unsigned = GatewayGemini.withSignatures(GatewayGemini.withoutSignatures(chat))["messages"]?.arrayValue?[2]["tool_calls"]?
+            .arrayValue ?? []
+        #expect(unsigned.first?[path: "extra_content", "google", "thought_signature"]?.stringValue == "skip_thought_signature_validator")
+    }
+
+    @Test func answersInGeminiFormat() async throws {
+        let harness = Harness(withGoogle, keys: ["groq": "gsk", "google": "g-key", "anthropic": "sk-ant"])
+        let completion = #"{"id":"c","object":"chat.completion","model":"llama-x","choices":[{"index":0,"message":{"role":"assistant","content":"Reading.","tool_calls":[{"id":"call_7","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":6}}"#
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completion]))
+        let body = #"{"contents":[{"role":"user","parts":[{"text":"Read a.txt"}]}]}"#
+        // The base URL's model (a route) takes the request the CLI made for its own model.
+        let writer = await harness.call("POST", "/model/skydock%2Fsmart/v1beta/models/gemini-3.1-pro:generateContent",
+                                        body: body, headers: geminiHeaders)
+        #expect(writer.response?.status == 200)
+        let answer = try #require(writer.json)
+        let parts = answer[path: "candidates"]?.arrayValue?.first?[path: "content", "parts"]?.arrayValue ?? []
+        #expect(parts.first?["text"]?.stringValue == "Reading.")
+        #expect(parts.last?[path: "functionCall", "name"]?.stringValue == "read_file")
+        #expect(parts.last?[path: "functionCall", "args", "path"]?.stringValue == "a.txt")
+        #expect(parts.last?[path: "functionCall", "id"]?.stringValue == "call_7")
+        #expect(answer[path: "candidates"]?.arrayValue?.first?["finishReason"]?.stringValue == "STOP")
+        #expect(answer[path: "usageMetadata", "promptTokenCount"]?.intValue == 20)
+        #expect(answer[path: "usageMetadata", "totalTokenCount"]?.intValue == 26)
+        let sent = try JSONParser.parse(String(decoding: try #require(harness.transport.requests.first).body, as: UTF8.self))
+        #expect(sent["model"]?.stringValue == "llama-x" && sent["messages"]?.arrayValue?.first?["content"]?.stringValue == "Read a.txt")
+        #expect(harness.records.value.last?.requestedModel == "skydock/smart")
+
+        // Errors come back in Google's format, and the key can be a query item.
+        let wrong = await harness.call("POST", "/v1beta/models/gemini-x:generateContent", body: body,
+                                       headers: ["x-goog-api-key": "nope", "Content-Type": "application/json"])
+        #expect(wrong.response?.status == 401 && wrong.json?[path: "error", "status"]?.stringValue == "UNAUTHENTICATED")
+        let query = HTTPRequest(method: "POST", path: "/v1beta/models/nothing:generateContent", query: ["key": token],
+                                headers: ["Content-Type": "application/json"], body: Data(body.utf8))
+        let missing = RecordingWriter()
+        await harness.engine.respond(to: query, output: GatewayOutput(missing))
+        #expect(missing.response?.status == 404 && missing.json?[path: "error", "status"]?.stringValue == "NOT_FOUND")
+        let count = await harness.call("POST", "/v1beta/models/gemini-x:countTokens", body: body, headers: geminiHeaders)
+        #expect(count.response?.status == 200 && (count.json?["totalTokens"]?.intValue ?? 0) > 0)
+    }
+
+    @Test func streamsAndKeepsGooglesThoughtSignatures() async throws {
+        let harness = Harness(withGoogle, keys: ["groq": "gsk", "google": "g-key", "anthropic": "sk-ant"])
+        let stream = [
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Lo\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"oking.\"}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"ls\",\"arguments\":\"{\\\"path\\\":\"},\"extra_content\":{\"google\":{\"thought_signature\":\"sig-9\"}}}]}}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\".\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: {\"id\":\"c\",\"choices\":[],\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":8}}\n\n",
+            "data: [DONE]\n\n",
+        ]
+        harness.transport.enqueue("generativelanguage.googleapis.com", .answer(status: 200, chunks: stream))
+        let body = #"{"contents":[{"role":"user","parts":[{"text":"ls"}]},{"role":"model","parts":[{"functionCall":{"name":"ls","args":{}},"thoughtSignature":"sig-0"}]},{"role":"user","parts":[{"functionResponse":{"name":"ls","response":{"output":"x"}}}]}]}"#
+        let writer = await harness.call("POST", "/v1beta/models/gemini-x:streamGenerateContent", body: body, headers: geminiHeaders)
+        #expect(writer.streamStatus == 200 && !writer.streamed.contains("[DONE]"))
+        let answers = writer.events().json
+        let texts = answers.compactMap { $0[path: "candidates"]?.arrayValue?.first?[path: "content", "parts"]?.arrayValue?.first?["text"]?.stringValue }
+        #expect(texts.joined() == "Looking.")
+        let last = try #require(answers.last)
+        let call = try #require(last[path: "candidates"]?.arrayValue?.first?[path: "content", "parts"]?.arrayValue?.first)
+        #expect(call[path: "functionCall", "name"]?.stringValue == "ls" && call[path: "functionCall", "args", "path"]?.stringValue == ".")
+        #expect(call["thoughtSignature"]?.stringValue == "sig-9")
+        #expect(last[path: "candidates"]?.arrayValue?.first?["finishReason"]?.stringValue == "STOP")
+        #expect(last[path: "usageMetadata", "candidatesTokenCount"]?.intValue == 8)
+        // Google got the earlier signature back.
+        let sent = try JSONParser.parse(String(decoding: try #require(harness.transport.requests.first).body, as: UTF8.self))
+        #expect(sent["messages"]?.arrayValue?[1][path: "tool_calls"]?.arrayValue?.first?[path: "extra_content", "google", "thought_signature"]?
+            .stringValue == "sig-0")
+        #expect(sent["stream"]?.boolValue == true)
+
+        // Claude answers a Gemini client too, without Google's signatures.
+        let events = [
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg\",\"model\":\"claude-x\",\"usage\":{\"input_tokens\":11,\"output_tokens\":1}}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ]
+        harness.transport.enqueue("api.anthropic.com", .answer(status: 200, chunks: events))
+        let claude = await harness.call("POST", "/model/anthropic%2Fclaude-x/v1beta/models/gemini-x:streamGenerateContent",
+                                        body: body, headers: geminiHeaders)
+        let fromClaude = claude.events().json
+        #expect(fromClaude.compactMap { $0[path: "candidates"]?.arrayValue?.first?[path: "content", "parts"]?.arrayValue?.first?["text"]?.stringValue }
+            .joined() == "Hi")
+        #expect(fromClaude.last?[path: "usageMetadata", "candidatesTokenCount"]?.intValue == 4)
+        let toClaude = String(decoding: try #require(harness.transport.requests.last).body, as: UTF8.self)
+        #expect(!toClaude.contains("sig-0"))
+    }
+
+    /// Codex keeps only a call's id, so Google's thought signature rides in it and goes back to
+    /// Google with the call; a call that lost its signature gets Google's stand-in.
+    @Test func keepsGooglesSignaturesForCodex() async throws {
+        let harness = Harness(withGoogle, keys: ["groq": "gsk", "google": "g-key", "anthropic": "sk-ant"])
+        let completion = #"{"id":"c","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_g","type":"function","function":{"name":"wait","arguments":"{}"},"extra_content":{"google":{"thought_signature":"ab+c/d=="}}}]},"finish_reason":"tool_calls"}]}"#
+        harness.transport.enqueue("generativelanguage.googleapis.com", .answer(status: 200, chunks: [completion]))
+        let tools = #""tools":[{"type":"function","name":"wait","parameters":{"type":"object"}}]"#
+        let first = await harness.call("POST", "/v1/responses", body: #"{"model":"google/gemini-x",\#(tools),"input":"Wait"}"#,
+                                       headers: openAIHeaders)
+        let callID = try #require(first.json?["output"]?.arrayValue?.first?["call_id"]?.stringValue)
+        #expect(callID != "call_g" && callID.hasPrefix("call_g"))
+        #expect(GatewayGemini.splitCallID(callID) == ("call_g", "ab+c/d=="))
+
+        harness.transport.enqueue("generativelanguage.googleapis.com", .answer(status: 200, chunks: [completion]))
+        let history = #"""
+        {"model":"google/gemini-x",\#(tools),"input":[{"role":"user","content":"Wait"},
+          {"type":"function_call","call_id":"\#(callID)","name":"wait","arguments":"{}"},
+          {"type":"function_call_output","call_id":"\#(callID)","output":"ok"},
+          {"type":"function_call","call_id":"call_old","name":"wait","arguments":"{}"},
+          {"type":"function_call_output","call_id":"call_old","output":"ok"}]}
+        """#
+        _ = await harness.call("POST", "/v1/responses", body: history, headers: openAIHeaders)
+        let sent = try JSONParser.parse(String(decoding: try #require(harness.transport.requests.last).body, as: UTF8.self))
+        let messages = sent["messages"]?.arrayValue ?? []
+        let call = try #require(messages[1]["tool_calls"]?.arrayValue?.first)
+        #expect(call["id"]?.stringValue == "call_g")
+        #expect(call[path: "extra_content", "google", "thought_signature"]?.stringValue == "ab+c/d==")
+        #expect(messages[2]["tool_call_id"]?.stringValue == "call_g")
+        #expect(messages[3]["tool_calls"]?.arrayValue?.first?[path: "extra_content", "google", "thought_signature"]?.stringValue
+                == "skip_thought_signature_validator")
+
+        // Other providers get the calls without Google's signatures.
+        harness.transport.enqueue("api.groq.com", .answer(status: 200, chunks: [completion]))
+        _ = await harness.call("POST", "/v1/responses", body: history.replacingOccurrences(of: "google/gemini-x", with: "groq/llama-x"),
+                               headers: openAIHeaders)
+        let toGroq = String(decoding: try #require(harness.transport.requests.last).body, as: UTF8.self)
+        #expect(!toGroq.contains("thought_signature") && toGroq.contains(#""id":"call_g""#))
+    }
+
+    /// An answer that is only a tool call (Gemini CLI writing a file) sends nothing before its
+    /// last event, and is still an answer, not an empty one.
+    @Test func streamsAnAnswerThatIsOnlyAToolCall() async throws {
+        let harness = Harness(withGoogle, keys: ["groq": "gsk", "google": "g-key", "anthropic": "sk-ant"])
+        let stream = [
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"file_path\\\":\\\"a.txt\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n",
+            "data: [DONE]\n\n",
+        ]
+        harness.transport.enqueue("generativelanguage.googleapis.com", .answer(status: 200, chunks: stream))
+        let body = #"{"contents":[{"role":"user","parts":[{"text":"write a.txt"}]}]}"#
+        let writer = await harness.call("POST", "/v1beta/models/gemini-x:streamGenerateContent", body: body, headers: geminiHeaders)
+        #expect(writer.streamStatus == 200)
+        let answers = writer.events().json
+        #expect(answers.count == 1)
+        let call = try #require(answers.last?[path: "candidates"]?.arrayValue?.first?[path: "content", "parts"]?.arrayValue?.first)
+        #expect(call[path: "functionCall", "name"]?.stringValue == "write_file")
+        #expect(call[path: "functionCall", "args", "file_path"]?.stringValue == "a.txt")
+        #expect(harness.transport.requests.count == 1)
     }
 }

@@ -61,13 +61,16 @@ Click **Continue** to move on, or **Back** to change something. On the last step
 
 Start from one of three sets, then switch individual parts on or off:
 
-- **Everything**: every feature, ready to go.
-- **Developer**: everything except Notes and Mirror.
-- **Light**: the essentials (Now Playing & Calendar, File Shelf, Timers & Focus, Quick Actions,
-  Volume & Brightness, and Battery & Charging), lightest on battery.
+- **Essentials** (where a new install starts): Now Playing & Calendar, File Shelf, Clipboard
+  History, Timers & Focus, AI Agents, Volume & Brightness, and Battery & Charging. That's five
+  tabs: Home, Shelf, Clipboard, Timer and Agents.
+- **Developer**: adds Developer Tools, Quick Actions and System Monitor.
+- **Everything**: every feature, Notes and Mirror included.
+
+You can change this any time in **Settings → Features**.
 
 <p align="center">
-  <img src="images/tour-choose.png" width="560" alt="The Make SkyDock yours step, with the Everything, Developer and Light sets and a switch for each part of SkyDock">
+  <img src="images/tour-choose.png" width="560" alt="The Make SkyDock yours step, with the Essentials, Developer and Everything sets and a switch for each part of SkyDock">
 </p>
 
 Anything you switch off doesn't run at all: its tab leaves the island, and SkyDock stops the
@@ -137,7 +140,7 @@ System Settings and click **−**.
 
 ## Updating
 
-SkyDock checks for a new version once a day. You can turn this off in **Settings → General**.
+SkyDock checks for a new version once a day. You can turn this off in **Settings → About**.
 When one is available, the menu bar menu says **Update Available…** and **Settings → About**
 shows a **Download** button. SkyDock never downloads or installs anything by itself.
 
@@ -145,7 +148,7 @@ To update, download the new DMG and replace SkyDock in Applications. Your settin
 history, shelf and notes stay as they are.
 
 After an update, macOS may ask you to allow SkyDock's permissions again, because each free
-build counts as a new app. Open **Settings → Permissions** and allow the ones you use. If
+build counts as a new app. Open **Settings → Privacy & Data** and allow the ones you use. If
 System Settings still shows SkyDock switched on but a feature doesn't work, turn SkyDock off and
 on again there. [More in Permissions](permissions.md#switched-on-but-skydock-still-asks).
 

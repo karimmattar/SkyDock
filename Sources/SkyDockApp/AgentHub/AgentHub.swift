@@ -68,6 +68,8 @@ final class AgentHub: ObservableObject {
     @Published private(set) var chats: [ChatSession] = []
     @Published private(set) var pending: [PermissionRequest] = []
     @Published private(set) var providers: [ProviderStatus] = []
+    /// Each agent's saved settings: its sign-in for chats and automations, its default model.
+    @Published private(set) var agentSettings: [AgentProvider: ProviderSettings] = [:]
     /// SkyDock installs and updates the agents' adapters by itself (Settings → AI → Agents).
     @Published private(set) var autoInstallAdapters = true
     @Published private(set) var automations: [HubAutomation] = []
@@ -328,6 +330,41 @@ final class AgentHub: ObservableObject {
             guard let self, case let .success(value) = result else { return }
             self.providers = (try? value["providers"]?.decode([ProviderStatus].self)) ?? []
             self.autoInstallAdapters = value["autoInstall"]?.boolValue ?? true
+        }
+        call(DaemonMethod.providersSettings) { [weak self] result in
+            guard let self, case let .success(value) = result else { return }
+            let list = (try? value["settings"]?.decode([ProviderSettings].self)) ?? []
+            self.agentSettings = Dictionary(list.map { ($0.provider, $0) }, uniquingKeysWith: { _, last in last })
+        }
+    }
+
+    /// An agent's settings as saved, or the defaults.
+    func settings(for provider: AgentProvider) -> ProviderSettings {
+        agentSettings[provider] ?? ProviderSettings(provider: provider)
+    }
+
+    /// True when the agent's chats send every request to one of SkyDock's models, so its own
+    /// model list doesn't apply.
+    func usesPinnedSkyDockModel(_ provider: AgentProvider) -> Bool {
+        let settings = settings(for: provider)
+        return settings.chatAuth == .gateway
+            && (settings.gatewayModel != nil || ProviderCatalog.profile(for: provider).defaultGatewayModel != nil)
+    }
+
+    /// What an agent's chats run on, in a few words: "SkyDock's models (smart)", "Claude's sign-in".
+    func chatModelsSummary(for provider: AgentProvider) -> String {
+        let settings = settings(for: provider)
+        let profile = ProviderCatalog.profile(for: provider)
+        let hasKey = providers.first { $0.provider == provider }?.hasAPIKey == true
+        switch settings.chatAuth {
+        case .gateway:
+            if let model = settings.gatewayModel ?? profile.defaultGatewayModel {
+                return "SkyDock's models (\(GatewayChat.label(forModel: model)))"
+            }
+            return "SkyDock's models (\(provider.agentName)'s own)"
+        case .subscription: return "\(provider.agentName)'s own sign-in"
+        case .apiKey: return "Your \(provider.displayName) API key"
+        case .auto: return hasKey ? "Your \(provider.displayName) API key" : "\(provider.agentName)'s own sign-in"
         }
     }
 

@@ -70,7 +70,15 @@ public enum GatewayPresets {
     /// The default model to start with, for presets whose own list doesn't begin with a good
     /// one. OpenRouter lists its newest model first (whatever came out this week, often paid);
     /// its Auto router is a stable name that picks a capable model for each prompt.
-    public static let suggestedDefaults: [String: String] = ["openrouter": "openrouter/auto"]
+    /// Google's list starts with speech models; its `-latest` alias follows its current Flash.
+    public static let suggestedDefaults: [String: String] = ["openrouter": "openrouter/auto", "google": "gemini-flash-latest"]
+
+    /// True for a Google model that can't chat (speech, embeddings, images, video, music), which
+    /// Google lists with the rest.
+    public static func isGoogleNonChatModel(_ id: String) -> Bool {
+        let lower = id.lowercased()
+        return ["-tts", "embedding", "imagen", "veo-", "aqa", "native-audio", "lyria", "-image"].contains { lower.contains($0) }
+    }
 }
 
 /// Limits the person sets for a provider, usually a little under the provider's own. A
@@ -184,9 +192,10 @@ public struct GatewayProvider: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// A 429 pauses only the model that got it, not the whole provider. OpenRouter stands in
-    /// front of many companies and rate-limits its free models one by one, so one busy model
-    /// says nothing about the others (paid ones included).
-    public var rateLimitsPerModel: Bool { preset == "openrouter" }
+    /// front of many companies and rate-limits its free models one by one, and Google limits
+    /// each Gemini model on its own, so one busy model says nothing about the others: a route
+    /// from Gemini Flash to Flash Lite still reaches Flash Lite.
+    public var rateLimitsPerModel: Bool { preset == "openrouter" || preset == "google" }
 
     public func price(for model: String) -> GatewayModelPrice? { prices[model] }
 

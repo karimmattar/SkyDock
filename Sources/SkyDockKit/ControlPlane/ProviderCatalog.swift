@@ -47,14 +47,52 @@ public struct ProviderProfile: Sendable {
     }
 
     /// True when the agent can run through SkyDock's gateway: Claude Code speaks Anthropic's
-    /// Messages API and Codex the Responses API, which the gateway serves.
-    public var supportsGateway: Bool { provider == .claude || provider == .gpt }
+    /// Messages API, Codex the Responses API, and Gemini CLI and Antigravity Google's Gemini API,
+    /// all of which the gateway serves.
+    public var supportsGateway: Bool { true }
+
+    /// The gateway model the agent uses when none is picked: Claude Code's and Codex's own model
+    /// names go to the providers that list them, but Gemini CLI and Antigravity also call
+    /// internal models of their own (`…-customtools`, small helpers) that no provider lists, so
+    /// they go to Auto.
+    public var defaultGatewayModel: String? {
+        switch provider {
+        case .claude, .gpt: return nil
+        case .gemini, .antigravity: return GatewayChat.defaultModel
+        }
+    }
+
+    /// The name of the "no gateway model picked" choice in menus.
+    public var ownGatewayModelsTitle: String {
+        defaultGatewayModel == nil ? "\(provider.agentName)'s own models" : "Auto (each provider's default model)"
+    }
 
     /// What the agent needs to send its model requests to SkyDock's gateway.
     public struct GatewayLaunch: Equatable, Sendable {
         public var environment: [String: String]
         /// Added to the agent's command.
         public var arguments: [String]
+        /// The key the agent signs in with (Gemini CLI and Antigravity take the gateway's token
+        /// as their Gemini API key).
+        public var apiKey: String?
+        /// The ACP `authenticate` request to send straight after the handshake, when the agent
+        /// offers its method: Codex's `gateway` sign-in, Gemini CLI's API key (so neither falls
+        /// back to a sign-in of its own). Agents that don't offer it rely on the rest.
+        public var signIn: JSONValue?
+        /// Antigravity's settings for these runs: a settings file of its own, in
+        /// `~/.gemini/antigravity-cli/<antigravitySettingsFolder>/`.
+        public var writesAntigravitySettings = false
+    }
+
+    /// The folder (under Antigravity's own) whose settings Antigravity reads when it runs on
+    /// SkyDock's models (`agy acp --cli_dir_name <folder>`). Its conversations stay shared.
+    public static let antigravitySettingsFolder = "skydock-models"
+
+    /// Antigravity's settings for runs on SkyDock's models: the person's own settings, with the
+    /// Gemini API (and so `GOOGLE_GEMINI_BASE_URL`) as its model provider.
+    public static func antigravitySettings(from own: JSONValue?) -> JSONValue {
+        let base = own?.objectValue != nil ? own! : [:]
+        return base.setting("modelProvider", to: "gemini")
     }
 
     /// The environment variable Codex reads the gateway key from.
@@ -78,19 +116,34 @@ public struct ProviderProfile: Sendable {
         case .gpt:
             // codex-acp takes Codex's `-c key=value` settings (values in TOML): a model provider
             // for the gateway, which speaks the Responses API.
+            // The base URL names the model: Codex asks for its own model names whatever it's told.
             func toml(_ text: String) -> String { JSONValue.string(text).compactText }
-            var settings = [
+            let base = GatewayRouter.baseURL(origin: origin, model: model) + "/v1"
+            let settings = [
                 "model_provider=\(toml("skydock"))",
                 "model_providers.skydock.name=\(toml("SkyDock gateway"))",
-                "model_providers.skydock.base_url=\(toml(origin + "/v1"))",
+                "model_providers.skydock.base_url=\(toml(base))",
                 "model_providers.skydock.env_key=\(toml(Self.codexGatewayKeyVariable))",
                 "model_providers.skydock.wire_api=\(toml("responses"))",
             ]
-            if let model { settings.append("model=\(toml(model))") }
+            // codex-acp 2.15 asks for a ChatGPT or API key sign-in unless it's signed in to a gateway.
+            let signIn: JSONValue = ["methodId": "gateway", "_meta": ["gateway": [
+                "baseUrl": .string(base), "providerName": "SkyDock", "headers": ["Authorization": .string("Bearer \(token)")],
+            ]]]
             return GatewayLaunch(environment: [Self.codexGatewayKeyVariable: token],
-                                 arguments: settings.flatMap { ["-c", $0] })
+                                 arguments: settings.flatMap { ["-c", $0] }, signIn: signIn)
         case .gemini, .antigravity:
-            return nil
+            // Both read `GOOGLE_GEMINI_BASE_URL` and sign in with a Gemini API key (SkyDock's
+            // token). The base URL names the model, so their internal models go there too.
+            let env = ["GOOGLE_GEMINI_BASE_URL": GatewayRouter.baseURL(origin: origin, model: model ?? defaultGatewayModel),
+                       "GEMINI_API_KEY": token, "GOOGLE_CLOUD_PROJECT": "", "GOOGLE_GENAI_USE_VERTEXAI": "false"]
+            if provider == .antigravity {
+                // `agy acp` reads its settings from the folder `--cli_dir_name` names.
+                return GatewayLaunch(environment: env, arguments: ["--cli_dir_name", Self.antigravitySettingsFolder],
+                                     apiKey: token, writesAntigravitySettings: true)
+            }
+            return GatewayLaunch(environment: env, arguments: [], apiKey: token,
+                                 signIn: authenticateParams(methodID: "gemini-api-key", apiKey: token))
         }
     }
 

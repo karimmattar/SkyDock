@@ -444,6 +444,13 @@ public final class AgentProcess: @unchecked Sendable {
         return String(decoding: stderrBuffer, as: UTF8.self)
     }
 
+    /// How the process ended, or nil while it runs.
+    public var exitedStatus: Int32? {
+        lock.lock()
+        defer { lock.unlock() }
+        return exitStatus
+    }
+
     /// Asks the whole process group to stop, then kills it after `grace` seconds.
     public func terminate(grace: TimeInterval = 3) {
         guard isRunning else { return }

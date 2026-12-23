@@ -93,8 +93,11 @@ final class ACPConnection: @unchecked Sendable {
     var isAlive: Bool { process.isRunning && !peer.isClosed }
 
     /// Starts the agent and completes the ACP handshake.
+    /// With `signIn` (an `authenticate` request), signs in straight after the handshake when the
+    /// agent offers that method: on SkyDock's models, Codex and Gemini CLI must not fall back to
+    /// a sign-in of their own.
     static func launch(provider: AgentProvider, workspace: String, command: [String], environment: [String: String],
-                       apiKey: String?, delegate: ACPConnectionDelegate?) async throws -> ACPConnection {
+                       apiKey: String?, signIn: JSONValue? = nil, delegate: ACPConnectionDelegate?) async throws -> ACPConnection {
         let process: AgentProcess
         do {
             process = try AgentProcess.spawn(command, environment: environment, cwd: workspace)
@@ -111,7 +114,6 @@ final class ACPConnection: @unchecked Sendable {
             let result = try await peer.call(ACP.Method.initialize, params: ACP.initializeParams(version: SkyDockInfo.version),
                                              timeout: 45)
             connection.info = ACP.AgentInfo(initializeResult: result)
-            return connection
         } catch {
             // Give stderr a moment to arrive if the agent quit straight away.
             try? await Task.sleep(nanoseconds: 300_000_000)
@@ -121,6 +123,16 @@ final class ACPConnection: @unchecked Sendable {
             let detail = stderr.split(separator: "\n").suffix(3).joined(separator: " ").trimmingCharacters(in: .whitespaces)
             throw AgentError.startFailed("\(provider.agentName) didn't start: \(detail.isEmpty ? "\(error)" : detail)")
         }
+        if let signIn, let methodID = signIn["methodId"]?.stringValue,
+           connection.info.authMethods.contains(where: { $0.id == methodID }) {
+            do {
+                _ = try await peer.call(ACP.Method.authenticate, params: signIn, timeout: 60)
+            } catch {
+                process.terminate(grace: 1)
+                throw AgentError.needsSignIn(provider: provider, hint: "\(provider.agentName) didn't accept SkyDock's models: \(error)")
+            }
+        }
+        return connection
     }
 
     private func installHandlers() {
@@ -473,12 +485,14 @@ final class ProcessPool: @unchecked Sendable {
             let task = Task<ACPConnection, Error> {
                 do {
                     return try await ACPConnection.launch(provider: provider, workspace: workspace, command: spec.command,
-                                                          environment: spec.environment, apiKey: spec.apiKey, delegate: delegate)
+                                                          environment: spec.environment, apiKey: spec.apiKey, signIn: spec.signIn,
+                                                          delegate: delegate)
                 } catch AgentError.unknownFlag(let stderr) {
                     // An older CLI that doesn't know the flag: try its earlier name.
                     guard let legacy = spec.legacy else { throw AgentError.startFailed(stderr) }
                     return try await ACPConnection.launch(provider: provider, workspace: workspace, command: legacy,
-                                                          environment: spec.environment, apiKey: spec.apiKey, delegate: delegate)
+                                                          environment: spec.environment, apiKey: spec.apiKey, signIn: spec.signIn,
+                                                          delegate: delegate)
                 }
             }
             self.launching[key] = task

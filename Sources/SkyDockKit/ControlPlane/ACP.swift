@@ -40,6 +40,9 @@ public enum ACP {
             "clientCapabilities": [
                 "fs": ["readTextFile": true, "writeTextFile": true],
                 "terminal": false,
+                // SkyDock can sign an agent in to a model gateway (its own): Codex then offers
+                // its `gateway` sign-in method.
+                "auth": ["_meta": ["gateway": true]],
             ],
             "clientInfo": ["name": "skydock", "title": "SkyDock", "version": .string(version)],
         ]

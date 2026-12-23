@@ -137,15 +137,32 @@ import FoundationNetworking   // URLSession lives here on Linux
         let codex = try #require(ProviderCatalog.profile(for: .gpt)
             .gatewayLaunch(origin: "http://127.0.0.1:4141", token: "t", model: "skydock/fast"))
         #expect(codex.environment == [ProviderProfile.codexGatewayKeyVariable: "t"])
+        // The base URL names the model (Codex asks for its own names); Codex signs in to it as a gateway.
         #expect(codex.arguments == [
             "-c", #"model_provider="skydock""#, "-c", #"model_providers.skydock.name="SkyDock gateway""#,
-            "-c", #"model_providers.skydock.base_url="http://127.0.0.1:4141/v1""#,
+            "-c", #"model_providers.skydock.base_url="http://127.0.0.1:4141/model/skydock%2Ffast/v1""#,
             "-c", #"model_providers.skydock.env_key="SKYDOCK_GATEWAY_KEY""#,
-            "-c", #"model_providers.skydock.wire_api="responses""#, "-c", #"model="skydock/fast""#,
+            "-c", #"model_providers.skydock.wire_api="responses""#,
         ])
-        #expect(ProviderCatalog.profile(for: .gemini).gatewayLaunch(origin: "o", token: "t", model: nil) == nil)
-        #expect(AuthSource.options(for: .claude).contains(.gateway) && AuthSource.options(for: .gpt).contains(.gateway))
-        #expect(!AuthSource.options(for: .gemini).contains(.gateway))
+        #expect(codex.signIn?["methodId"]?.stringValue == "gateway")
+        #expect(codex.signIn?[path: "_meta", "gateway", "baseUrl"]?.stringValue == "http://127.0.0.1:4141/model/skydock%2Ffast/v1")
+        #expect(codex.signIn?[path: "_meta", "gateway", "headers", "Authorization"]?.stringValue == "Bearer t")
+        #expect(ACP.initializeParams(version: "1")[path: "clientCapabilities", "auth", "_meta", "gateway"]?.boolValue == true)
+        // Gemini CLI and Antigravity speak the Gemini API: the base URL names the model (Auto when
+        // none is picked, since they also call internal models), and the token is their key.
+        let gemini = try #require(ProviderCatalog.profile(for: .gemini).gatewayLaunch(origin: "http://127.0.0.1:4141", token: "t", model: nil))
+        #expect(gemini.environment["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:4141/model/skydock%2Fauto")
+        #expect(gemini.environment["GEMINI_API_KEY"] == "t" && gemini.apiKey == "t" && gemini.arguments.isEmpty)
+        #expect(gemini.signIn?["methodId"]?.stringValue == "gemini-api-key" && gemini.signIn?[path: "_meta", "api-key"]?.stringValue == "t")
+        let agy = try #require(ProviderCatalog.profile(for: .antigravity).gatewayLaunch(origin: "o", token: "t", model: "skydock/smart"))
+        #expect(agy.environment["GOOGLE_GEMINI_BASE_URL"] == "o/model/skydock%2Fsmart")
+        #expect(agy.arguments == ["--cli_dir_name", "skydock-models"] && agy.writesAntigravitySettings)
+        let settings = ProviderProfile.antigravitySettings(from: try JSONParser.parse(#"{"trustedWorkspaces":["/w"]}"#))
+        #expect(settings["modelProvider"]?.stringValue == "gemini" && settings["trustedWorkspaces"]?.arrayValue?.count == 1)
+        #expect(ProviderProfile.antigravitySettings(from: nil) == ["modelProvider": "gemini"])
+        #expect(AgentProvider.allCases.allSatisfy { AuthSource.options(for: $0).contains(.gateway) })
+        #expect(ProviderCatalog.profile(for: .claude).ownGatewayModelsTitle == "Claude Agent's own models")
+        #expect(ProviderCatalog.profile(for: .gemini).ownGatewayModelsTitle.hasPrefix("Auto"))
         // Settings saved before the gateway decode without a gateway model.
         let old = try JSONParser.parse(#"{"provider":"claude","chatAuth":"auto","automationAuth":"api_key"}"#).decode(ProviderSettings.self)
         #expect(old.gatewayModel == nil && !old.usesGateway)

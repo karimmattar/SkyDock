@@ -11,6 +11,27 @@ import Foundation
 public enum GatewayRouter {
     public static let prefix = "skydock/"
 
+    /// A path that starts `/model/<model>` (the model percent-encoded) sends every request
+    /// through it to that model, whatever model the request names. Agents that ask for models of
+    /// their own (Codex, Gemini CLI, Antigravity) are pointed at SkyDock this way.
+    static let pinnedPrefix = "/model/"
+
+    /// The base URL that sends every request to `model` (or as asked, without one).
+    public static func baseURL(origin: String, model: String?) -> String {
+        guard let model, !model.isEmpty else { return origin }
+        let encoded = model.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? model
+        return origin + pinnedPrefix + encoded
+    }
+
+    /// The pinned model and the rest of the path, for a path that starts `/model/<model>/`.
+    public static func pinnedModel(in path: String) -> (model: String, rest: String)? {
+        guard path.hasPrefix(pinnedPrefix) else { return nil }
+        let tail = path.dropFirst(pinnedPrefix.count)
+        guard let slash = tail.firstIndex(of: "/"),
+              let model = String(tail[..<slash]).removingPercentEncoding, !model.isEmpty else { return nil }
+        return (model, String(tail[slash...]))
+    }
+
     public struct NotFound: Error, Equatable, CustomStringConvertible {
         public let model: String
         public var description: String { "No provider is set up for “\(model)”." }

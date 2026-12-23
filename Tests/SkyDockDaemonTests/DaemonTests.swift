@@ -627,6 +627,25 @@ struct AutomationTests {
         #expect(try await test.events(retired).contains { $0.kind == .info && ($0.text ?? "").contains("retired-model") })
     }
 
+    @Test func aNewSignInRestartsIdleAgents() async throws {
+        let test = try TestDaemon()
+        let id = try await test.createChat("hello")
+        _ = try await test.wait(id)
+        #expect(await DaemonQueue.run { test.daemon.pool.count } == 1)
+        // A default model doesn't change how the agent starts: it keeps running.
+        try await test.call(DaemonMethod.providersSetSettings, ["settings": ["provider": "claude", "defaultModel": "mock-small"]])
+        #expect(await DaemonQueue.run { test.daemon.pool.count } == 1)
+        // A new sign-in does: the idle agent stops, and the chat carries on with a new one.
+        try await test.call(DaemonMethod.providersSetSettings,
+                            ["settings": ["provider": "claude", "defaultModel": "mock-small", "chatAuth": "subscription"]])
+        #expect(await DaemonQueue.run { test.daemon.pool.count } == 0)
+        try await test.call(DaemonMethod.sessionsPrompt, ["id": .string(id), "text": "again"])
+        // The mock agent forgets its sessions when it stops, so SkyDock brings the chat so far.
+        let answer = try await test.wait(id)["answer"]?.stringValue ?? ""
+        #expect(answer.contains("Assistant: Echo: hello") && answer.hasSuffix("again"))
+        #expect(await DaemonQueue.run { test.daemon.pool.count } == 1)
+    }
+
     @Test func installsAndRunsSkyDocksAdapter() async throws {
         // A manifest pinning a version, and a stand-in for Node.js and npm: `node --version`
         // answers, `node npm-cli.js ci` lays out the package (or fails on request), and running

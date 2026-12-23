@@ -55,12 +55,29 @@ struct GatewayDaemonTests {
         let codex = try await DaemonQueue.run { try test.daemon.launchSpec(for: .gpt, purpose: .chat) }
         #expect(codex.command.contains(#"model_providers.skydock.base_url="http://127.0.0.1:\#(port)/v1""#))
         #expect(codex.environment[ProviderProfile.codexGatewayKeyVariable] == token && codex.apiKey == nil)
+        #expect(codex.signIn?["methodId"]?.stringValue == "gateway")
 
-        // Only agents that can use the gateway may be set to.
-        await #expect(throws: (any Error).self) {
-            try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
-                provider: .gemini, chatAuth: .gateway))])
-        }
+        // Gemini CLI signs in with the token as its Gemini key, straight away.
+        try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
+            provider: .gemini, chatAuth: .gateway, gatewayModel: "skydock/smart"))])
+        let gemini = try await DaemonQueue.run { try test.daemon.launchSpec(for: .gemini, purpose: .chat) }
+        #expect(gemini.apiKey == token && gemini.signIn?["methodId"]?.stringValue == "gemini-api-key")
+        #expect(gemini.environment["GEMINI_API_KEY"] == token)
+        #expect(gemini.environment["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:\(port)/model/skydock%2Fsmart")
+
+        // Antigravity reads a settings folder of SkyDock's: the person's own settings, on the Gemini API.
+        let home = test.daemon.options.home
+        let own = home + "/.gemini/antigravity-cli"
+        try FileManager.default.createDirectory(atPath: own, withIntermediateDirectories: true)
+        try Data(#"{"trustedWorkspaces":["/w"]}"#.utf8).write(to: URL(fileURLWithPath: own + "/settings.json"))
+        try await test.call(DaemonMethod.providersSetSettings, ["settings": try JSONValue(encoding: ProviderSettings(
+            provider: .antigravity, chatAuth: .gateway))])
+        let agy = try await DaemonQueue.run { try test.daemon.launchSpec(for: .antigravity, purpose: .chat) }
+        #expect(agy.command.suffix(2) == ["--cli_dir_name", "skydock-models"] && agy.signIn == nil)
+        #expect(agy.environment["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:\(port)/model/skydock%2Fauto")
+        let written = try JSONParser.parse(try String(contentsOfFile: own + "/skydock-models/settings.json", encoding: .utf8))
+        #expect(written["modelProvider"]?.stringValue == "gemini" && written["trustedWorkspaces"] != nil)
+        #expect(try String(contentsOfFile: own + "/settings.json", encoding: .utf8) == #"{"trustedWorkspaces":["/w"]}"#)
     }
 
     @Test func servesTheGatewayAndKeepsOnlyMetadata() async throws {
@@ -374,4 +391,18 @@ struct GatewayDaemonTests {
         try await test.call(DaemonMethod.sessionsDelete, ["id": .string(chat.id)])
         #expect(try await test.eventually { test.daemon.chatTools.openChats.isEmpty })
     }
+}
+
+/// A server command that isn't an MCP server (a shell command that prints and exits).
+@Test func aCommandThatIsntAnMCPServerSaysSo() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+    try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: home) }
+    let service = ChatToolService(transport: URLSessionGatewayTransport(), home: home) { ["PATH": "/usr/bin:/bin"] }
+    service.resolve = { _ in [.stdio(name: "pwd", command: "/bin/pwd", args: [], env: [])] }
+    let chat = ChatSession(title: "t", provider: .claude, transport: .llm, workspacePath: "", mcpProfileID: "p")
+    let box = try #require(await service.toolbox(for: chat)?.box)
+    defer { service.close(chatID: chat.id) }
+    #expect(box.tools.isEmpty)
+    #expect(box.problems == ["The MCP server “pwd” didn't start, so its tools were left out: \(ChatToolService.quitMessage(0))"])
 }

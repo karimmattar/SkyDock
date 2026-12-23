@@ -81,7 +81,7 @@ too.
 | Approve what an agent wants to do without switching apps | [Agent Hub → Approvals](agent-hub.md#approvals-in-the-notch) |
 | Have an agent review my code every evening | [Agent Hub → Automations](agent-hub.md#automations) |
 | Ask a model about text I selected, from any app | [Agent Hub → Quick Ask](agent-hub.md#quick-ask-from-any-app) |
-| Use all my AI providers from Claude Code or Codex with one key | [LLM Gateway](gateway.md#claude-code-codex-and-other-apps) |
+| Use all my AI providers from Claude Code, Codex or Gemini CLI with one key | [LLM Gateway](gateway.md#claude-code-codex-gemini-cli-and-other-apps) |
 | See what my AI providers cost this week | [LLM Gateway → Usage](gateway.md#usage) |
 | Open apps and run Mac commands from the keyboard | [Command Bar](command-bar.md) |
 | Copy text out of a picture or a video call | [Command Bar → Screen tools](command-bar.md#screen-tools) |

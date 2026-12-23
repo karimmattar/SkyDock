@@ -56,6 +56,8 @@ public enum Uninstaller {
             (.windowState, library + "/Saved Application State/" + bundleIdentifier + ".savedState"),
             (.webData, library + "/WebKit/" + bundleIdentifier),
             (.agentHub, home + "/" + SkyDockHome.directoryName),
+            // Antigravity's settings for runs on SkyDock's models (its own settings stay).
+            (.agentHub, home + "/.gemini/antigravity-cli/" + ProviderProfile.antigravitySettingsFolder),
         ]
     }
 

@@ -161,6 +161,7 @@ struct HubWindowView: View {
                 model.newChat = nil
                 if let created { model.selectedChatID = created.id }
             }
+            .environmentObject(services)
         }
     }
 

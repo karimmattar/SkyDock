@@ -149,6 +149,12 @@ final class ChatToolService: @unchecked Sendable {
         }.joined(separator: "\n")
     }
 
+    /// Why a server that quit without saying anything left no tools.
+    static func quitMessage(_ status: Int32) -> String {
+        "it quit before answering (exit status \(status)). The command must start an MCP server, "
+            + "for example: npx -y @modelcontextprotocol/server-filesystem ~/Projects"
+    }
+
     static func describe(_ error: Error) -> String {
         if let error = error as? JSONRPCError { return error.message }
         if let error = error as? AgentProcess.SpawnError { return error.message }
@@ -186,6 +192,11 @@ final class ChatToolService: @unchecked Sendable {
                 let tail = process.stderrTail.split(separator: "\n").suffix(2).joined(separator: " ")
                     .trimmingCharacters(in: .whitespaces)
                 if !tail.isEmpty { throw JSONRPCError(code: JSONRPCError.internalErrorCode, message: Format.summarize(tail, limit: 240)) }
+                // It quit without a word: most likely the command isn't an MCP server at all
+                // (a shell command such as pwd prints its answer and exits).
+                if let status = process.exitedStatus {
+                    throw JSONRPCError(code: JSONRPCError.internalErrorCode, message: Self.quitMessage(status))
+                }
             }
             throw error
         }

@@ -175,7 +175,11 @@ func cmdAuth(_ a: Arguments) {
     if let model = a.options["model"] { settings.gatewayModel = model.isEmpty ? nil : model }
     guard let json = try? JSONValue(encoding: settings) else { fail("couldn't encode the settings") }
     _ = hubCall(DaemonMethod.providersSetSettings, ["settings": json])
-    var line = "\(provider.displayName) \(a.positional[2]) now sign in with: \(source.title.lowercased())"
-    if source == .gateway { line += settings.gatewayModel.map { ", model \($0)" } ?? ", with \(provider.agentName)'s own model names" }
+    var line = "\(provider.displayName) \(a.positional[2]) now sign in with: \(source.title)"
+    if source == .gateway {
+        let profile = ProviderCatalog.profile(for: provider)
+        line += settings.gatewayModel.map { ", model \($0)" }
+            ?? profile.defaultGatewayModel.map { ", model \($0)" } ?? ", with \(provider.agentName)'s own model names"
+    }
     printOut(line + ".")
 }

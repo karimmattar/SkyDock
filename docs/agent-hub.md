@@ -86,13 +86,13 @@ beside it. Terminal opens with the agent's own sign-in (`claude /login`, `codex 
 ### Subscription or API key
 
 Have both a plan (your Claude, ChatGPT or Google sign-in) and an API key? Once a key is saved,
-two menus appear under that agent (Claude and Codex always have them, for the gateway):
+two menus appear under that agent (every agent has them, for SkyDock's models):
 
 | Menu | Choose |
 |---|---|
-| **Chats sign in with** | **API key if saved, else my sign-in** (the default), **My subscription sign-in**, **API key**, or for Claude and Codex **SkyDock gateway** |
+| **Chats sign in with** | **API key if saved, else my sign-in** (the default), **My subscription sign-in**, **API key**, or **SkyDock's models** |
 | **Automations sign in with** | The same choices, for runs nobody watches |
-| **Gateway model** | With the gateway: where the agent's model requests go, such as `skydock/smart`; or the agent's own models |
+| **SkyDock model** | With **SkyDock's models**: where the agent's model requests go, such as `skydock/smart`; or the agent's own models |
 
 For example, keep your chats on your plan and bill automations to the API key. With **My
 subscription sign-in**, SkyDock doesn't pass the key, and also removes provider keys set in
@@ -100,13 +100,20 @@ your shell (such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), so the agent can't
 one. With **API key**, nothing runs until a key is saved. From Terminal:
 `skydock providers auth claude automations api-key`.
 
-With **SkyDock gateway**, Claude Code or Codex sends its model requests to your
-[LLM Gateway](gateway.md#claude-code-codex-and-other-apps) instead, so its chats use your
-routes, fallback, limits and usage log, and can run on any provider you added. Turn on the
-gateway's address first. Pick a **Gateway model** (a route such as `skydock/smart`) to send
-everything there, or leave the agent's own models, which go to the gateway providers that list
-them (a model you pick in a chat still wins for that chat). From Terminal:
-`skydock providers auth codex chats gateway --model skydock/smart`.
+With **SkyDock's models**, the agent (Claude Code, Codex, Gemini CLI or Antigravity) sends its
+model requests to your [LLM Gateway](gateway.md#claude-code-codex-gemini-cli-and-other-apps)
+instead, so its chats use your routes, fallback, limits and usage log, and can run on any
+provider you added. Turn on **Share with apps on this Mac** in **Settings → AI → Models** first.
+Pick a **SkyDock model** (a route such as `skydock/smart`) to send everything there. Left
+alone, Claude Code's and Codex's own models go to the providers that list them (a model you pick
+in a chat still wins for that chat), and Gemini CLI and Antigravity use **Auto**, since they
+also call internal models no provider lists. For Antigravity, SkyDock passes a copy of your
+Antigravity settings with the Gemini API as its provider (in
+`~/.gemini/antigravity-cli/skydock-models/`); your own settings file isn't changed. From
+Terminal: `skydock providers auth gemini chats gateway --model skydock/smart`.
+
+The New Chat sheet shows what the agent runs on (**Runs on**), so there's nothing to choose
+again for each chat.
 
 ## Chats
 
@@ -122,7 +129,9 @@ first chip under the box, and press **↵**.
   uses the providers, keys, routes and limits in **Settings → AI → Models**, whether or not the
   gateway's own address is switched on. Attach images or text files to ask about them. These
   chats are listed under **No folder**. By default they have no tools; to give one tools, see
-  [Tools in chats with a model](#tools-in-chats-with-a-model).
+  [Tools in chats with a model](#tools-in-chats-with-a-model). The folder chip reads **No
+  folder**: choosing a folder from it switches to an agent (the folder's project's agent, or the
+  one you last used in a folder), since a model can't work in a folder.
 - **An agent** (Claude, GPT, Gemini or Antigravity): it works in the folder the second chip
   shows, and asks before it edits files or runs commands. **More Options…** in the first
   chip opens the full New Chat sheet below.
@@ -131,7 +140,7 @@ first chip under the box, and press **↵**.
 
 The full sheet:
 
-<p align="center"><img src="images/agents-new-chat.png" width="460" alt="New Chat: agent, folder, permissions, model, MCP tools and the first message"></p>
+<p align="center"><img src="images/agents-new-chat.png" width="460" alt="New Chat: agent, what it runs on, folder, permissions, model, MCP tools and the first message"></p>
 
 - **From the notch:** open the **Agents** tab, then click **New Chat** (the pencil).
 - **From the Agents window:** press **⌘N** for the start screen.
@@ -142,9 +151,10 @@ Then choose:
 | Field | What it means |
 |---|---|
 | **Agent** | Claude, GPT, Gemini or Antigravity, or a [remote agent](#remote-agents) |
+| **Runs on** | What the agent's chats use: its own sign-in, an API key, or **SkyDock's models** (with the **SkyDock model** you picked). You choose it once per agent in **Settings → AI → Agents**; **Change…** opens it ([more](#subscription-or-api-key)). |
 | **Folder** | The project the agent works in. **Recent** lists the last ones you used. |
 | **Permissions** | What the agent may do without asking, such as **Ask first**, **Accept edits** or **Plan only**. The choices come from the agent itself. |
-| **Model** | Which model the agent uses. **Default** is the one you picked in Settings, or the agent's own. Listed once the agent has been checked. |
+| **Model** | Which model the agent uses. **Default** is the one you picked in Settings, or the agent's own. Listed once the agent has been checked, and hidden when a **SkyDock model** takes every request. |
 | **MCP tools** | Which [tool profile](#mcp-tools) the agent gets |
 | **First message** | What you'd like done. **Attach…** adds files or screenshots. |
 
@@ -442,6 +452,9 @@ model is told when you decline, and carries on without it.
   notes, so they stay with agents.
 - Servers speak either version of MCP: the earlier ones that start with `initialize`, and the
   stateless `2026-07-28` revision.
+- A server's command must start an MCP server, such as
+  `npx -y @modelcontextprotocol/server-filesystem ~/Projects`. A plain command (`pwd`, `ls`)
+  prints and exits, and the chat says the server quit before answering.
 - A server's program gets only `HOME`, `PATH`, `USER` and a few other basics from SkyDock's
   environment, plus the variables and secrets you set for it. No provider key reaches it.
 - A turn stops after 25 rounds of tool calls; send a message to let it carry on.

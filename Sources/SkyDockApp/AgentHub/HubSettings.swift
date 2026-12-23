@@ -327,7 +327,7 @@ private struct ProviderRow: View {
             }
             if settings.usesGateway {
                 Picker("SkyDock model", selection: gatewayModel) {
-                    Text("\(provider.agentName)'s own models").tag("")
+                    Text(ProviderCatalog.profile(for: provider).ownGatewayModelsTitle).tag("")
                     if !gatewayModels.isEmpty { Divider() }
                     ForEach(gatewayModels) { option in Text(option.name).tag(option.id) }
                 }

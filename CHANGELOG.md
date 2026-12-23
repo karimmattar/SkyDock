@@ -5,6 +5,10 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
 ## [Unreleased]
 
 ### Changed
+- **Gemini CLI and Antigravity can run on SkyDock's models**, like Claude Code and Codex: set
+  **Chats sign in with** to **SkyDock's models** in Settings → AI → Agents. The LLM Gateway now
+  speaks Google's Gemini API (`/v1beta/models/<model>:generateContent`, streaming and
+  `:countTokens`), so any Gemini client can use it with `GOOGLE_GEMINI_BASE_URL`.
 - **Settings has seven pages instead of sixteen**: General, Island, Features, AI, Shortcuts,
   Privacy & Data and About.
   - **Features** has one switch per feature, the same as the welcome tour's. It turns the whole
@@ -29,6 +33,33 @@ All notable changes to SkyDock are listed here. Versions follow [Semantic Versio
   OpenRouter models.
 
 ### Fixed
+- **Codex on SkyDock's models can use its tools.** Codex 2.15 declares its tools inside the
+  request (`additional_tools`, grouped in namespaces), and the gateway dropped them, so Codex
+  wrote commands as text instead of running them. Tools now reach the model, and calls go back
+  under their own name and namespace.
+- **Tool calls with Gemini models keep working after the first step.** Gemini 3 needs each
+  tool call's thought signature back on the next turn. For Codex the gateway keeps it in the
+  call's id; for a client that lost it, Google gets its documented stand-in instead of
+  refusing with “Function call is missing a thought_signature”.
+- **Gemini CLI and Antigravity can write files on SkyDock's models.** An answer that was only
+  a tool call counted as empty, and Antigravity's tool results (which it sends in a model
+  turn) were dropped, so Google refused with “Requests ending with a model turn are not
+  supported”.
+- **One busy Gemini model no longer blocks the rest.** Google limits each model on its own, so
+  a rate limit (429) now pauses only that model, and a route can move on to another Gemini.
+- Google in Models starts with its current Flash (`gemini-flash-latest`) instead of a speech
+  model, and leaves out models that can't chat (speech, embeddings, images, video, music), so
+  **Auto** answers.
+- The New Chat sheet shows what the agent runs on (its sign-in, or SkyDock's models and which
+  one), with **Change…** to Settings, instead of offering only the agent's own model list.
+  Changing an agent's sign-in now restarts its idle agents, so the next turn uses it; before,
+  a warm agent kept the old sign-in for up to 15 minutes.
+- The New Chat sheet no longer starts with an empty folder when your last chat was with a model.
+- New Chat keeps the folder chip when a model is picked. It reads **No folder**, and choosing a
+  folder switches to an agent, which can work in it; before, the chip disappeared.
+- A chat's MCP server that quits without a word (a command such as `pwd`, which isn't an MCP
+  server) now says it quit before answering, with its exit status and an example of a real
+  server, in place of "Connection closed".
 - **Chats and Quick Ask with OpenRouter no longer fail on a small balance.** SkyDock's chats
   now ask for answers of up to 8,192 tokens. Without a limit, OpenRouter set aside a model's
   whole maximum output (often 131,072 tokens) from your credits and refused with “requires

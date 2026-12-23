@@ -66,8 +66,14 @@ Shortcuts**. It must include <kbd>⌘</kbd>, <kbd>⌥</kbd> or <kbd>⌃</kbd>.
 ## Features
 
 **Nothing shows for my music.**
-Play something first, then check that **Now Playing** is on in **Settings → Live
-Activities**. Still nothing? Quit SkyDock and open it again.
+Play something first, then check that **Now Playing & Calendar** is on in **Settings →
+Features**. Still nothing? Quit SkyDock and open it again. On macOS 15.4 and later you can test the
+part that reads what's playing; this should print it:
+
+```sh
+/usr/bin/perl "/Applications/SkyDock.app/Contents/Resources/media-bridge.pl" \
+  "/Applications/SkyDock.app/Contents/Frameworks/libSkyDockMediaBridge.dylib" test
+```
 
 **My meetings don't appear.**
 - Allow **Calendars** in **Settings → Privacy & Data**. On macOS 14 and later, choose **Full

@@ -2,7 +2,11 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [3.1.0] - 2026-12-23
+
+Every agent can now run on the models you've added to SkyDock: Gemini CLI and Antigravity join
+Claude Code and Codex. Settings is down to seven pages with one switch per feature, new installs
+start with five tabs, and chats move on when a model is busy, retired or out of credits.
 
 ### Changed
 - **Gemini CLI and Antigravity can run on SkyDock's models**, like Claude Code and Codex: set
@@ -570,6 +574,7 @@ and clipboard rules. Settings can be exported and imported as JSON.
 - The app is ad-hoc signed, not notarized. After an update, macOS may ask you to turn
   Accessibility back on (only needed for the HUD replacement and paste-on-select).
 
+[3.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v3.1.0
 [3.0.0]: https://github.com/karimmattar/SkyDock/releases/tag/v3.0.0
 [2.1.1]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.1
 [2.1.0]: https://github.com/karimmattar/SkyDock/releases/tag/v2.1.0

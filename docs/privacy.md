@@ -5,7 +5,7 @@ SkyDock is built to keep your information on your Mac.
 - **No account, no tracking, no analytics.**
 - **Nothing leaves your Mac** except an optional once-a-day check for a new version. It asks
   GitHub for the latest release, with no personal information. Turn it off in **Settings →
-  General**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
+  About**. When Spotify is playing, SkyDock also downloads the album art from Spotify, as
   Spotify's own app does. With the [Agent Hub](agent-hub.md) on, the agents you start talk to
   their own providers, as they do in Terminal, and a remote agent you add sees the chats you start
   with it. To install Claude Code, Codex and Gemini CLI, SkyDock downloads them from npm, and
@@ -95,7 +95,13 @@ the Mac, its hook exits straight away.
   <img src="images/uninstall-progress.png" width="560" alt="Uninstall in progress, with each step ticked off">
 </p>
 
-From Terminal, `skydock uninstall` opens the same confirmation.
+From Terminal, `skydock uninstall` opens the same confirmation, and `skydock uninstall --erase`
+opens **Erase All Data**. For scripts and device management, the app can do it without asking:
+
+```sh
+"/Applications/SkyDock.app/Contents/MacOS/SkyDock" --uninstall         # list what would go
+"/Applications/SkyDock.app/Contents/MacOS/SkyDock" --uninstall --yes   # remove it all
+```
 
 **Already dragged SkyDock to the Trash?** Install it again, then uninstall it from Settings.
 It finds everything the earlier copy left behind.

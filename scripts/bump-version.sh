@@ -6,7 +6,7 @@
 # Usage: scripts/bump-version.sh <major.minor.patch>      e.g. scripts/bump-version.sh 2.1.0
 #
 # When the version is ready to ship, replace "Unreleased" with the date (YYYY-MM-DD), merge
-# it into main, then tag it (see "Releasing a new version" in README.md).
+# it into main, then tag it (see RELEASING.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

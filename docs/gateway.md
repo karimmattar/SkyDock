@@ -1,9 +1,9 @@
 # Models and the LLM Gateway
 
 One address on your Mac, in front of your own AI provider accounts. Point any app, script or
-tool that speaks the OpenAI or Anthropic API at it, Claude Code and Codex included, and it can use every
-provider you added: when one is busy, at a limit you set, or down, the request goes to the
-next one.
+tool that speaks the OpenAI, Anthropic or Gemini API at it (Claude Code, Codex and Gemini CLI
+included) and it can use every provider you added: when one is busy, at a limit you set, or
+down, the request goes to the next one.
 
 **Why you'll love it**
 - One base URL and one key for every provider, instead of a key in every app.

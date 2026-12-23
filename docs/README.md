@@ -51,8 +51,8 @@ too.
 |---|---|---|
 | 🖥 | [Developer tools](developer-tools.md) | Every running dev server and port, SSH hosts, and Keep Awake. |
 | 💬 | [Agent Hub](agent-hub.md) | Run Claude, GPT, Gemini and Antigravity from SkyDock: chats in any project, approvals in the notch, and automations that work for you. |
-| 🤖 | [AI coding agents](ai-agents.md) | Follow Claude Code, Codex and Gemini CLI in your terminal from the notch, and see how much of your plans you've used today. |
-| 🔀 | [LLM Gateway](gateway.md) | One OpenAI-compatible address on your Mac for all your AI providers, with fallback, limits and budgets. |
+| 🤖 | [AI coding agents](ai-agents.md) | Follow Claude Code, Codex, Gemini CLI, Cursor and other agents you run in a terminal or an editor from the notch, and see how much of your plans you've used today. |
+| 🔀 | [Models and the LLM Gateway](gateway.md) | All your AI providers in one place, for SkyDock's chats and agents and for your other apps, with fallback, limits and budgets. |
 | ⌨️ | [Automation](automation.md) | The `skydock` command, `skydock://` links, and alerts when long commands finish. |
 
 ## Make it yours, and get help

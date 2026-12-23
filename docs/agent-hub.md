@@ -340,7 +340,7 @@ that matters most.
 
 When a chat or an automation finishes, or fails, a banner says so for a few seconds. **View
 Output** opens the chat. Turn it off with **Banner when an agent finishes** in **Settings →
-Agent Hub**.
+AI → Agents**.
 
 ## Automations
 

@@ -93,6 +93,21 @@ import FoundationNetworking   // URLSession lives here on Linux
         a.close()
     }
 
+    #if canImport(Darwin)
+    /// A command that quits without reading (not an MCP server, say) breaks the pipe. That ends
+    /// the connection, not the process: test runners don't ignore SIGPIPE, as skydockd does.
+    @Test func writingToAProgramThatQuitClosesTheConnection() async throws {
+        var toProgram: [Int32] = [0, 0]
+        var fromProgram: [Int32] = [0, 0]
+        #expect(pipe(&toProgram) == 0 && pipe(&fromProgram) == 0)
+        defer { close(fromProgram[1]) }
+        close(toProgram[0])
+        let peer = JSONRPCPeer(readFD: fromProgram[0], writeFD: toProgram[1], label: "quit")
+        await #expect(throws: JSONRPCError.self) { try await peer.call("initialize", timeout: 5) }
+        #expect(peer.isClosed)
+    }
+    #endif
+
     // MARK: ACP
 
     @Test func readsAgentCapabilities() throws {

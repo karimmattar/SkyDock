@@ -213,6 +213,12 @@ public final class JSONRPCPeer: @unchecked Sendable {
         self.writeQueue = DispatchQueue(label: "app.skydock.rpc.\(label).write")
         self.maxLineBytes = maxLineBytes
         self.maxQueuedBytes = maxQueuedBytes
+        #if canImport(Darwin)
+        // A child that quits before reading (a command that isn't a server) breaks the pipe.
+        // The write then fails with EPIPE and closes the connection, instead of a SIGPIPE
+        // ending this process when it hasn't chosen to ignore them.
+        _ = fcntl(writeFD, F_SETNOSIGPIPE, 1)
+        #endif
     }
 
     public var isClosed: Bool {

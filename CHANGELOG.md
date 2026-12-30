@@ -2,6 +2,27 @@
 
 All notable changes to SkyDock are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+A new look for all of SkyDock, based on [AffectUI](https://github.com/flohoeller/affectui): calm
+neutral surfaces, white cards with hairline edges, one solid button per view, and color only
+where it means something.
+
+### Changed
+- **The island** has quiet gray tabs with the open one in white, one style of button, and sky blue
+  for what's live. Parts no longer have a color each; album art, app icons and agents' marks keep
+  theirs.
+- **Chats** show each tool an agent runs as its own card, with its result and time. Steps fold
+  into one line that shimmers while the agent works, plans have a progress bar, and an agent's
+  request is a card with one clear **Allow Once**.
+- **New Chat** opens on a start screen that also lists the requests waiting for you, with
+  **Allow Once** and **Deny**, and the chats at work.
+- **Settings** pages are cards with matching switches, menus, steppers and fields, under a sidebar
+  with plain icons. Sheets, the automation editor and the welcome tour use the same controls.
+- **The Command Bar and Quick Ask** are solid panels with key hints at the bottom, so they stay
+  readable over any wallpaper.
+- "Needs you" is orange everywhere, and red is only for errors and for buttons that remove things.
+
 ## [3.1.0] - 2026-12-23
 
 Every agent can now run on the models you've added to SkyDock: Gemini CLI and Antigravity join

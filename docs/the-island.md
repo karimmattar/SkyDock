@@ -75,13 +75,9 @@ In **Settings → Island** you can choose:
 - **Animation**: Bouncy, Smooth or Snappy.
 - **Drop shadow**.
 
-Every part has its own color, so you can tell at a glance what's what: pink for Home, blue for
-the Shelf, teal for the Clipboard, mint for Developer tools, violet for AI agents, orange for
-Timers, purple for System, cyan for Quick Actions, brown for Notes and indigo for Mirror. Each
-tab, its buttons and its alerts use its color.
-
-Red, yellow and green always mean the same thing: red is an error, yellow a warning and green
-success. No part uses them as its own color, so they stand out when something needs you.
+The island is black with soft gray tabs, and the open tab is the bright one. Color is kept for
+what matters: sky blue is something live or in progress, orange needs you, red is an error and
+green is success. Album art, app icons and each agent's own mark keep their colors.
 
 If you've turned on **Reduce Motion** in macOS, the island fades instead of springing.
 

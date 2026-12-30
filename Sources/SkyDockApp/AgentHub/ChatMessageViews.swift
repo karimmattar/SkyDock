@@ -415,7 +415,7 @@ struct ToolRow: View {
     @ViewBuilder
     private var statusIcon: some View {
         switch entry.status {
-        case "completed": Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.uiAccent).accessibilityHidden(true)
+        case "completed": Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.uiFaint).accessibilityHidden(true)
         case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(Color.failure).accessibilityHidden(true)
         case "in_progress": UISpinner(size: 12)
         default: Image(systemName: "circle.dotted").foregroundStyle(Color.uiMuted).accessibilityHidden(true)
@@ -687,7 +687,7 @@ struct PlanCard: View {
         Group {
             switch status {
             case "completed":
-                Image(systemName: "checkmark.circle.fill").resizable().foregroundStyle(Color.uiAccent)
+                Image(systemName: "checkmark.circle.fill").resizable().foregroundStyle(Color.uiInk)
             case "in_progress":
                 ZStack {
                     Circle().strokeBorder(Color.uiFillStrong, lineWidth: 1.6)

@@ -12,8 +12,8 @@ where it means something.
 - **The island** has quiet gray tabs with the open one in white, one style of button, and sky blue
   for what's live. Parts no longer have a color each; album art, app icons and agents' marks keep
   theirs.
-- **Chats** show each tool an agent runs as its own card, with its result and time. Steps fold
-  into one line that shimmers while the agent works, plans have a progress bar, and an agent's
+- **Chats** show each tool an agent runs as its own card. Steps fold into one
+  line that shimmers while the agent works, plans have a progress bar, and an agent's
   request is a card with one clear **Allow Once**.
 - **New Chat** opens on a start screen that also lists the requests waiting for you, with
   **Allow Once** and **Deny**, and the chats at work.

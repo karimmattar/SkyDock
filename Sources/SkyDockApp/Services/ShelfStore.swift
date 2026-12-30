@@ -288,7 +288,7 @@ final class DownloadsWatcher {
                 let display = Self.finalName(for: name)
                 activities.set(LiveActivity(id: "download:\(name)", kind: .download,
                                             leading: .symbol("arrow.down.circle.fill", DockTab.shelf.tint),
-                                            trailing: .spinner(DockTab.shelf.tint), title: display, subtitle: "Downloading",
+                                            trailing: .spinner(.brandSky), title: display, subtitle: "Downloading",
                                             tab: .shelf))
             }
         }

@@ -108,7 +108,7 @@ struct GatewaySettings: View {
                 activityGroup(status)
             } else {
                 SettingsGroup(title: "Models") {
-                    Text(hub.isConnected ? "Loading…" : "Available while the agent service runs.").foregroundStyle(.secondary)
+                    Text(hub.isConnected ? "Loading…" : "Available while the agent service runs.").foregroundStyle(Color.uiMuted)
                 }
             }
         }
@@ -121,21 +121,21 @@ struct GatewaySettings: View {
                 editingProvider = nil
                 if let saved { saveProvider(saved) }
             }
-            .capsuleButtons()
+            .uiWindow()
         }
         .sheet(item: $choosingModel) { provider in
             DefaultModelPicker(provider: provider) { model in
                 choosingModel = nil
                 if let model { setDefaultModel(provider.id, model) }
             }
-            .capsuleButtons()
+            .uiWindow()
         }
         .sheet(item: $keyProvider) { provider in
             GatewayKeySheet(provider: provider) { value in
                 keyProvider = nil
                 if let value { setKey(provider, value) }
             }
-            .capsuleButtons()
+            .uiWindow()
         }
         .sheet(item: $editingRoute) { route in
             GatewayRouteEditor(route: route, providers: status?.config.providers.filter(\.enabled) ?? [],
@@ -143,7 +143,7 @@ struct GatewaySettings: View {
                 editingRoute = nil
                 if let saved { saveRoute(saved, replacing: route.name) }
             }
-            .capsuleButtons()
+            .uiWindow()
         }
         .confirmationDialog("Make a new key for other apps?", isPresented: $confirmNewToken) {
             Button("New Key", role: .destructive) { loadToken(rotate: true) }
@@ -177,17 +177,14 @@ struct GatewaySettings: View {
                 HStack(spacing: 8) {
                     Circle().fill(status.running ? Color.success : Color.failure).frame(width: 8, height: 8)
                     Text(status.running ? "Running" : (status.error ?? "Not running"))
-                        .foregroundStyle(status.running ? .primary : .secondary)
+                        .foregroundStyle(status.running ? Color.uiInk : .uiMuted)
                     Spacer()
                 }
                 if let url = status.url { CopyRow(title: "Base URL", value: url) }
                 if let token { CopyRow(title: "API key", value: token, secret: true) }
                 SettingRow(title: "Port", subtitle: "Apps keep working only while it stays the same.") {
                     HStack(spacing: 6) {
-                        TextField("Port", text: $portText)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 70)
+                        UITextField("Port", text: $portText, width: 72)
                             .onSubmit { savePort(status) }
                         if Int(portText) != status.port {
                             Button("Apply") { savePort(status) }
@@ -209,7 +206,7 @@ struct GatewaySettings: View {
                       footer: "Chat with these models in SkyDock: Quick Ask, and New Chat in the Agents window. One key per provider, in your Keychain; Anthropic, OpenAI and Gemini share the key your agents use. When a provider is busy, at one of your limits, out of credits or down, requests move to the next one in their route before any text arrives.") {
             if status.providers.isEmpty {
                 Text("Add the providers you have accounts with, or a local server such as Ollama.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
             }
             ForEach(status.providers) { provider in
                 providerRow(provider, config: status.config)
@@ -225,6 +222,8 @@ struct GatewaySettings: View {
                         editingProvider = GatewayProvider(id: uniqueID("custom", in: status.config), name: "", baseURL: "https://")
                     }
                 }
+                .menuStyle(.button)
+                .buttonStyle(.uiSecondary)
                 .fixedSize()
             }
         }
@@ -236,7 +235,7 @@ struct GatewaySettings: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.name)
                 Label {
-                    Text(providerLine(provider, limits: config.provider(provider.id)?.limits)).foregroundStyle(.secondary)
+                    Text(providerLine(provider, limits: config.provider(provider.id)?.limits)).foregroundStyle(Color.uiMuted)
                 } icon: {
                     Circle().fill(providerColor(provider)).frame(width: 6, height: 6)
                 }
@@ -245,7 +244,7 @@ struct GatewaySettings: View {
                 .lineLimit(1)
             }
             Spacer()
-            if refreshing.contains(provider.id) { ProgressView().controlSize(.small) }
+            if refreshing.contains(provider.id) { UISpinner() }
             if provider.needsKey && !provider.keySet {
                 Button("Add Key…") { keyProvider = provider }
             }
@@ -254,7 +253,7 @@ struct GatewaySettings: View {
                 updated.enabled = on
                 saveProvider(updated)
             }))
-            .toggleStyle(.switch).labelsHidden()
+            .toggleStyle(.uiSwitch)
             Menu {
                 Button("Choose Default Model…") { choosingModel = provider }
                     .disabled(provider.models.count < 2)
@@ -268,9 +267,10 @@ struct GatewaySettings: View {
                 Divider()
                 Button("Remove…", role: .destructive) { removingProvider = provider }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis")
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.uiIcon)
             .menuIndicator(.hidden)
             .fixedSize()
             .help("More")
@@ -288,13 +288,13 @@ struct GatewaySettings: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("skydock/\(route.name)").font(.system(.body, design: .monospaced))
                         Text(route.targets.map { "\($0.provider)/\($0.model)" }.joined(separator: "  →  "))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            .font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer()
                     CopyButton(text: { "skydock/\(route.name)" }, label: "Copy model name")
                     Button("Edit…") { editingRoute = route }
                     Button(role: .destructive) { deleteRoute(route.name) } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.uiIcon)
                         .help("Delete")
                         .accessibilityLabel("Delete skydock/\(route.name)")
                 }
@@ -317,7 +317,7 @@ struct GatewaySettings: View {
             if recent.isEmpty {
                 Text(status.running ? "No requests yet. Chat with a model in SkyDock, or point an app at the base URL with the API key above."
                                     : "No requests yet. Chat with a model in SkyDock to see them here.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                 if status.running, let url = status.url {
                     CopyRow(title: "Try it", value: "curl \(url)/chat/completions -H \"Authorization: Bearer $SKYDOCK_KEY\" "
                             + "-H \"Content-Type: application/json\" -d '{\"model\":\"skydock/auto\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'")
@@ -328,10 +328,10 @@ struct GatewaySettings: View {
                     Circle().fill((200..<300).contains(record.status) ? Color.success : Color.failure).frame(width: 6, height: 6)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(record.provider.map { "\($0)/\(record.model ?? "")" } ?? record.requestedModel).lineLimit(1)
-                        Text(activityLine(record)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(activityLine(record)).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                     }
                     Spacer()
-                    Text(record.startedAt, style: .relative).font(.caption).foregroundStyle(.secondary)
+                    Text(record.startedAt, style: .relative).font(.caption).foregroundStyle(Color.uiMuted)
                 }
             }
         }
@@ -373,7 +373,7 @@ struct GatewaySettings: View {
     }
 
     private func providerColor(_ provider: GatewayProviderInfo) -> Color {
-        if !provider.enabled { return .secondary }
+        if !provider.enabled { return .uiFaint }
         if provider.needsKey && !provider.keySet { return .warning }
         if provider.blocked != nil { return .warning }
         return provider.models.isEmpty ? .warning : .success
@@ -580,65 +580,39 @@ private struct GatewayProviderEditor: View {
                 Text(isNew && provider.name.isEmpty ? "New Provider" : provider.name).font(.title2.weight(.semibold))
             }
             .padding([.horizontal, .top], 20)
-            Form {
-                Section {
-                    TextField("Name", text: $provider.name, prompt: Text("My server"))
+            UIForm {
+                UISection {
+                    FieldRow("Name", text: $provider.name, prompt: "My server")
                     if isNew && !isPreset {
-                        TextField("ID", text: $provider.id, prompt: Text("my-server"))
+                        FieldRow("ID", text: $provider.id, prompt: "my-server")
                             .help("Apps name its models as <id>/<model>")
                     }
-                    TextField("Address", text: $provider.baseURL, prompt: Text("https://api.example.com/v1"))
+                    FieldRow("Address", text: $provider.baseURL, prompt: "https://api.example.com/v1")
                     if !isPreset {
-                        Picker("Speaks", selection: $provider.format) {
-                            Text("OpenAI API").tag(GatewayWireFormat.openAI)
-                            Text("Anthropic API").tag(GatewayWireFormat.anthropic)
-                        }
+                        SelectRow("Speaks", selection: $provider.format,
+                                  options: [(GatewayWireFormat.openAI, "OpenAI API"), (GatewayWireFormat.anthropic, "Anthropic API")])
                     }
                     if let note = provider.presetInfo?.note {
                         StatusNote(text: note, kind: .info).font(.caption)
                     }
                 }
-                Section {
-                    TextField("Models", text: $modelsText, prompt: Text("model-a, model-b"), axis: .vertical)
-                        .lineLimit(1...4)
-                    Text("The first is the default; Choose Default Model… in the provider's menu picks one from a list. Refresh Models fills this in from the provider.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } header: {
-                    Text("Models")
+                UISection("Models", footer: "The first is the default; Choose Default Model… in the provider's menu picks one from a list. Refresh Models fills this in from the provider.") {
+                    TextArea(text: $modelsText, prompt: "model-a, model-b", minHeight: 56)
+                        .accessibilityLabel("Models")
                 }
-                Section {
-                    HStack {
-                        TextField("Requests a minute", text: $rpm, prompt: Text("none"))
-                        TextField("a day", text: $rpd, prompt: Text("none"))
-                    }
-                    HStack {
-                        TextField("Tokens a minute", text: $tpm, prompt: Text("none"))
-                        TextField("a day", text: $tpd, prompt: Text("none"))
-                    }
-                    HStack {
-                        TextField("Budget a day (USD)", text: $daily, prompt: Text("none"))
-                        TextField("a month", text: $monthly, prompt: Text("none"))
-                    }
-                } header: {
-                    Text("Limits")
-                } footer: {
-                    Text("Set them a little under your plan's own limits. At a limit, requests go to the next provider in their route. Budgets count only models with a price.")
-                        .font(.caption).foregroundStyle(.secondary)
+                UISection("Limits", footer: "Set them a little under your plan's own limits. At a limit, requests go to the next provider in their route. Budgets count only models with a price.") {
+                    pair("Requests", $rpm, "a minute", $rpd, "a day", prompt: "none")
+                    pair("Tokens", $tpm, "a minute", $tpd, "a day", prompt: "none")
+                    pair("Budget (USD)", $daily, "a day", $monthly, "a month", prompt: "none")
                 }
                 if let model = models.first {
-                    Section {
-                        HStack {
-                            TextField("Input", text: $inputPrice, prompt: Text("0.00"))
-                            TextField("Output", text: $outputPrice, prompt: Text("0.00"))
-                        }
-                    } header: {
-                        Text("Price of \(model), USD per million tokens")
+                    UISection("Price of \(model), USD per million tokens") {
+                        pair("Price", $inputPrice, "input", $outputPrice, "output", prompt: "0.00")
                     }
                 }
             }
-            .formStyle(.grouped)
             SheetButtons {
-                if let message = validationError { Text(message).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if let message = validationError { Text(message).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(2) }
             } content: {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button(isNew ? "Add" : "Save") { done(built) }.keyboardShortcut(.defaultAction).disabled(validationError != nil)
@@ -657,6 +631,19 @@ private struct GatewayProviderEditor: View {
             if let model = provider.models.first, let price = provider.prices[model] {
                 inputPrice = String(price.input)
                 outputPrice = String(price.output)
+            }
+        }
+    }
+
+    /// Two amounts of one kind on a row, each with its unit after it.
+    private func pair(_ title: String, _ first: Binding<String>, _ firstUnit: String, _ second: Binding<String>, _ secondUnit: String,
+                      prompt: String) -> some View {
+        HStack(spacing: DS.Space.s) {
+            Text(title).accessibilityHidden(true)
+            Spacer(minLength: DS.Space.s)
+            ForEach([(first, firstUnit), (second, secondUnit)], id: \.1) { value, unit in
+                UITextField("\(title), \(unit)", text: value, prompt: prompt, width: 78)
+                Text(unit).font(.callout).foregroundStyle(Color.uiFaint).frame(width: 56, alignment: .leading).accessibilityHidden(true)
             }
         }
     }
@@ -734,10 +721,9 @@ private struct GatewayKeySheet: View {
                 GatewayProviderMark(preset: provider.preset, isLocal: provider.isLocal, size: 26)
                 Text("\(provider.name) API Key").font(.title2.weight(.semibold))
             }
-            SecureField("API key", text: $key, prompt: Text("Paste your key"))
-                .textFieldStyle(.roundedBorder)
+            UITextField("API key", text: $key, prompt: "Paste your key", secure: true)
             Text("Saved in your Keychain. SkyDock sends it only to \(provider.name)\(provider.preset == "anthropic" || provider.preset == "openai" || provider.preset == "google" ? ", and your \(provider.name) agents use it too" : "").")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.uiMuted)
             if let note = provider.note { StatusNote(text: note, kind: .info).font(.caption) }
             SheetButtons {
                 if let keys = provider.keysURL, let url = URL(string: keys) {
@@ -770,13 +756,11 @@ private struct GatewayRouteEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(isNew ? "New Route" : "skydock/\(route.name)").font(.title2.weight(.semibold)).padding([.horizontal, .top], 20)
-            Form {
-                Section {
-                    TextField("Name", text: $route.name, prompt: Text("fast"))
-                    Text("Apps ask for skydock/\(route.name.isEmpty ? "<name>" : route.name.lowercased()).")
-                        .font(.caption).foregroundStyle(.secondary)
+            UIForm {
+                UISection(footer: "Apps ask for skydock/\(route.name.isEmpty ? "<name>" : route.name.lowercased()).") {
+                    FieldRow("Name", text: $route.name, prompt: "fast")
                 }
-                Section {
+                UISection("Tried in this order", footer: "The next one answers when one is busy, at a limit, down, or missing its key.") {
                     ForEach(route.targets.indices, id: \.self) { index in
                         targetRow(index)
                     }
@@ -785,16 +769,10 @@ private struct GatewayRouteEditor: View {
                             route.targets.append(GatewayTarget(provider: first.id, model: first.models[0]))
                         }
                     }
-                } header: {
-                    Text("Tried in this order")
-                } footer: {
-                    Text("The next one answers when one is busy, at a limit, down, or missing its key.")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
             SheetButtons {
-                if let message = validationError { Text(message).font(.caption).foregroundStyle(.secondary) }
+                if let message = validationError { Text(message).font(.caption).foregroundStyle(Color.uiMuted) }
             } content: {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button("Save") { done(built) }.keyboardShortcut(.defaultAction).disabled(validationError != nil)
@@ -814,31 +792,26 @@ private struct GatewayRouteEditor: View {
         var models = provider?.models ?? []
         if !models.contains(target.model) { models.insert(target.model, at: 0) }
         return HStack(spacing: 8) {
-            Text("\(index + 1).").monospacedDigit().foregroundStyle(.secondary).frame(width: 20, alignment: .trailing)
-            Picker("Provider", selection: Binding(get: { target.provider }, set: { id in
+            Text("\(index + 1).").monospacedDigit().foregroundStyle(Color.uiMuted).frame(width: 20, alignment: .trailing)
+            MenuPicker(selection: Binding(get: { target.provider }, set: { id in
                 let models = providers.first { $0.id == id }?.models ?? []
                 guard route.targets.indices.contains(index) else { return }
                 route.targets[index] = GatewayTarget(provider: id, model: models.first ?? "")
-            })) {
-                ForEach(providers, id: \.id) { Text($0.name).tag($0.id) }
-            }
-            .labelsHidden()
-            .frame(width: 150)
-            Picker("Model", selection: Binding(get: { target.model }, set: { model in
+            }), options: providers.map { ($0.id, $0.name) }, width: 150)
+                .environment(\.settingRowTitle, "Provider")
+            MenuPicker(selection: Binding(get: { target.model }, set: { model in
                 if route.targets.indices.contains(index) { route.targets[index].model = model }
-            })) {
-                ForEach(models, id: \.self) { Text($0).tag($0) }
-            }
-            .labelsHidden()
+            }), options: models.map { ($0, $0) }, width: 200)
+                .environment(\.settingRowTitle, "Model")
             Spacer(minLength: 0)
             Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
-                .buttonStyle(.borderless).disabled(index == 0).help("Try earlier")
+                .buttonStyle(.uiIcon).disabled(index == 0).help("Try earlier")
                 .accessibilityLabel("Try \(target.model) earlier")
             Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
-                .buttonStyle(.borderless).disabled(index == route.targets.count - 1).help("Try later")
+                .buttonStyle(.uiIcon).disabled(index == route.targets.count - 1).help("Try later")
                 .accessibilityLabel("Try \(target.model) later")
             Button(role: .destructive) { route.targets.remove(at: index) } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.borderless).help("Remove")
+                .buttonStyle(.uiIcon).help("Remove")
                 .accessibilityLabel("Remove \(target.model)")
         }
     }
@@ -886,29 +859,31 @@ private struct DefaultModelPicker: View {
                 GatewayProviderMark(preset: provider.preset, isLocal: provider.isLocal, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Default Model").font(.title2.weight(.semibold))
-                    Text("\(provider.name) · \(provider.models.count) models").font(.caption).foregroundStyle(.secondary)
+                    Text("\(provider.name) · \(provider.models.count) models").font(.caption).foregroundStyle(Color.uiMuted)
                 }
             }
-            TextField("Search models", text: $query, prompt: Text(provider.preset == "openrouter" ? "Search, e.g. free or claude" : "Search"))
-                .textFieldStyle(.roundedBorder)
+            UITextField("Search models", text: $query, prompt: provider.preset == "openrouter" ? "Search, e.g. free or claude" : "Search")
             List(matches, id: \.self, selection: $selection) { model in
                 HStack {
                     Text(model).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     if model == provider.models.first {
-                        Text("Default").font(.caption).foregroundStyle(.secondary)
+                        UIBadge(text: "Default")
                     }
                 }
+                .quietSelection(selection == model)
                 .tag(model)
             }
-            .listStyle(.bordered(alternatesRowBackgrounds: true))
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .frame(minHeight: 260)
+            .contentCard(radius: DS.Radius.group, padding: 0)
             .overlay {
-                if matches.isEmpty { Text("No models match.").foregroundStyle(.secondary) }
+                if matches.isEmpty { Text("No models match.").foregroundStyle(Color.uiMuted) }
             }
             if provider.preset == "openrouter" {
                 Text("Models ending in “:free” need no credits. openrouter/auto picks a model for each request.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.uiMuted)
             }
             HStack {
                 Spacer()

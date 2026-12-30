@@ -6,18 +6,16 @@ import SkyDockKit
 /// answer as it streams in.
 struct QuickAskView: View {
     @ObservedObject var model: QuickAskModel
-    /// Renders blur within the window (snapshots have nothing behind them to blur).
-    var blending: NSVisualEffectView.BlendingMode = .behindWindow
     @FocusState private var fieldFocused: Bool
 
     static let width: CGFloat = 580
     static let cornerRadius: CGFloat = 18
     static let answerHeight: CGFloat = 300
 
-    /// The panel's height for what it shows (the window is sized to fit, so no empty glass
-    /// swallows clicks).
+    /// The panel's height for what it shows (the window is sized to fit, so no empty
+    /// area swallows clicks).
     static func height(for model: QuickAskModel) -> CGFloat {
-        var height: CGFloat = 56 + 38
+        var height: CGFloat = 56 + 44
         if model.showsSelection || (model.phase == .asking && model.selection == nil && !model.canReadSelection) { height += 34 }
         if model.phase == .answering { height += answerHeight }
         if model.error != nil || model.needsProvider { height += 30 }
@@ -33,32 +31,32 @@ struct QuickAskView: View {
                 Button(action: model.allowReadingSelection) {
                     Label("Allow Accessibility to ask about selected text", systemImage: "text.cursor")
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.uiLink)
                 .font(.caption)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .frame(height: 34)
             }
             if model.phase == .answering {
-                Divider().opacity(0.6)
+                UIHairline()
                 answerArea
             }
             if model.needsProvider {
                 notice {
                     Text("Add a model provider in Settings → AI → Models to ask a model.")
-                    Button("Open Settings", action: model.openGatewaySettings).buttonStyle(.link)
+                    Button("Open Settings", action: model.openGatewaySettings).buttonStyle(.uiLink)
                 }
             } else if let error = model.error {
-                notice { Text(error).foregroundStyle(Color.orange).lineLimit(1) }
+                notice { Text(error).foregroundStyle(Color.failure).lineLimit(1) }
             }
             Spacer(minLength: 0)
-            Divider().opacity(0.6)
+            UIHairline()
             footer
         }
         .frame(width: Self.width)
-        .glassSurface(in: RoundedRectangle.continuous(Self.cornerRadius)) {
-            VisualEffectBackground(blending: blending)
-        }
+        .foregroundStyle(Color.uiInk)
+        .tint(.uiAccent)
+        .floatingPanel(radius: Self.cornerRadius)
         .onReceive(model.$focusRequest) { _ in
             DispatchQueue.main.async { fieldFocused = true }
         }
@@ -84,7 +82,7 @@ struct QuickAskView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            if model.sending { ProgressView().controlSize(.small) }
+            if model.sending { UISpinner() }
             modelMenu
         }
         .padding(.horizontal, 16)
@@ -109,10 +107,7 @@ struct QuickAskView: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .disabled(model.phase == .answering)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+        .uiField(height: 26, horizontal: 8)
         .help("The model that answers")
         .accessibilityLabel("Model: \(model.modelName)")
     }
@@ -123,7 +118,7 @@ struct QuickAskView: View {
             Text(selection.summary).lineLimit(1)
             if model.phase == .asking {
                 Button { model.includeSelection = false } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.uiFaint)
                 }
                 .buttonStyle(.plain)
                 .help("Ask without the selected text")
@@ -131,10 +126,10 @@ struct QuickAskView: View {
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.uiMuted)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+        .background(RoundedRectangle.continuous(6).fill(Color.uiFill))
         .help(String(selection.text.prefix(600)))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
@@ -153,7 +148,7 @@ struct QuickAskView: View {
                     if let problem = model.answer.problem {
                         Label(problem, systemImage: "exclamationmark.triangle")
                             .font(.callout)
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(Color.warning)
                     }
                     Color.clear.frame(height: 1).id("end")
                 }
@@ -176,10 +171,10 @@ struct QuickAskView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             Text(footerNote)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.uiFaint)
                 .lineLimit(1)
             Spacer()
             if model.phase == .answering {
@@ -190,17 +185,23 @@ struct QuickAskView: View {
                     .disabled(!model.canCopy)
                     .help("Copy the answer (⌘C)")
                 Button("Continue in Agents", action: model.continueInWindow)
+                    .buttonStyle(.uiPrimary)
                     .help("Open this chat in the Agents window (⌘↩)")
             } else {
-                Text("↩ Ask   esc Close")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 4) {
+                    UIKbd("↩")
+                    Text("Ask").padding(.trailing, 6)
+                    UIKbd("esc")
+                    Text("Close")
+                }
+                .font(.caption)
+                .foregroundStyle(Color.uiMuted)
             }
         }
-        .buttonStyle(.borderless)
-        .font(.callout)
+        .buttonStyle(.uiSecondary)
+        .controlSize(.small)
         .padding(.horizontal, 16)
-        .frame(height: 38)
+        .frame(height: 44)
     }
 
     private var footerNote: String {

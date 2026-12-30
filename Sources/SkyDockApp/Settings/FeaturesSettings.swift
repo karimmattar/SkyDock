@@ -82,8 +82,7 @@ private struct FeatureList: View {
                         area.set(on, in: &settings.prefs)
                     }
                 }))
-                .toggleStyle(.switch)
-                .labelsHidden()
+                .toggleStyle(.uiSwitch)
                 .disabled(!canTurnOff)
                 .help(canTurnOff ? "" : "The island always keeps at least one tab.")
         }
@@ -91,16 +90,16 @@ private struct FeatureList: View {
 
     private func label(_ area: FeatureArea, chevron: Bool) -> some View {
         HStack(spacing: DS.Space.s + 2) {
-            SettingsTile(symbol: area.symbolName, color: area.tint, size: 26)
+            UITile(symbol: area.symbolName, size: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(area.title)
-                Text(area.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(area.subtitle).font(.system(size: 11)).foregroundStyle(Color.uiFaint).lineLimit(1)
             }
             Spacer(minLength: DS.Space.xs)
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.uiFaint)
                     .accessibilityHidden(true)
             }
         }
@@ -116,7 +115,7 @@ struct FeatureDetail: View {
         VStack(spacing: 0) {
             ZStack {
                 HStack(spacing: DS.Space.s) {
-                    SettingsTile(symbol: area.symbolName, color: area.tint, size: 20)
+                    UITile(symbol: area.symbolName, size: 20)
                     Text(area.title).font(.headline)
                 }
                 .accessibilityElement(children: .combine)
@@ -127,7 +126,8 @@ struct FeatureDetail: View {
                     } label: {
                         Label("Features", systemImage: "chevron.left")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.uiGhost)
+                    .padding(.leading, -DS.Space.m)
                     .keyboardShortcut("[", modifiers: .command)
                     .accessibilityLabel("Back to Features")
                     Spacer()
@@ -217,8 +217,9 @@ private struct NowPlayingSettings: View {
                 ToggleRow(title: "Keep showing media while paused", isOn: $settings.prefs.showMediaWhenPaused)
             }
             SettingsGroup(title: "Calendar") {
-                SettingRow(title: "Announce meetings", subtitle: "\(settings.prefs.meetingLeadMinutes) minutes before they start") {
-                    Stepper("Announce meetings", value: $settings.prefs.meetingLeadMinutes, in: 1...30).labelsHidden()
+                SettingRow(title: "Announce meetings", subtitle: "This long before they start.") {
+                    UIStepper("Announce meetings", text: "\(settings.prefs.meetingLeadMinutes) min",
+                              value: $settings.prefs.meetingLeadMinutes, in: 1...30)
                 }
             }
             FeatureIslandGroup(area: .home)
@@ -296,8 +297,9 @@ private struct BatterySettings: View {
         SettingsPage {
             SettingsGroup(title: "Battery",
                           footer: "On battery power, a banner when the battery runs low and another at 10%. Plugging in and unplugging show around the notch.") {
-                SettingRow(title: "Low battery warning", subtitle: "At \(settings.prefs.lowBatteryThreshold)%") {
-                    Stepper("Low battery warning", value: $settings.prefs.lowBatteryThreshold, in: 5...50, step: 5).labelsHidden()
+                SettingRow(title: "Low battery warning") {
+                    UIStepper("Low battery warning", text: "\(settings.prefs.lowBatteryThreshold)%",
+                              value: $settings.prefs.lowBatteryThreshold, in: 5...50, step: 5)
                 }
             }
         }

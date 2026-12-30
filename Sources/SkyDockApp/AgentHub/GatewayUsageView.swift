@@ -16,11 +16,8 @@ struct GatewayUsageGroup: View {
 
     var body: some View {
         SettingsGroup(title: "Usage", footer: footer) {
-            Picker("Period", selection: $windowID) {
-                ForEach(GatewayUsageWindow.allCases) { Text($0.title).tag($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            UISegmented("Period", selection: $windowID,
+                        segments: GatewayUsageWindow.allCases.map { .init(value: $0.rawValue, title: $0.title) }, fills: true)
             if let report, report.window == window, report.total.requests > 0 {
                 tiles(report)
                 GatewayUsageBars(report: report)
@@ -29,7 +26,7 @@ struct GatewayUsageGroup: View {
                 ForEach(report.providers) { provider in providerRow(provider) }
             } else {
                 Text(report == nil ? "Loading…" : "No requests in the last \(window.title.lowercased()).")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
             }
             ToggleRow(title: "Show usage in the menu bar",
                       subtitle: "The last 24 hours' cost (or requests) next to SkyDock's menu bar icon.",
@@ -66,9 +63,9 @@ struct GatewayUsageGroup: View {
 
     private func tile(_ title: String, _ value: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(title).font(.caption).foregroundStyle(Color.uiMuted)
+            Text(value).font(.system(size: 22, weight: .medium)).tracking(-0.4).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(detail).font(.caption2).foregroundStyle(Color.uiFaint).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -80,7 +77,7 @@ struct GatewayUsageGroup: View {
         return HStack(spacing: 10) {
             if provider.id.isEmpty {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .frame(width: 22, height: 22)
                     .accessibilityHidden(true)
             } else {
@@ -88,11 +85,11 @@ struct GatewayUsageGroup: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.id.isEmpty ? "Not answered" : (info?.name ?? provider.id))
-                Text(GatewayUsageReport.line(provider.stats)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(GatewayUsageReport.line(provider.stats)).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
             }
             Spacer()
             if let speed = GatewayUsageReport.speed(provider.stats) {
-                Text(speed).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(speed).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
@@ -111,7 +108,7 @@ struct GatewayUsageGroup: View {
     }
 }
 
-/// Requests per hour (24 hours) or per day: one bar each, in SkyDock's sky blue, with the
+/// Requests per hour (24 hours) or per day: one bar each, in the accent blue, with the
 /// part that failed in the warning color on top. Hover a bar for its numbers.
 struct GatewayUsageBars: View {
     let report: GatewayUsageReport
@@ -131,7 +128,7 @@ struct GatewayUsageBars: View {
                 }
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .overlay(alignment: .bottom) {
-                    Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1)
+                    Rectangle().fill(Color.uiFillStrong).frame(height: 1)
                 }
             }
             HStack {
@@ -140,7 +137,7 @@ struct GatewayUsageBars: View {
                 Text(report.window.bucketsAreHours ? "Now" : "Today")
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.uiMuted)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Requests over the last \(report.window.title.lowercased())")
@@ -156,7 +153,7 @@ struct GatewayUsageBars: View {
                 Rectangle().fill(Color.warning).frame(height: max(2, failed - (both ? 1 : 0)))
             }
             if bucket.requests > bucket.failures {
-                Rectangle().fill(Color.brandSky).frame(height: max(2, total - failed - (both ? 1 : 0)))
+                Rectangle().fill(Color.uiAccent).frame(height: max(2, total - failed - (both ? 1 : 0)))
             }
         }
         .clipShape(TopRoundedBar(radius: min(4, width / 2)))

@@ -86,7 +86,7 @@ struct HubSearchSheet: View {
         let chats = self.chats, commands = self.commands
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.uiMuted)
                 TextField("Search chats and commands", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 17))
@@ -96,7 +96,7 @@ struct HubSearchSheet: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 50)
-            Divider()
+            UIHairline()
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -114,7 +114,7 @@ struct HubSearchSheet: View {
                         }
                         if chats.isEmpty && commands.isEmpty {
                             Text("Nothing matches “\(query)”.")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.uiMuted)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 30)
                         }
@@ -126,19 +126,19 @@ struct HubSearchSheet: View {
                     if all.indices.contains(index) { proxy.scrollTo(all[index].id) }
                 }
             }
-            Divider()
+            UIHairline()
             HStack(spacing: 14) {
-                Text("↑↓ Choose").foregroundStyle(.tertiary)
-                Text("↩ Open").foregroundStyle(.tertiary)
-                Text("esc Close").foregroundStyle(.tertiary)
+                hint("↑↓", "Choose")
+                hint("↩", "Open")
+                hint("esc", "Close")
                 Spacer()
                 if query.trimmingCharacters(in: .whitespaces).count >= 2 {
-                    Text("Also searches what was said in each chat").foregroundStyle(.tertiary)
+                    Text("Also searches what was said in each chat").foregroundStyle(Color.uiFaint)
                 }
             }
             .font(.caption)
             .padding(.horizontal, 16)
-            .frame(height: 30)
+            .frame(height: 34)
         }
         .frame(width: 620, height: 460)
         .onAppear {
@@ -152,10 +152,18 @@ struct HubSearchSheet: View {
         }
     }
 
+    private func hint(_ key: String, _ action: String) -> some View {
+        HStack(spacing: 5) {
+            UIKbd(key)
+            Text(action).foregroundStyle(Color.uiFaint)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func header(_ title: String) -> some View {
         Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.uiFaint)
             .padding(.horizontal, 10)
             .padding(.top, 8)
             .padding(.bottom, 2)
@@ -168,25 +176,21 @@ struct HubSearchSheet: View {
                 if let chat = item.chat {
                     ChatIcon(chat: chat, size: 22)
                 } else {
-                    Image(systemName: item.symbol)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 22, height: 22)
-                        .background(RoundedRectangle.continuous(6).fill(Color.primary.opacity(0.06)))
+                    UITile(symbol: item.symbol, size: 22, tint: .uiMuted)
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).lineLimit(1)
-                Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.detail).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
             }
             Spacer(minLength: 8)
             if let shortcut = item.shortcut {
-                Text(shortcut).font(.caption.monospaced()).foregroundStyle(.tertiary)
+                UIKbd(shortcut)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle.continuous(8).fill(selected ? Color.accentColor.opacity(0.18) : .clear))
+        .background(RoundedRectangle.continuous(8).fill(selected ? Color.uiFill : .clear))
         .contentShape(Rectangle())
         .id(item.id)
         .onHover { if $0 { selection = index } }

@@ -15,33 +15,23 @@ struct IslandSettings: View {
         SettingsPage {
             SettingsGroup(title: "Look") {
                 SettingRow(title: "Size when open") {
-                    Picker("Size when open", selection: $settings.prefs.islandSize) {
-                        ForEach(IslandSize.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
+                    UISegmented("Size when open", selection: $settings.prefs.islandSize, segments: IslandSize.allCases.map { .init(value: $0, title: $0.title) })
                 }
                 SettingRow(title: "Animation") {
-                    Picker("Animation", selection: $settings.prefs.animationStyle) {
-                        ForEach(AnimationStyle.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 240)
+                    UISegmented("Animation", selection: $settings.prefs.animationStyle, segments: AnimationStyle.allCases.map { .init(value: $0, title: $0.title) })
                 }
                 ToggleRow(title: "Drop shadow", isOn: $settings.prefs.showShadow)
             }
             SettingsGroup(title: "Opening") {
                 ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
                 SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
-                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 200)
+                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 190).tint(.uiPrimary)
                         .accessibilityLabel("Hover delay")
                         .accessibilityValue("\(Int(settings.prefs.hoverDelay * 1000)) milliseconds")
                 }
                 .disabled(!settings.prefs.openOnHover)
                 SettingRow(title: "Close delay", subtitle: "\(Int(settings.prefs.collapseDelay * 1000)) ms after the pointer leaves") {
-                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 200)
+                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 190).tint(.uiPrimary)
                         .accessibilityLabel("Close delay")
                         .accessibilityValue("\(Int(settings.prefs.collapseDelay * 1000)) milliseconds")
                 }
@@ -55,7 +45,7 @@ struct IslandSettings: View {
                 List {
                     ForEach(settings.prefs.visibleTabs, id: \.self) { tab in
                         HStack(spacing: 10) {
-                            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
+                            Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Color.uiFaint).accessibilityHidden(true)
                             Image(systemName: tab.symbolName).frame(width: 20).foregroundStyle(tab.tint).accessibilityHidden(true)
                             Text(tab.title)
                             Spacer()
@@ -90,7 +80,7 @@ struct IslandSettings: View {
                 ActivityToggle(kind: .task, title: "Tasks and progress",
                                subtitle: "While skydock run or a script's progress is going.")
                 SettingRow(title: "Banner duration", subtitle: String(format: "%.1f s", settings.prefs.bannerDuration)) {
-                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 200)
+                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 190).tint(.uiPrimary)
                         .accessibilityLabel("Banner duration")
                         .accessibilityValue(String(format: "%.1f seconds", settings.prefs.bannerDuration))
                 }

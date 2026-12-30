@@ -77,11 +77,11 @@ struct SystemToolsRow: View {
     ]
 
     var body: some View {
-        // The same round buttons as the tab bar.
+        // The same buttons as the tab bar.
         let metrics = DockBarMetrics(diameter: DockBarMetrics.maxDiameter)
         HStack(spacing: DockBarMetrics.gap) {
             ForEach(Self.tools) { tool in
-                IconButton(symbol: tool.symbol, size: metrics.symbolSize, help: tool.title, cornerRadius: 100) {
+                IconButton(symbol: tool.symbol, size: metrics.symbolSize, help: tool.title, cornerRadius: metrics.radius) {
                     if tool.collapsesIsland {
                         services.dock.collapse()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { tool.run(services) }
@@ -90,7 +90,7 @@ struct SystemToolsRow: View {
                     }
                 }
                 .frame(width: metrics.diameter, height: metrics.diameter)
-                .islandCard(cornerRadius: metrics.diameter / 2)
+                .islandCard(cornerRadius: metrics.radius)
                 .accessibilityLabel(tool.title)
             }
             Spacer(minLength: 4)
@@ -99,7 +99,7 @@ struct SystemToolsRow: View {
                 services.showCommandBar()
             }
             .help("Search apps, actions and clipboard from anywhere")
-            IconButton(symbol: "slider.horizontal.3", size: metrics.symbolSize, help: "Edit quick actions in Settings", cornerRadius: 100) {
+            IconButton(symbol: "slider.horizontal.3", size: metrics.symbolSize, help: "Edit quick actions in Settings", cornerRadius: metrics.radius) {
                 services.openSettings(feature: .actions)
             }
         }
@@ -116,15 +116,16 @@ struct QuickActionTile: View {
         Button(action: perform) {
             VStack(spacing: 8) {
                 ZStack {
-                    Circle()
-                        .fill(DockTab.actions.tint.opacity(hovering ? 0.3 : 0.18))
-                        .frame(width: 44, height: 44)
+                    RoundedRectangle.continuous(11)
+                        .fill(hovering ? Color.islandCardHover : .islandFill)
+                        .overlay(RoundedRectangle.continuous(11).strokeBorder(Color.islandCardEdge, lineWidth: 1))
+                        .frame(width: 40, height: 40)
                     if running {
-                        SpinnerView(color: NSColor(DockTab.actions.tint)).frame(width: 18, height: 18)
+                        SpinnerView(color: NSColor(.brandSky)).frame(width: 18, height: 18)
                     } else {
                         Image(systemName: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "bolt.fill" : action.symbol)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(DockTab.actions.tint)
+                            .font(.title3.weight(.medium))
+                            .foregroundStyle(Color.islandPrimary)
                     }
                 }
                 Text(action.title)

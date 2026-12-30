@@ -170,17 +170,15 @@ struct ChatContextInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Picker("", selection: $tab) {
-                    ForEach(Tab.allCases) { tab in
-                        Text(title(for: tab)).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                UISegmented("Notes or files", selection: $tab, segments: [
+                    .init(value: .notes, title: "Notes", count: model.notes.count),
+                    .init(value: .files, title: "Files", count: model.artifacts.count),
+                ], fills: true)
                 if tab == .notes {
                     Button {
                         editing = NoteDraft(scope: chat.taskID == nil ? .workspace : .task)
                     } label: { Image(systemName: "plus") }
+                    .buttonStyle(.uiIcon)
                     .help("New note")
                     .accessibilityLabel("New note")
                 }
@@ -191,13 +189,13 @@ struct ChatContextInspector: View {
                     .padding(.horizontal, 10)
                     .padding(.bottom, 8)
             }
-            Divider()
+            UIHairline()
             switch tab {
             case .notes: notesList
             case .files: filesList
             }
             if let deleted = model.deleted {
-                Divider()
+                UIHairline()
                 HStack {
                     Text("Deleted “\(deleted.key)”").font(.caption).lineLimit(1)
                     Spacer()
@@ -205,10 +203,10 @@ struct ChatContextInspector: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(.bar)
+                .background(Color.uiSurface)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.uiCanvas)
         .sheet(item: $editing) { draft in
             NoteEditorSheet(draft: draft, hasTask: chat.taskID != nil, model: model) { editing = nil }
         }
@@ -226,13 +224,6 @@ struct ChatContextInspector: View {
         }
     }
 
-    private func title(for tab: Tab) -> String {
-        switch tab {
-        case .notes: return model.notes.isEmpty ? "Notes" : "Notes (\(model.notes.count))"
-        case .files: return model.artifacts.isEmpty ? "Files" : "Files (\(model.artifacts.count))"
-        }
-    }
-
     // MARK: Notes
 
     private var notesList: some View {
@@ -245,7 +236,7 @@ struct ChatContextInspector: View {
                     let notes = model.notes(in: scope)
                     if !notes.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(sectionTitle(scope)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(sectionTitle(scope)).font(.callout.weight(.medium)).foregroundStyle(Color.uiMuted)
                                 .accessibilityAddTraits(.isHeader)
                             ForEach(notes) { note in
                                 NoteRow(note: note, pin: { model.pin(note, !note.pinned) },
@@ -269,9 +260,9 @@ struct ChatContextInspector: View {
 
     private func sectionTitle(_ scope: MemoryScope) -> String {
         switch scope {
-        case .task: return "THIS TASK"
-        case .workspace: return "THIS FOLDER"
-        case .global: return "EVERY CHAT"
+        case .task: return "This task"
+        case .workspace: return "This folder"
+        case .global: return "Every chat"
         }
     }
 
@@ -301,10 +292,10 @@ struct EmptyContextView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(.tertiary).accessibilityHidden(true)
-            Text(title).font(.callout.weight(.semibold))
+            UITile(symbol: symbol, size: 32, tint: .uiMuted).padding(.bottom, 4)
+            Text(title).font(.callout.weight(.medium))
             if let message {
-                Text(message).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(message).font(.caption).foregroundStyle(Color.uiMuted).multilineTextAlignment(.center)
             }
         }
         .frame(maxWidth: .infinity)
@@ -325,9 +316,9 @@ struct NoteRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if note.pinned {
-                    Image(systemName: "pin.fill").font(.caption2).foregroundStyle(FeatureArea.agents.tint).accessibilityLabel("Pinned")
+                    Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Color.uiMuted).accessibilityLabel("Pinned")
                 }
-                Text(note.key).font(.callout.weight(.semibold)).lineLimit(2)
+                Text(note.key).font(.body.weight(.medium)).lineLimit(2)
                 Spacer(minLength: 4)
                 if hovering {
                     HStack(spacing: 2) {
@@ -337,21 +328,20 @@ struct NoteRow: View {
                         Button(action: edit) { Image(systemName: "pencil") }.help("Edit").accessibilityLabel("Edit")
                         Button(action: delete) { Image(systemName: "trash") }.help("Delete").accessibilityLabel("Delete")
                     }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
+                    .buttonStyle(.uiIcon)
+                    .controlSize(.mini)
                 }
             }
             Text(RenderedBlock.inline(note.content))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.uiMuted)
                 .lineLimit(expanded ? nil : 4)
                 .textSelection(.enabled)
                 .onTapGesture { expanded.toggle() }
             if !note.tags.isEmpty {
-                Text(note.tags.map { "#" + $0 }.joined(separator: " ")).font(.caption2).foregroundStyle(Color.accentColor)
-                    .lineLimit(1)
+                HStack(spacing: 4) { ForEach(note.tags.prefix(4), id: \.self) { UIBadge(text: $0) } }
             }
-            Text(byline).font(.caption2).foregroundStyle(.tertiary)
+            Text(byline).font(.caption2).foregroundStyle(Color.uiFaint)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentCard(padding: DS.Space.m)
@@ -386,22 +376,21 @@ struct ArtifactRow: View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: Self.symbol(for: artifact.kind))
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 22)
+                    .foregroundStyle(Color.uiMuted)
+                    .frame(width: 18)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(artifact.name).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(artifact.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     if !artifact.summary.isEmpty {
-                        Text(artifact.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(artifact.summary).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(2)
                     }
-                    Text(byline).font(.caption2).foregroundStyle(.tertiary)
+                    Text(byline).font(.caption2).foregroundStyle(Color.uiFaint)
                 }
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentCard(padding: DS.Space.m)
-            .contentShape(RoundedRectangle.continuous(DS.Radius.card))
+            .contentShape(RoundedRectangle.continuous(DS.Radius.panel))
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -485,27 +474,20 @@ struct NoteEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(draft.original == nil ? "New Note" : "Edit Note").font(.title2.weight(.semibold)).padding([.horizontal, .top], 20)
-            Form {
-                Picker("Shared with", selection: $draft.scope) {
-                    Text("This task's chats").tag(MemoryScope.task)
-                    Text("Chats in this folder").tag(MemoryScope.workspace)
-                    Text("Every chat").tag(MemoryScope.global)
+            UIForm(scrolls: false) {
+                UISection {
+                    SelectRow("Shared with",
+                              subtitle: draft.scope == .task && !hasTask && draft.original == nil
+                                  ? "Saving makes this chat a task, so chats it hands off to see the note too." : nil,
+                              selection: $draft.scope,
+                              options: [(.task, "This task's chats"), (.workspace, "Chats in this folder"), (.global, "Every chat")])
+                        .disabled(draft.original != nil)
+                    FieldRow("Title", text: $draft.key, prompt: "Test command").disabled(draft.original != nil)
+                    TextArea(text: $draft.content, prompt: "What agents should know, such as how to run the tests", minHeight: 120)
+                    FieldRow("Tags", text: $draft.tags, prompt: "testing, ci")
+                    Toggle("Pin: hand it to agents up front", isOn: $draft.pinned)
                 }
-                .disabled(draft.original != nil)
-                if draft.scope == .task && !hasTask && draft.original == nil {
-                    Text("Saving makes this chat a task, so chats it hands off to see the note too.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                TextField("Title", text: $draft.key, prompt: Text("Test command"))
-                    .disabled(draft.original != nil)
-                Section("Note") {
-                    TextArea(text: $draft.content, prompt: "What agents should know, such as how to run the tests",
-                             minHeight: 120)
-                }
-                TextField("Tags", text: $draft.tags, prompt: Text("testing, ci"))
-                Toggle("Pin: hand it to agents up front", isOn: $draft.pinned)
             }
-            .formStyle(.grouped)
             if let error {
                 StatusNote(text: error, kind: .error).font(.callout)
                     .padding(.horizontal, DS.Space.xl)
@@ -513,16 +495,16 @@ struct NoteEditorSheet: View {
             SheetButtons {
                 Button("Cancel", action: done).keyboardShortcut(.cancelAction)
                 Button(action: attemptSave) {
-                    if saving { ProgressView().controlSize(.small) } else { Text("Save") }
+                    if saving { UISpinner() } else { Text("Save") }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.uiPrimary)
                 .disabled(saving || validation != nil)
                 .help(validation ?? "Save (⌘↵)")
             }
         }
         .frame(width: 480)
-        .capsuleButtons()
+        .uiWindow()
         .confirmationDialog("This looks like a password or API key.", isPresented: $confirmSecret) {
             Button("Save Anyway", role: .destructive, action: save)
         } message: {
@@ -573,27 +555,21 @@ struct ArtifactViewer: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: ArtifactRow.symbol(for: artifact.kind)).font(.title2).foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
+                UITile(symbol: ArtifactRow.symbol(for: artifact.kind), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(artifact.name).font(.headline).lineLimit(1)
-                    Text(details).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(details).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                 }
                 Spacer()
                 if isMarkdown {
-                    Picker("", selection: $asText) {
-                        Text("Formatted").tag(false)
-                        Text("Text").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
+                    UISegmented("Show as", selection: $asText,
+                                segments: [.init(value: false, title: "Formatted"), .init(value: true, title: "Text")])
                 }
-                CopyButton(text: { content }, label: "Copy", showsTitle: true).buttonStyle(.bordered)
+                CopyButton(text: { content }, label: "Copy", showsTitle: true)
                 Button("Save As…", action: saveAs).disabled(content.isEmpty)
             }
             .padding(DS.Space.l)
-            Divider()
+            UIHairline()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let error {
@@ -608,24 +584,23 @@ struct ArtifactViewer: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if loading {
-                        ProgressView().frame(maxWidth: .infinity)
+                        UISpinner(size: 18).frame(maxWidth: .infinity)
                     } else if nextOffset != nil {
                         Button("Load More", action: loadMore).frame(maxWidth: .infinity)
                     }
                 }
                 .padding(16)
             }
-            Divider()
             SheetButtons {
                 if !artifact.summary.isEmpty {
-                    Text(artifact.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(artifact.summary).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(2)
                 }
             } content: {
                 Button("Done", action: done).keyboardShortcut(.defaultAction)
             }
         }
         .frame(minWidth: 640, idealWidth: 720, minHeight: 480, idealHeight: 620)
-        .capsuleButtons()
+        .uiWindow()
         .onAppear { load(offset: 0) }
     }
 
@@ -720,16 +695,16 @@ struct HandoffSheet: View {
             SheetButtons {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button(action: start) {
-                    if starting { ProgressView().controlSize(.small) } else { Text("Hand Off to \(target.displayName)") }
+                    if starting { UISpinner() } else { Text("Hand Off to \(target.displayName)") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.uiPrimary)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(starting || chat.status.isActive || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                           || status?.state == .missing)
             }
         }
         .frame(width: 640)
-        .capsuleButtons()
+        .uiWindow()
     }
 
     private var form: some View {
@@ -738,7 +713,7 @@ struct HandoffSheet: View {
                 Text("Hand Off to Another Agent").font(.title2.weight(.semibold))
                 Text("The next agent gets a short summary of this chat (the goal, where it got to, the folder's changes, shared notes and files) instead of the whole transcript. Both chats then share notes.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -768,25 +743,20 @@ struct HandoffSheet: View {
             if let models = status?.models, !models.isEmpty {
                 HStack(spacing: DS.Space.s) {
                     Text("Model")
-                    Picker("Model", selection: $modelID) {
-                        Text("Default").tag("")
-                        Divider()
-                        ForEach(models) { option in Text(option.name).tag(option.id) }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
+                    MenuPicker(selection: $modelID, options: [("", "Default")] + models.map { ($0.id, $0.name) }, width: nil,
+                               dividerAfter: 0)
                     Spacer(minLength: 0)
                 }
             }
 
             VStack(alignment: .leading, spacing: DS.Space.s) {
-                Text("What should \(target.displayName) do next?").font(.callout.weight(.semibold))
+                Text("What should \(target.displayName) do next?").font(.body.weight(.medium))
                 TextArea(text: $instruction, prompt: "Pick a suggestion below, or write your own", minHeight: 90)
                     .accessibilityLabel("Instruction for \(target.displayName)")
                 HStack(spacing: DS.Space.xs + 2) {
                     ForEach(suggestions, id: \.label) { suggestion in
                         Button(suggestion.label) { instruction = suggestion.text }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.uiSecondary)
                             .controlSize(.small)
                             .help(suggestion.text)
                     }
@@ -796,7 +766,7 @@ struct HandoffSheet: View {
             DisclosureGroup(isExpanded: $showPreview) {
                 Group {
                     if loadingPreview {
-                        ProgressView().frame(maxWidth: .infinity, minHeight: 80)
+                        UISpinner(size: 18).frame(maxWidth: .infinity, minHeight: 80)
                     } else if let preview {
                         ScrollView {
                             MarkdownView(text: preview).padding(10)
@@ -810,10 +780,11 @@ struct HandoffSheet: View {
                 HStack {
                     Text("Preview what SkyDock sends").font(.callout)
                     if showPreview && !loadingPreview {
-                        Button("Refresh", action: loadPreview).buttonStyle(.link).font(.caption)
+                        Button("Refresh", action: loadPreview).buttonStyle(.uiLink).font(.caption)
                     }
                 }
             }
+            .disclosureGroupStyle(UIDisclosureStyle())
             .onChange(of: showPreview) { open in if open && preview == nil { loadPreview() } }
 
             if chat.status.isActive {
@@ -866,7 +837,7 @@ struct ProviderTile: View {
                 AgentIcon(kind: provider.agentKind, size: 24)
                 Text(provider.displayName).font(.callout.weight(.medium))
                 Label {
-                    Text(caption).foregroundStyle(.secondary)
+                    Text(caption).foregroundStyle(Color.uiMuted)
                 } icon: {
                     if let symbol = captionSymbol { Image(systemName: symbol.name).foregroundStyle(symbol.color) }
                 }
@@ -875,13 +846,8 @@ struct ProviderTile: View {
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(RoundedRectangle.continuous(DS.Radius.card).fill(selected ? Color.accentColor.opacity(0.12) : Color.groupFill))
-            .overlay(RoundedRectangle.continuous(DS.Radius.card)
-                .strokeBorder(selected ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: selected ? 2 : 1))
-            .contentShape(RoundedRectangle.continuous(DS.Radius.card))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(UICardButtonStyle(padding: 12, selected: selected))
         .accessibilityLabel("\(provider.displayName), \(caption)")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }

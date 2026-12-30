@@ -34,18 +34,18 @@ struct PrivacySettings: View {
             SettingsGroup(title: "Stored on this Mac",
                           footer: "Other accounts on this Mac can't read it. Nothing leaves this Mac except the optional update check, Spotify album art and, while SkyDock runs agents, what your agents and models send to their providers and the agents SkyDock downloads.") {
                 if dataRows.isEmpty {
-                    Text("Nothing stored yet.").foregroundStyle(.secondary)
+                    Text("Nothing stored yet.").foregroundStyle(Color.uiMuted)
                 }
                 ForEach(dataRows) { row in
                     SettingRow(title: row.title, subtitle: row.detail) {
-                        Text(Format.bytes(Double(row.bytes))).foregroundStyle(.secondary).monospacedDigit()
+                        Text(Format.bytes(Double(row.bytes))).foregroundStyle(Color.uiMuted).monospacedDigit()
                     }
                 }
                 HStack {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDirectory]) }
                     Spacer()
                     Text("Total \(Format.bytes(Double(uninstaller.inventory.dataBytes)))")
-                        .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                        .font(.callout).foregroundStyle(Color.uiMuted).monospacedDigit()
                 }
             }
             SettingsGroup(title: "Added to your Mac",
@@ -139,7 +139,7 @@ struct PrivacySettings: View {
 
     private func statusRow(_ title: String, _ value: String) -> some View {
         SettingRow(title: title) {
-            Text(value).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            Text(value).foregroundStyle(Color.uiMuted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
         }
     }
 }
@@ -167,7 +167,7 @@ struct UninstallSheet: View {
         }
         .padding(DS.Space.xl)
         .frame(width: 460)
-        .capsuleButtons()
+        .uiWindow()
         .interactiveDismissDisabled(started)
         .animation(reduceMotion ? nil : DS.Motion.content, value: service.phase)
     }
@@ -183,15 +183,15 @@ struct UninstallSheet: View {
                     Image(systemName: mode == .uninstall ? "trash.circle.fill" : "arrow.counterclockwise.circle.fill")
                         .font(.system(size: 22))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, Color(nsColor: .systemRed))  // both remove data: destructive
-                        .background(Circle().fill(Color(nsColor: .windowBackgroundColor)).padding(1))
+                        .foregroundStyle(.white, UITone.danger.foreground)  // both remove data: destructive
+                        .background(Circle().fill(Color.uiCanvas).padding(1))
                         .offset(x: 4, y: 4)
                 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 Text(title).font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text(message).font(.callout).foregroundStyle(.secondary)
+                Text(message).font(.callout).foregroundStyle(Color.uiMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -232,12 +232,12 @@ struct UninstallSheet: View {
                     HStack(alignment: .firstTextBaseline, spacing: DS.Space.s + 2) {
                         Image(systemName: item.symbol)
                             .frame(width: 18)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.uiMuted)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.title)
                             if let detail = item.detail {
-                                Text(detail).font(.caption).foregroundStyle(.secondary)
+                                Text(detail).font(.caption).foregroundStyle(Color.uiMuted)
                                     .lineLimit(2).truncationMode(.middle)
                             }
                         }
@@ -247,19 +247,18 @@ struct UninstallSheet: View {
             }
             .padding(DS.Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle.continuous(DS.Radius.group).stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
+            .uiCard(radius: DS.Radius.group)
 
             if !service.inventory.agentHooks.isEmpty || !service.inventory.shellSetup.isEmpty {
                 Text(service.inventory.agentHooks.isEmpty
                      ? "Only SkyDock's own lines are taken out of your shell files."
                      : "Only SkyDock's own entries are taken out of your agent settings and shell files.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.uiMuted)
             }
             if mode == .uninstall, let blocker = service.trashBlocker {
                 // Yellow marks it; the words stay in a readable color.
                 Label {
-                    Text(blocker).foregroundStyle(.secondary)
+                    Text(blocker).foregroundStyle(Color.uiMuted)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
                 }
@@ -322,13 +321,13 @@ struct UninstallSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(step.title(for: mode))
                             .foregroundStyle(state == .waiting || state == .skipped
-                                             ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
+                                             ? Color.uiMuted : .uiInk)
                         if case let .attention(note) = state {
-                            Text(note).font(.caption).foregroundStyle(.secondary)
+                            Text(note).font(.caption).foregroundStyle(Color.uiMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         } else if state == .skipped {
-                            Text("Nothing to remove").font(.caption).foregroundStyle(.tertiary)
+                            Text("Nothing to remove").font(.caption).foregroundStyle(Color.uiFaint)
                         }
                     }
                 }
@@ -338,21 +337,20 @@ struct UninstallSheet: View {
         }
         .padding(DS.Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle.continuous(DS.Radius.group).stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
+        .uiCard(radius: DS.Radius.group)
     }
 
     @ViewBuilder
     private func stateIcon(_ state: UninstallService.StepState) -> some View {
         switch state {
         case .waiting:
-            Image(systemName: "circle.dotted").foregroundStyle(.tertiary)
+            Image(systemName: "circle.dotted").foregroundStyle(Color.uiFaint)
         case .running:
-            ProgressView().controlSize(.small)
+            UISpinner()
         case .done:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success)
         case .skipped:
-            Image(systemName: "minus.circle").foregroundStyle(.tertiary)
+            Image(systemName: "minus.circle").foregroundStyle(Color.uiFaint)
         case .attention:
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
         }
@@ -378,14 +376,13 @@ struct UninstallSheet: View {
                 Button("Cancel", action: close)
                     .keyboardShortcut(.cancelAction)
                 Button(mode == .uninstall ? "Uninstall" : "Erase", role: .destructive) { service.start(mode) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(nsColor: .systemRed))
+                    .buttonStyle(.uiDanger)
             case .running:
                 Button(mode == .uninstall ? "Uninstalling…" : "Erasing…") {}
                     .disabled(true)
             case .review:
                 Button(mode == .uninstall ? "Quit SkyDock" : "Restart SkyDock") { service.finish() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.uiPrimary)
                     .keyboardShortcut(.defaultAction)
             case .finishing:
                 Button(mode == .uninstall ? "Quitting…" : "Restarting…") {}

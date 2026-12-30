@@ -128,7 +128,7 @@ struct ClipboardRow: View {
                 .truncationMode(.tail)
             Spacer(minLength: 4)
             if item.pinned {
-                Image(systemName: "pin.fill").font(.caption).foregroundStyle(DockTab.clipboard.tint)
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.islandSecondary)
             }
             Text(Format.relative(from: Date(), to: item.date))
                 .font(.caption)
@@ -175,7 +175,7 @@ struct ClipboardRow: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.islandSecondary)
             .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.islandCard))
+            .islandCard(cornerRadius: 6)
     }
 }
 
@@ -192,14 +192,14 @@ struct ClipboardDetail: View {
             if let item {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 5) {
-                        Image(systemName: item.symbol).font(.caption.weight(.bold))
-                        Text(item.kind.label.uppercased()).font(.caption.weight(.bold)).tracking(0.5)
+                        Image(systemName: item.symbol).font(.caption.weight(.medium))
+                        Text(item.kind.label).font(.caption.weight(.medium))
                         Spacer()
                         if let app = NSWorkspace.shared.appName(bundleID: item.sourceBundleID) {
                             Text(app).font(.caption).lineLimit(1)
                         }
                     }
-                    .foregroundStyle(Color.islandTertiary)
+                    .foregroundStyle(Color.islandSecondary)
 
                     preview(item)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -305,7 +305,7 @@ struct ClipboardDetail: View {
         VStack(alignment: .leading, spacing: 5) {
             if let output {
                 HStack(spacing: 6) {
-                    PillButton(title: "Copy Result", symbol: "doc.on.doc", tint: DockTab.clipboard.tint, prominent: true) {
+                    PillButton(title: "Copy Result", symbol: "doc.on.doc", kind: .primary) {
                         clipboard.copyText(output, announce: appliedTransform?.title ?? "Copied")
                     }
                     PillButton(title: "Back", symbol: "arrow.uturn.backward") {
@@ -324,11 +324,9 @@ struct ClipboardDetail: View {
                                 Text(transform.title).font(.caption.weight(.medium))
                             }
                             .foregroundStyle(Color.islandPrimary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(Color.islandFill))
+                            .padding(.horizontal, 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandButtonStyle(padding: 4, cornerRadius: 6, kind: .secondary))
                     }
                 }
             }

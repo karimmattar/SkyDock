@@ -41,8 +41,9 @@ struct OnboardingView: View {
                     : .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                   removal: .move(edge: .leading).combined(with: .opacity)))
         .id(page)
-        // The step dots and buttons float over the page in a glass bar on macOS 26.
+        // The step dots and buttons stay in a bar at the end.
         .bottomBar { footer }
+        .disclosureGroupStyle(UIDisclosureStyle())
         .frame(width: Self.size.width, height: Self.size.height)
         // Back from System Settings with a permission switched on: show it straight away.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -54,26 +55,18 @@ struct OnboardingView: View {
 
     private var footer: some View {
         HStack(spacing: DS.Space.s) {
-            HStack(spacing: 6) {
-                ForEach(0..<Self.pages, id: \.self) { index in
-                    Capsule()
-                        .fill(index == page ? Color.accentColor : Color.secondary.opacity(0.3))
-                        .frame(width: index == page ? 16 : 7, height: 7)
-                }
-            }
-            .animation(reduceMotion ? nil : DS.Motion.selection, value: page)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(page + 1) of \(Self.pages)")
+            UIStepDots(count: Self.pages, current: page)
+                .animation(reduceMotion ? nil : DS.Motion.selection, value: page)
             Spacer()
             if page > 0 {
                 Button("Back") { go(to: page - 1) }
-                    .glassButtonStyle()
+                    .buttonStyle(.uiSecondary)
                     .keyboardShortcut(.cancelAction)
             }
             Button(page == Self.pages - 1 ? "Open SkyDock" : "Continue") {
                 if page == Self.pages - 1 { finish() } else { go(to: page + 1) }
             }
-            .prominentGlassButtonStyle()
+            .buttonStyle(.uiPrimary)
             .keyboardShortcut(.defaultAction)
         }
         .controlSize(.large)
@@ -87,15 +80,11 @@ struct OnboardingView: View {
 
     private func pageHeader(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            Text(title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size: 24, weight: .semibold)).tracking(-0.4).accessibilityAddTraits(.isHeader)
             Text(subtitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.uiMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private var groupBackground: some View {
-        RoundedRectangle.continuous(DS.Radius.group).fill(Color.groupFill)
     }
 
     // MARK: 1. Welcome
@@ -106,28 +95,28 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             hero
             VStack(spacing: DS.Space.s) {
-                Text("Welcome to SkyDock").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Welcome to SkyDock").font(.system(size: 30, weight: .semibold)).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 Text("Music, files, timers, your clipboard and AI agents, right at the top of your screen.")
                     .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 56)
             VStack(alignment: .leading, spacing: DS.Space.m) {
                 let prefs = settings.prefs
-                findRow("laptopcomputer", Color(nsColor: .systemBlue),
+                findRow("laptopcomputer",
                         hasNotch ? "Hover over the notch" : "Hover over the top of the screen",
                         prefs.toggleHotkeyEnabled
                             ? "Or press \(prefs.toggleHotkey.displayString) to open SkyDock from any app."
                             : "SkyDock opens right where you point.")
                 if prefs.commandBarHotkeyEnabled {
-                    findRow("magnifyingglass", Color(nsColor: .systemIndigo),
+                    findRow("magnifyingglass",
                             "Press \(prefs.commandBarHotkey.displayString) for the Command Bar",
                             "Find any tool, app or Mac command, and get quick answers.")
                 }
                 if prefs.showMenuBarIcon {
-                    findRow("menubar.rectangle", Color(nsColor: .systemGray),
+                    findRow("menubar.rectangle",
                             "Or use the menu bar icon",
                             "Settings, the Command Bar and this tour are always there.")
                 }
@@ -140,7 +129,7 @@ struct OnboardingView: View {
     /// The brand's sky (a night sky in Dark Mode) with the icon resting on the clouds.
     private var hero: some View {
         ZStack(alignment: .bottom) {
-            BrandSky(ground: Color(nsColor: .windowBackgroundColor), cloudHeight: 70)
+            BrandSky(ground: Color.uiCanvas, cloudHeight: 70)
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 92, height: 92)
@@ -152,12 +141,12 @@ struct OnboardingView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    private func findRow(_ symbol: String, _ color: Color, _ title: String, _ detail: String) -> some View {
+    private func findRow(_ symbol: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: DS.Space.m) {
-            SettingsTile(symbol: symbol, color: color, size: 30)
+            UITile(symbol: symbol, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
+                Text(title).font(.body.weight(.semibold))
+                Text(detail).font(.callout).foregroundStyle(Color.uiMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -184,7 +173,7 @@ struct OnboardingView: View {
                     ForEach(FeatureArea.allCases) { area in areaToggle(area) }
                 }
                 .padding(DS.Space.m + 2)
-                .background(groupBackground)
+                .uiCard(radius: DS.Radius.panel)
             }
             .padding(.horizontal, 36)
             .padding(.top, 32)
@@ -200,27 +189,21 @@ struct OnboardingView: View {
                 HStack {
                     Image(systemName: preset.symbolName)
                         .font(.title3)
-                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                        .foregroundStyle(isSelected ? Color.uiInk : .uiMuted)
                     Spacer()
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.body)
-                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary.opacity(0.5))
+                        .foregroundStyle(isSelected ? Color.uiPrimary : Color.uiEdgeStrong)
                 }
-                Text(preset.title).font(.headline)
+                Text(preset.title).font(.body.weight(.semibold))
                 Text(preset.subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(DS.Space.m)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle.continuous(DS.Radius.group)
-                .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.groupFill))
-            .overlay(RoundedRectangle.continuous(DS.Radius.group)
-                .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: isSelected ? 2 : 1))
-            .contentShape(RoundedRectangle.continuous(DS.Radius.group))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(UICardButtonStyle(padding: DS.Space.m, selected: isSelected))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(preset.title)
         .accessibilityValue(preset.subtitle)
@@ -232,19 +215,18 @@ struct OnboardingView: View {
         return Toggle(isOn: Binding(get: { area.isOn(in: settings.prefs) },
                                     set: { on in area.set(on, in: &settings.prefs) })) {
             HStack(spacing: DS.Space.s + 2) {
-                SettingsTile(symbol: area.symbolName, color: area.tint, size: 26)
+                UITile(symbol: area.symbolName, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(area.title).fontWeight(.medium)
                     Text(area.subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.uiMuted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: DS.Space.xs)
             }
         }
-        .toggleStyle(.switch)
-        .controlSize(.small)
+        .toggleStyle(.uiRow)
         .disabled(!canTurnOff)
         .help(canTurnOff ? area.subtitle : "The island always keeps at least one tab.")
     }
@@ -260,35 +242,35 @@ struct OnboardingView: View {
                 pageHeader("Permissions",
                            "Only what your choices need. Anything else is asked the first time you use it, and every permission is optional.")
                 VStack(alignment: .leading, spacing: DS.Space.s) {
-                    Text("For your choices").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("For your choices").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     VStack(alignment: .leading, spacing: DS.Space.m) {
                         if needed.isEmpty {
                             Label("Nothing you chose needs a permission.", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.uiMuted)
                         }
                         ForEach(Array(needed.enumerated()), id: \.element) { index, kind in
-                            if index > 0 { Divider() }
+                            if index > 0 { UIHairline() }
                             permissionRow(kind, prefs: prefs)
                         }
                     }
                     .padding(DS.Space.m + 2)
-                    .background(groupBackground)
+                    .uiCard(radius: DS.Radius.panel)
                 }
                 DisclosureGroup(isExpanded: $showOtherPermissions) {
                     VStack(alignment: .leading, spacing: DS.Space.m) {
                         ForEach(Array(others.enumerated()), id: \.element) { index, kind in
-                            if index > 0 { Divider() }
+                            if index > 0 { UIHairline() }
                             permissionRow(kind, prefs: prefs)
                         }
                     }
                     .padding(DS.Space.m + 2)
-                    .background(groupBackground)
+                    .uiCard(radius: DS.Radius.panel)
                     .padding(.top, DS.Space.s)
                 } label: {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Other permissions").font(.headline)
+                        Text("Other permissions").font(.body.weight(.semibold))
                         Text("For features you turn on later. You can also allow them in Settings → Privacy & Data.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Color.uiMuted)
                     }
                 }
             }
@@ -325,14 +307,14 @@ struct OnboardingView: View {
                             // Same name as the switch in Settings → General.
                             Text("Launch SkyDock at login")
                             Text("So the island is there every time you start your Mac.")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(Color.uiMuted)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .toggleStyle(.switch)
+                    .toggleStyle(.uiRow)
                     if let loginMessage {
                         Label {
-                            Text(loginMessage).foregroundStyle(.secondary)
+                            Text(loginMessage).foregroundStyle(Color.uiMuted)
                         } icon: {
                             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warning)
                         }
@@ -341,10 +323,10 @@ struct OnboardingView: View {
                     }
                 }
                 .padding(DS.Space.m + 2)
-                .background(groupBackground)
+                .uiCard(radius: DS.Radius.panel)
 
                 VStack(alignment: .leading, spacing: DS.Space.s) {
-                    Text("Shortcuts").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text("Shortcuts").font(.body.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     VStack(alignment: .leading, spacing: DS.Space.s + 2) {
                         if prefs.toggleHotkeyEnabled {
                             shortcutRow("Open or close the island", prefs.toggleHotkey)
@@ -356,20 +338,20 @@ struct OnboardingView: View {
                             shortcutRow("Clipboard history", prefs.clipboardHotkey)
                         }
                         Text("Change them in Settings → Shortcuts.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Color.uiMuted)
                     }
                     .padding(DS.Space.m + 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(groupBackground)
+                    .uiCard(radius: DS.Radius.panel)
                 }
 
                 DisclosureGroup(isExpanded: $showDeveloperSetup) {
                     developerSetup.padding(.top, DS.Space.s)
                 } label: {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("For developers").font(.headline)
+                        Text("For developers").font(.body.weight(.semibold))
                         Text("The skydock command for your terminal, scripts and AI coding agents.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Color.uiMuted)
                     }
                 }
             }
@@ -383,11 +365,7 @@ struct OnboardingView: View {
         HStack {
             Text(title)
             Spacer()
-            Text(combo.displayString)
-                .font(.body.monospaced())
-                .padding(.horizontal, DS.Space.s)
-                .padding(.vertical, DS.Space.xxs)
-                .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.primary.opacity(0.07)))
+            UIKbd(combo.displayString)
         }
         .accessibilityElement(children: .combine)
     }
@@ -395,12 +373,12 @@ struct OnboardingView: View {
     private var developerSetup: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             HStack(alignment: .top, spacing: DS.Space.m) {
-                SettingsTile(symbol: "terminal.fill", color: FeatureArea.dev.tint, size: 26)
+                UITile(symbol: "terminal.fill", size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Command-line tool")
                     Text(CLIInstaller.installedPath.map { "Installed at \($0)." }
                          ?? (cliMessage ?? "Adds skydock to /usr/local/bin, or ~/.local/bin."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Color.uiMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: DS.Space.s)
@@ -408,19 +386,19 @@ struct OnboardingView: View {
                     Button("Install") { cliMessage = CLIInstaller.install().message }
                 }
             }
-            Divider()
+            UIHairline()
             HStack(alignment: .top, spacing: DS.Space.m) {
-                SettingsTile(symbol: "sparkles", color: FeatureArea.agents.tint, size: 26)
+                UITile(symbol: "sparkles", size: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("AI coding agents")
                     Text("Turn on Settings → AI → Agents to chat with Claude, GPT, Gemini and Antigravity, approve their actions from the notch, and run automations. To follow agents you run in a terminal, turn them on in Settings → AI → Agents → Terminal.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Color.uiMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Divider()
+            UIHairline()
             VStack(alignment: .leading, spacing: DS.Space.xs) {
-                Text("Try it in Terminal").font(.caption).foregroundStyle(.secondary)
+                Text("Try it in Terminal").font(.caption).foregroundStyle(Color.uiMuted)
                 Text("skydock notify \"Hello from the terminal\" --style success")
                 Text("skydock timer 25m Focus")
             }
@@ -428,7 +406,7 @@ struct OnboardingView: View {
             .textSelection(.enabled)
         }
         .padding(DS.Space.m + 2)
-        .background(groupBackground)
+        .uiCard(radius: DS.Radius.panel)
     }
 }
 

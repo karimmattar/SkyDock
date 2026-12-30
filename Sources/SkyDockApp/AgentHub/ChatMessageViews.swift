@@ -75,7 +75,7 @@ struct TranscriptRowView: View {
             case let .info(message):
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
@@ -105,9 +105,9 @@ struct AgentTurnHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             ChatIcon(chat: chat, size: 16)
-            Text(chat.agentName).font(.callout.weight(.semibold))
+            Text(chat.agentName).font(.callout.weight(.medium))
             if let date {
-                Text(ChatTime.short(date)).font(.caption).foregroundStyle(.tertiary)
+                Text(ChatTime.short(date)).font(.caption).foregroundStyle(Color.uiFaint)
             }
         }
         .accessibilityElement(children: .combine)
@@ -142,7 +142,7 @@ struct UserBubble: View {
             Spacer(minLength: 72)
             if hovering {
                 HStack(spacing: 6) {
-                    if let date { Text(ChatTime.short(date)).font(.caption2).foregroundStyle(.tertiary) }
+                    if let date { Text(ChatTime.short(date)).font(.caption2).foregroundStyle(Color.uiFaint) }
                     CopyButton(text: { text }, label: "Copy message")
                 }
                 .transition(.opacity)
@@ -156,14 +156,15 @@ struct UserBubble: View {
                             .fixedSize(horizontal: false, vertical: true)
                         if isLong {
                             Button(expanded ? "Show less" : "Show more") { expanded.toggle() }
-                                .buttonStyle(.link)
+                                .buttonStyle(.uiLink)
                                 .font(.caption)
                         }
                     }
                     .padding(.horizontal, 13)
                     .padding(.vertical, 9)
-                    .background(RoundedRectangle.continuous(DS.Radius.card).fill(Color.accentColor.opacity(0.15)))
-                    .overlay(RoundedRectangle.continuous(DS.Radius.card).strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 0.5))
+                    // One tight corner points at who's speaking.
+                    .background(UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, bottomTrailingRadius: 4,
+                                                       topTrailingRadius: 14, style: .continuous).fill(Color.uiFill))
                 }
                 if !attachments.isEmpty {
                     HStack(spacing: 4) {
@@ -173,10 +174,10 @@ struct UserBubble: View {
                                 .lineLimit(1)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                                .background(RoundedRectangle.continuous(6).fill(Color.uiFill))
                         }
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                 }
             }
         }
@@ -211,14 +212,14 @@ struct AssistantMessage: View {
                 }
             if let regenerate {
                 // Under the last answer, as in the prototype: copy it or ask for another.
-                HStack(spacing: 12) {
+                HStack(spacing: 2) {
                     CopyButton(text: { text }, label: "Copy answer", showsTitle: true)
                     Button(action: regenerate) { Label("New Answer", systemImage: "arrow.clockwise") }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.uiGhost)
+                        .controlSize(.small)
                         .help("Answer the last message again; the new answer replaces this one in what the model remembers")
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .padding(.leading, -8)   // the quiet buttons' own padding, so their icons line up with the text
             }
         }
         .onHover { hovering = $0 }
@@ -232,12 +233,14 @@ struct AssistantMessage: View {
 
 // MARK: - Steps
 
-/// A run of tool calls and thoughts, folded into one line: "Read 3 files, ran 2 commands".
+/// A run of tool calls and thoughts, folded into one line: the kinds of tools as small tiles,
+/// then "Read 3 files, ran 2 commands". Unfolded, each call is its own card.
 struct StepsRow: View {
     let items: [TranscriptItem]
     /// The agent is working on these right now.
     let live: Bool
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tools: [ToolEntry] {
         items.compactMap { if case let .tool(entry) = $0.content { return entry } else { return nil } }
@@ -249,30 +252,50 @@ struct StepsRow: View {
         return tools.last?.title
     }
 
+    private var isRunning: Bool {
+        live && tools.contains { $0.status == "in_progress" || $0.status == "pending" }
+    }
+
+    /// The tiles before the line: each kind of tool once, three at most.
+    private var kinds: [String] {
+        var seen = Set<String>()
+        let symbols = tools.map { ToolRow.symbol(for: $0.kind) }.filter { seen.insert($0).inserted }
+        return symbols.isEmpty ? ["brain"] : Array(symbols.prefix(3))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                expanded.toggle()
+                withAnimation(reduceMotion ? nil : DS.Motion.content) { expanded.toggle() }
             } label: {
-                HStack(spacing: 7) {
-                    statusIcon.frame(width: 14)
-                    Text(TranscriptLayout.summary(of: items))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    HStack(spacing: -5) {
+                        ForEach(Array(kinds.enumerated()), id: \.element) { index, symbol in
+                            UITile(symbol: symbol, size: 22, tint: .uiMuted).zIndex(Double(-index))
+                        }
+                    }
+                    Group {
+                        if isRunning {
+                            UIShimmerText(text: TranscriptLayout.summary(of: items))
+                        } else {
+                            Text(TranscriptLayout.summary(of: items)).foregroundStyle(Color.uiMuted)
+                        }
+                    }
+                        .font(.body)
                         .lineLimit(1)
                         .layoutPriority(1)
                     if let current, !expanded {
                         Text(current)
-                            .font(.callout)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.uiFaint)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    Spacer(minLength: 4)
+                    failedMark
                     Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.uiFaint)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
@@ -281,44 +304,38 @@ struct StepsRow: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             .accessibilityHint("Shows each step")
             if expanded {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(items) { item in
                         switch item.content {
-                        case let .tool(entry): ToolRow(entry: entry, nested: true)
+                        case let .tool(entry): ToolRow(entry: entry)
                         case let .thought(text): ThoughtView(text: text, live: false)
                         default: EmptyView()
                         }
                     }
                 }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(Color.secondary.opacity(0.2)).frame(width: 1).padding(.leading, 6)
-                }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
         }
         .padding(.vertical, 2)
     }
 
     @ViewBuilder
-    private var statusIcon: some View {
-        if live, tools.contains(where: { $0.status == "in_progress" || $0.status == "pending" }) {
-            ProgressView().controlSize(.mini)
-        } else if tools.contains(where: { $0.status == "failed" }) {
+    private var failedMark: some View {
+        if tools.contains(where: { $0.status == "failed" }) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.warning).accessibilityLabel("Some steps failed")
-        } else {
-            Image(systemName: "checklist").foregroundStyle(.secondary).accessibilityHidden(true)
         }
     }
 }
 
+/// One tool call as a card: what kind it is, what it did, and how it went. Its files, changes
+/// and output fold out below.
 struct ToolRow: View {
     let entry: ToolEntry
-    var nested = false
     @State private var expanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(entry: ToolEntry, nested: Bool = false, expandedAtStart: Bool = false) {
+    init(entry: ToolEntry, expandedAtStart: Bool = false) {
         self.entry = entry
-        self.nested = nested
         _expanded = State(initialValue: expandedAtStart)
     }
 
@@ -333,24 +350,25 @@ struct ToolRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                if hasDetail { expanded.toggle() }
+                if hasDetail { withAnimation(reduceMotion ? nil : DS.Motion.content) { expanded.toggle() } }
             } label: {
-                HStack(spacing: 7) {
-                    statusIcon.frame(width: 14)
-                    Image(systemName: Self.symbol(for: entry.kind)).foregroundStyle(.secondary).frame(width: 14)
+                HStack(spacing: 9) {
+                    Image(systemName: Self.symbol(for: entry.kind)).foregroundStyle(Color.uiMuted).frame(width: 16)
                         .accessibilityHidden(true)
-                    Text(entry.title).font(.callout).lineLimit(1).truncationMode(.middle)
+                    Text(entry.title).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     if let counts {
                         DiffCounts(added: counts.added, removed: counts.removed)
                     }
+                    statusIcon.frame(width: 14)
                     if hasDetail {
                         Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.uiFaint)
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
                 }
+                .frame(minHeight: 22)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -359,18 +377,18 @@ struct ToolRow: View {
             if expanded {
                 ForEach(entry.locations, id: \.self) { path in
                     HStack(spacing: 4) {
-                        Text(path).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(path).font(.system(.caption, design: .monospaced)).foregroundStyle(Color.uiMuted)
                             .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                         if path.hasPrefix("/"), FileManager.default.fileExists(atPath: path) {
                             Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                             } label: { Image(systemName: "arrow.right.circle") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.uiIcon)
                             .help("Show in Finder")
                             .accessibilityLabel("Show in Finder")
                         }
                     }
-                    .padding(.leading, 21)
+                    .padding(.leading, 25)
                 }
                 ForEach(changes, id: \.path) { change in
                     DiffView(diff: change, showsPath: changes.count > 1)
@@ -380,7 +398,9 @@ struct ToolRow: View {
                 }
             }
         }
-        .modifier(ToolRowFrame(nested: nested))
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, DS.Space.s)
+        .contentCard(radius: DS.Radius.group, padding: 0)
     }
 
     private var statusText: String {
@@ -395,10 +415,10 @@ struct ToolRow: View {
     @ViewBuilder
     private var statusIcon: some View {
         switch entry.status {
-        case "completed": Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success).accessibilityHidden(true)
+        case "completed": Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.uiAccent).accessibilityHidden(true)
         case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(Color.failure).accessibilityHidden(true)
-        case "in_progress": ProgressView().controlSize(.mini)
-        default: Image(systemName: "circle.dotted").foregroundStyle(.secondary).accessibilityHidden(true)
+        case "in_progress": UISpinner(size: 12)
+        default: Image(systemName: "circle.dotted").foregroundStyle(Color.uiMuted).accessibilityHidden(true)
         }
     }
 
@@ -479,12 +499,12 @@ struct DiffView: View {
             if showsPath || diff.isNewFile {
                 HStack(spacing: 6) {
                     Text((diff.path as NSString).lastPathComponent).font(.caption.weight(.medium))
-                    if diff.isNewFile { Text("New file").font(.caption).foregroundStyle(.secondary) }
+                    if diff.isNewFile { Text("New file").font(.caption).foregroundStyle(Color.uiMuted) }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.07))
+                .background(Color.uiFill)
                 .help(diff.path)
             }
             ScrollView(.horizontal) {
@@ -503,13 +523,13 @@ struct DiffView: View {
             .onPreferenceChange(DiffWidthKey.self) { width = $0 }
             if lines.count > Self.shownLines {
                 Button(expanded ? "Show less" : "Show all \(lines.count) lines") { expanded.toggle() }
-                    .buttonStyle(.link)
+                    .buttonStyle(.uiLink)
                     .font(.caption)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 8)
             }
         }
-        .contentCard(radius: DS.Radius.group, padding: 0)
+        .contentCard(radius: DS.Radius.control, padding: 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(lines))
     }
@@ -519,7 +539,7 @@ struct DiffView: View {
         if line.kind == .gap {
             Text(line.text)
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Color.uiFaint)
                 .padding(.leading, 78)
                 .padding(.vertical, 3)
         } else {
@@ -533,7 +553,7 @@ struct DiffView: View {
                     .padding(.trailing, 10)
             }
             .font(.system(.caption, design: .monospaced))
-            .foregroundStyle(line.kind == .same ? Color.secondary : Color.primary)
+            .foregroundStyle(line.kind == .same ? Color.uiMuted : Color.uiInk)
             .padding(.vertical, 1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(background(line.kind))
@@ -564,22 +584,6 @@ struct DiffView: View {
     }
 }
 
-/// A step on its own is a card; inside a folded group of steps it's a plain row.
-private struct ToolRowFrame: ViewModifier {
-    let nested: Bool
-
-    func body(content: Content) -> some View {
-        if nested {
-            content.padding(.horizontal, 6).padding(.vertical, 3)
-        } else {
-            content
-                .padding(.horizontal, DS.Space.m)
-                .padding(.vertical, DS.Space.s)
-                .contentCard(padding: 0)
-        }
-    }
-}
-
 /// A tool's output: monospaced, scrollable, with a copy button.
 struct OutputBox: View {
     let text: String
@@ -596,7 +600,7 @@ struct OutputBox: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxHeight: 220)
-        .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.secondary.opacity(0.08)))
+        .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.uiFill))
         .overlay(alignment: .topTrailing) {
             CopyButton(text: { text }, label: "Copy output").padding(DS.Space.xs)
         }
@@ -619,15 +623,15 @@ struct ThoughtView: View {
                 expanded.toggle()
             } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "brain").foregroundStyle(.secondary).frame(width: 14).accessibilityHidden(true)
-                    Text(live ? "Thinking…" : "Thought").font(.callout).foregroundStyle(.secondary)
+                    Image(systemName: "brain").foregroundStyle(Color.uiFaint).frame(width: 14).accessibilityHidden(true)
+                    Text(live ? "Thinking…" : "Thought").font(.callout).foregroundStyle(Color.uiMuted)
                     if !expanded {
-                        Text(preview).font(.callout).foregroundStyle(.tertiary).lineLimit(1)
+                        Text(preview).font(.callout).foregroundStyle(Color.uiFaint).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.uiFaint)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
                 .contentShape(Rectangle())
@@ -638,7 +642,7 @@ struct ThoughtView: View {
             if expanded {
                 Text(text)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 21)
@@ -655,33 +659,46 @@ struct PlanCard: View {
     private var done: Int { lines.filter { $0.status == "completed" }.count }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label("Plan", systemImage: "list.bullet.clipboard").font(.callout.weight(.semibold))
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Plan").font(.system(size: 14, weight: .medium))
                 Spacer()
-                Text("\(done) of \(lines.count) done").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text("\(done) of \(lines.count) done").font(.caption).foregroundStyle(Color.uiFaint).monospacedDigit()
             }
-            ProgressView(value: Double(done), total: Double(max(lines.count, 1)))
-                .progressViewStyle(.linear)
-                .tint(Color.success)
+            UIProgressBar(value: Double(done) / Double(max(lines.count, 1)))
+                .padding(.bottom, 2)
                 .accessibilityHidden(true)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: line.status == "completed" ? "checkmark.circle.fill"
-                          : line.status == "in_progress" ? "circle.inset.filled" : "circle")
-                        .foregroundStyle(line.status == "completed" ? Color.success : line.status == "in_progress" ? Color.accentColor : Color.secondary)
-                        .font(.caption)
-                        .accessibilityHidden(true)
-                    Text(line.content).font(.callout)
-                        .strikethrough(line.status == "completed", color: .secondary)
-                        .foregroundStyle(line.status == "completed" ? .secondary : .primary)
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    mark(line.status).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                    Text(line.content)
+                        .foregroundStyle(line.status == "completed" ? Color.uiFaint : line.status == "in_progress" ? .uiInk : .uiMuted)
                         .fontWeight(line.status == "in_progress" ? .medium : .regular)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(line.status == "completed" ? "done" : line.status == "in_progress" ? "in progress" : "to do")
             }
         }
-        .contentCard()
+        .contentCard(padding: 14)
+    }
+
+    /// A solid check when done, a ring that turns while it's worked on, an empty ring before.
+    @ViewBuilder private func mark(_ status: String?) -> some View {
+        Group {
+            switch status {
+            case "completed":
+                Image(systemName: "checkmark.circle.fill").resizable().foregroundStyle(Color.uiAccent)
+            case "in_progress":
+                ZStack {
+                    Circle().strokeBorder(Color.uiFillStrong, lineWidth: 1.6)
+                    RingSpinnerView(color: NSColor(.uiAccent))
+                }
+            default:
+                Circle().strokeBorder(Color.uiEdgeStrong, lineWidth: 1.4)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .accessibilityHidden(true)
     }
 }
 
@@ -698,34 +715,49 @@ struct ChatPermissionRow: View {
     var body: some View {
         let open = decision == nil && hub.pending.contains { $0.id == request.id }
         if open {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Image(systemName: "hand.raised.fill").foregroundStyle(Color.warning).accessibilityHidden(true)
-                    Text("\(request.provider.displayName) asks to: \(request.action)")
-                        .font(.callout.weight(.semibold))
-                        .lineLimit(3)
-                }
-                if let detail = request.detail, !detail.isEmpty, detail != request.action {
-                    Text(detail)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .lineLimit(8)
-                        .padding(DS.Space.s)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.secondary.opacity(0.1)))
-                }
-                HStack(spacing: 8) {
-                    Button("Deny", role: .destructive) { hub.respond(request, .deny) }
+                    PulsingDot(color: .warning).frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text("\(request.provider.displayName) needs your input").fontWeight(.medium)
                     Spacer()
-                    Button("Allow Session") { hub.respond(request, .allowSession) }
-                        .help("Allow this, and the same kind of request, for the rest of this chat")
-                        .disabled(!armed)
-                    Button("Allow Once") { hub.respond(request, .allowOnce) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!armed)
+                    UIBadge(text: request.project)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                UIHairline()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(request.action)
+                        .font(.system(size: 14, weight: .medium))
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                    if let detail = request.detail, !detail.isEmpty, detail != request.action {
+                        Text(detail)
+                            .font(.system(.callout, design: .monospaced))
+                            .foregroundStyle(Color.uiMuted)
+                            .textSelection(.enabled)
+                            .lineLimit(8)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.uiFill))
+                    }
+                    HStack(spacing: 6) {
+                        Button("Allow Once") { hub.respond(request, .allowOnce) }
+                            .buttonStyle(.uiPrimary)
+                            .disabled(!armed)
+                        Button("Allow Session") { hub.respond(request, .allowSession) }
+                            .buttonStyle(.uiSecondary)
+                            .help("Allow this, and the same kind of request, for the rest of this chat")
+                            .disabled(!armed)
+                        Spacer()
+                        Button("Deny", role: .destructive) { hub.respond(request, .deny) }
+                            .buttonStyle(.uiDanger)
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(14)
             }
-            .contentCard(tint: .warning)
+            .contentCard(padding: 0)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Approval needed")
             .onAppear {
@@ -741,8 +773,8 @@ struct ChatPermissionRow: View {
             HStack(spacing: 7) {
                 Image(systemName: symbol).foregroundStyle(color).frame(width: 14).accessibilityHidden(true)
                 Text(request.action).font(.callout).lineLimit(1).truncationMode(.middle)
-                Text("·").foregroundStyle(.tertiary)
-                Text(outcome).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text("·").foregroundStyle(Color.uiFaint)
+                Text(outcome).font(.callout).foregroundStyle(Color.uiMuted).lineLimit(1)
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -763,7 +795,7 @@ struct ChatPermissionRow: View {
         switch decision {
         case "deny": return .failure
         case "allow_once", "allow_session": return .success
-        default: return .secondary
+        default: return .uiMuted
         }
     }
 
@@ -797,8 +829,8 @@ struct HandoffCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "arrowshape.turn.up.right.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true)
-                Text("Handed over from").font(.callout).foregroundStyle(.secondary)
+                Image(systemName: "arrowshape.turn.up.right.fill").foregroundStyle(Color.uiMuted).accessibilityHidden(true)
+                Text("Handed over from").font(.callout).foregroundStyle(Color.uiMuted)
                 if let provider = note.fromProvider {
                     AgentIcon(kind: provider.agentKind, size: 14)
                     Text(provider.displayName).font(.callout.weight(.semibold))
@@ -806,13 +838,13 @@ struct HandoffCard: View {
                 Spacer()
                 if let id = note.fromSessionID {
                     Button("Open Earlier Chat") { openChat(id) }
-                        .buttonStyle(.link)
+                        .buttonStyle(.uiLink)
                         .font(.caption)
                         .help(note.fromTitle ?? "")
                 }
             }
             if let title = note.fromTitle, !title.isEmpty {
-                Text("“\(title)”").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("“\(title)”").font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
             }
             if let objective = note.objective, !objective.isEmpty {
                 labeled("Goal", objective)
@@ -823,18 +855,18 @@ struct HandoffCard: View {
             DisclosureGroup(isExpanded: $showCapsule) {
                 MarkdownView(text: capsule)
                     .padding(10)
-                    .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.secondary.opacity(0.06)))
+                    .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.uiFill))
             } label: {
-                Text("What SkyDock sent").font(.caption).foregroundStyle(.secondary)
+                Text("What SkyDock sent").font(.caption).foregroundStyle(Color.uiMuted)
             }
         }
-        .contentCard(tint: .accentColor)
+        .contentCard()
         .accessibilityElement(children: .contain)
     }
 
     private func labeled(_ title: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color.uiMuted).frame(width: 34, alignment: .leading)
             Text(text).font(.callout).textSelection(.enabled).lineLimit(6)
         }
     }
@@ -849,15 +881,15 @@ struct HandoffSentRow: View {
     var body: some View {
         let exists = hub.chats.contains { $0.id == chatID }
         HStack(spacing: 6) {
-            Image(systemName: "arrowshape.turn.up.right.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true)
-            Text(message).font(.caption).foregroundStyle(.secondary)
+            Image(systemName: "arrowshape.turn.up.right.fill").foregroundStyle(Color.uiMuted).accessibilityHidden(true)
+            Text(message).font(.caption).foregroundStyle(Color.uiMuted)
             if exists {
-                Button("Open") { openChat(chatID) }.buttonStyle(.link).font(.caption)
+                Button("Open") { openChat(chatID) }.buttonStyle(.uiLink).font(.caption)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Capsule().fill(Color.accentColor.opacity(0.08)))
+        .background(RoundedRectangle.continuous(7).fill(Color.uiFill))
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
@@ -892,7 +924,7 @@ struct ErrorCard: View {
             }
             CopyButton(text: { message }, label: "Copy error")
         }
-        .contentCard(tint: .failure)
+        .contentCard(tone: .danger)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Error: \(message)")
     }
@@ -903,35 +935,27 @@ struct TurnEndRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            VStack { Divider() }
-            Text(title).font(.caption).foregroundStyle(.secondary).fixedSize()
-            VStack { Divider() }
+            VStack { UIHairline() }
+            Text(title).font(.caption).foregroundStyle(Color.uiMuted).fixedSize()
+            VStack { UIHairline() }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Three dots that pulse while the agent works (still with Reduce Motion).
+/// A small pill while the agent works: eight rays light up in turn, and light passes over the
+/// words. With Reduce Motion both stay still.
 struct WorkingIndicator: View {
     let text: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase = false
 
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 3) {
-                ForEach(0..<3) { index in
-                    Circle()
-                        .fill(Color.secondary)
-                        .frame(width: 5, height: 5)
-                        .opacity(reduceMotion ? 0.7 : (phase ? 1 : 0.25))
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.6).repeatForever().delay(Double(index) * 0.2),
-                                   value: phase)
-                }
-            }
-            Text(text).font(.callout).foregroundStyle(.secondary)
+            UISpinner(size: 14)
+            UIShimmerText(text: text)
         }
-        .onAppear { phase = true }
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .uiCard(radius: 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
     }
@@ -975,10 +999,12 @@ struct CopyButton: View {
                 Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
             } else {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .foregroundStyle(copied ? Color.success : Color.secondary)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(copied ? Color.success : Color.uiMuted)
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(UIButtonStyle(kind: .ghost, square: !showsTitle))
+        .controlSize(.small)
         .help(copied ? "Copied" : label)
         .accessibilityLabel(copied ? "Copied" : label)
     }
@@ -999,7 +1025,7 @@ struct MarkdownBlocksView: View {
     let blocks: [RenderedBlock]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 11) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
@@ -1011,7 +1037,7 @@ struct MarkdownBlocksView: View {
     private func view(for block: RenderedBlock) -> some View {
         switch block {
         case let .paragraph(text):
-            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(text).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         case let .heading(level, text):
             Text(text)
                 .font(level == 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
@@ -1030,15 +1056,15 @@ struct MarkdownBlocksView: View {
             }
         case let .quote(text):
             HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 1.5).fill(Color.secondary.opacity(0.35)).frame(width: 3)
-                Text(text).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                RoundedRectangle(cornerRadius: 1.5).fill(Color.uiFillStrong).frame(width: 3)
+                Text(text).foregroundStyle(Color.uiMuted).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         case let .code(code, language):
             CodeBlockView(code: code, language: language)
         case let .table(header, alignments, rows):
             MarkdownTable(header: header, alignments: alignments, rows: rows)
         case .rule:
-            Divider().padding(.vertical, 2)
+            UIHairline().padding(.vertical, 4)
         }
     }
 
@@ -1046,12 +1072,12 @@ struct MarkdownBlocksView: View {
     private func marker(for item: RenderedListItem) -> some View {
         if let checked = item.checked {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .foregroundStyle(checked ? Color.accentColor : .secondary)
+                .foregroundStyle(checked ? Color.uiInk : .uiFaint)
                 .accessibilityLabel(checked ? "Done" : "To do")
         } else if item.isOrdered {
-            Text(item.marker).monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 16, alignment: .trailing)
+            Text(item.marker).monospacedDigit().foregroundStyle(Color.uiMuted).frame(minWidth: 16, alignment: .trailing)
         } else {
-            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(.secondary).frame(minWidth: 10)
+            Text(item.depth == 0 ? "•" : "◦").foregroundStyle(Color.uiMuted).frame(minWidth: 10)
         }
     }
 }
@@ -1068,24 +1094,25 @@ struct CodeBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "Code" : language).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(language.isEmpty ? "Code" : language).font(.caption.weight(.medium)).foregroundStyle(Color.uiMuted)
                 Spacer()
-                CopyButton(text: { code }, label: "Copy code", showsTitle: true)
-                    .font(.caption)
+                CopyButton(text: { code }, label: "Copy code")
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.secondary.opacity(0.07))
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .padding(.vertical, 3)
+            .overlay(alignment: .bottom) { UIHairline() }
             ScrollView(.horizontal) {
                 Text(CodeTheme.highlighted(shown, language: language))
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: true)
-                    .padding(10)
+                    .lineSpacing(2)
+                    .padding(12)
             }
             if isLong {
                 Button(expanded ? "Show less" : "Show all \(lineCount) lines") { expanded.toggle() }
-                    .buttonStyle(.link)
+                    .buttonStyle(.uiLink)
                     .font(.caption)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 8)
@@ -1140,11 +1167,11 @@ enum CodeTheme {
         }
     }
 
-    private static let keyword = dynamic(dark: 0xC79BFF, light: 0x7A35C8)
-    private static let string = dynamic(dark: 0x8FD694, light: 0x2B7A31)
+    private static let keyword = dynamic(dark: 0xC79BFF, light: 0x8A35D6)
+    private static let string = dynamic(dark: 0x7FD6C2, light: 0x0B7A6C)
     private static let comment = dynamic(dark: 0x8E96A3, light: 0x5F6673)
-    private static let number = dynamic(dark: 0xF2B279, light: 0xA65200)
-    private static let type = dynamic(dark: 0x6FB8FF, light: 0x1C64C2)
+    private static let number = dynamic(dark: 0xF2B279, light: 0xA8550A)
+    private static let type = dynamic(dark: 0x6FB8FF, light: 0x006DCB)
     /// Added and removed lines in a diff.
     static let added = dynamic(dark: 0x5FD37A, light: 0x1F7A35)
     static let removed = dynamic(dark: 0xFF7B72, light: 0xC2271D)
@@ -1173,7 +1200,7 @@ struct MarkdownTable: View {
                         Text(cell).font(.callout.weight(.semibold)).gridColumnAlignment(alignment(index))
                     }
                 }
-                Divider()
+                UIHairline()
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
@@ -1182,9 +1209,10 @@ struct MarkdownTable: View {
                     }
                 }
             }
-            .padding(10)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
         }
-        .overlay(RoundedRectangle.continuous(DS.Radius.group).strokeBorder(Color(nsColor: .separatorColor)))
+        .contentCard(radius: DS.Radius.group, padding: 0)
     }
 
     private func alignment(_ index: Int) -> HorizontalAlignment {
@@ -1239,7 +1267,7 @@ enum RenderedBlock {
         var result = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         let codeRanges = result.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
         for range in codeRanges {
-            result[range][AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = Color.secondary.opacity(0.14)
+            result[range][AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] = Color.uiFill
         }
         return result
     }

@@ -182,7 +182,7 @@ final class CalendarService: ObservableObject {
                     ReminderItem(id: reminder.calendarItemIdentifier, title: reminder.title ?? "Reminder",
                                  due: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
                                  dueHasTime: reminder.dueDateComponents?.hour != nil,
-                                 color: Color(nsColor: reminder.calendar?.color ?? .systemOrange))
+                                 color: Color(nsColor: reminder.calendar?.color ?? .systemGray))
                 }
             DispatchQueue.main.async { self?.reminders = Array(items) }
         }

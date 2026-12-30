@@ -238,7 +238,7 @@ final class KeepAwakeService: ObservableObject {
         } else {
             until = nil
         }
-        // Keep Awake lives in the Dev tab, so it wears Dev's color and opens there.
+        // Keep Awake lives in the Dev tab, so it opens there.
         let tint = DockTab.dev.tint
         activities.set(LiveActivity(id: "awake", kind: .awake, leading: .symbol("cup.and.saucer.fill", tint),
                                     trailing: until.map { .countdown(end: $0, pausedRemaining: nil, tint) } ?? .none,

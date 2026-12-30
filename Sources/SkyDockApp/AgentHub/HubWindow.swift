@@ -126,8 +126,8 @@ struct HubWindowView: View {
                 // Snapshots can't capture macOS 26's floating glass sidebar (as in Settings), so
                 // they draw the same list as a plain column.
                 HStack(spacing: 0) {
-                    HubSidebar(model: model, hub: hub).frame(width: 290)
-                    Divider()
+                    HubSidebar(model: model, hub: hub).frame(width: 290).background(Color.uiSidebar)
+                    UIHairline(vertical: true)
                     detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
@@ -141,7 +141,7 @@ struct HubWindowView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { connectionBanner }
-        .capsuleButtons()
+        .uiWindow()
         .background {
             // ⌘K from anywhere in the window.
             Button("Search Chats and Commands") { model.searching = true }
@@ -212,33 +212,29 @@ struct HubWindowView: View {
         }
         .padding(.horizontal, DS.Space.l)
         .padding(.vertical, DS.Space.s)
-        .background(.bar)
+        .background(Color.uiSurface)
+        .overlay(alignment: .bottom) { UIHairline() }
     }
 }
 
-/// What a pane shows with nothing chosen: the system's own empty state on macOS 14 and later.
+/// What a pane shows with nothing chosen.
 struct HubPlaceholder: View {
     let symbol: String
     let title: String
     var message: String?
 
     var body: some View {
-        if #available(macOS 14.0, *) {
-            ContentUnavailableView {
-                Label(title, systemImage: symbol)
-            } description: {
-                if let message { Text(message) }
+        VStack(spacing: 6) {
+            UITile(symbol: symbol, size: 40, tint: .uiMuted).padding(.bottom, 6)
+            Text(title).font(.title3.weight(.medium))
+            if let message {
+                Text(message).foregroundStyle(Color.uiMuted).multilineTextAlignment(.center).frame(maxWidth: 380)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        } else {
-            VStack(spacing: DS.Space.s) {
-                Image(systemName: symbol).font(.largeTitle).foregroundStyle(.tertiary)
-                Text(title).font(.title3.weight(.semibold))
-                if let message {
-                    Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
-                }
-            }
-            .padding()
         }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -268,17 +264,18 @@ private struct DetailChrome<Leading: View, Actions: View>: ViewModifier {
                     leading
                     VStack(alignment: .leading, spacing: DS.Space.xxs) {
                         Text(title).font(.headline).lineLimit(1)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                     }
                     .layoutPriority(1)
                     Spacer(minLength: DS.Space.s)
-                    HStack(spacing: DS.Space.xs) { actions }
+                    HStack(spacing: DS.Space.xxs) { actions }
                         .labelStyle(.iconOnly)
+                        .buttonStyle(.uiIcon)
                         .fixedSize()
                 }
                 .padding(.horizontal, DS.Space.l)
                 .padding(.vertical, 10)
-                Divider()
+                UIHairline()
                 content
             }
         } else {
@@ -286,7 +283,8 @@ private struct DetailChrome<Leading: View, Actions: View>: ViewModifier {
                 .navigationTitle(title)
                 .navigationSubtitle(subtitle)
                 .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) { actions }
+                    // The system draws its own toolbar buttons.
+                    ToolbarItemGroup(placement: .primaryAction) { Group { actions }.buttonStyle(.automatic) }
                 }
         }
     }
@@ -315,7 +313,7 @@ private struct SidePanel<Panel: View>: ViewModifier {
             HStack(spacing: 0) {
                 content
                 if isPresented {
-                    Divider()
+                    UIHairline(vertical: true)
                     panel
                         .frame(width: 290)
                         .transition(reduceMotion ? .opacity : .move(edge: .trailing))
@@ -347,11 +345,8 @@ struct HubSidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: DS.Space.s) {
-                Picker("Show", selection: $model.section) {
-                    ForEach(HubWindowModel.Section.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                UISegmented("Show", selection: $model.section,
+                            segments: HubWindowModel.Section.allCases.map { .init(value: $0, title: $0.rawValue) }, fills: true)
                 if model.section == .chats {
                     Menu {
                         Picker("Group by", selection: $grouping) {
@@ -359,9 +354,10 @@ struct HubSidebar: View {
                         }
                         Toggle("Show Archived", isOn: $model.showArchived)
                     } label: {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
+                        Image(systemName: "line.3.horizontal.decrease")
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.uiIcon)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Group and filter")
@@ -462,6 +458,7 @@ struct HubSidebar: View {
                     Section(group.title) {
                         ForEach(group.chats) { chat in
                             SidebarChatRow(chat: chat, waiting: chat.status == .awaitingApproval || hub.hasPending(chat.id))
+                                .quietSelection(model.selectedChatID == chat.id)
                                 .tag(chat.id)
                                 .contextMenu { contextMenu(for: chat) }
                         }
@@ -471,7 +468,7 @@ struct HubSidebar: View {
             .listStyle(.sidebar)
             .overlay {
                 if filteredChats.isEmpty {
-                    Text(query.isEmpty ? "No chats yet" : "No chats match").foregroundStyle(.secondary)
+                    Text(query.isEmpty ? "No chats yet" : "No chats match").foregroundStyle(Color.uiMuted)
                 }
             }
         }
@@ -526,16 +523,17 @@ struct HubSidebar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Image(systemName: HubFormat.symbol(for: item.automation.trigger))
-                            .foregroundStyle(item.automation.enabled ? Color.accentColor : .secondary)
+                            .foregroundStyle(item.automation.enabled ? Color.uiInk : .uiFaint)
                             .frame(width: 16)
                         Text(item.automation.name).fontWeight(.medium).lineLimit(1)
                         Spacer(minLength: 4)
                         SidebarRunBadge(run: item.lastRun, running: item.isRunning)
                     }
-                    Text(HubFormat.triggerSummary(item)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(HubFormat.triggerSummary(item)).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                         .padding(.leading, 22)
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, 3)
+                .quietSelection(model.automationDraft == nil && model.selectedAutomationID == item.id)
                 .tag(item.id)
                 .contextMenu {
                     Button("Run Now") { hub.runAutomation(item) }
@@ -546,7 +544,7 @@ struct HubSidebar: View {
         .listStyle(.sidebar)
         .overlay {
             if filteredAutomations.isEmpty {
-                Text(hub.automations.isEmpty ? "No automations yet" : "No automations match").foregroundStyle(.secondary)
+                Text(hub.automations.isEmpty ? "No automations yet" : "No automations match").foregroundStyle(Color.uiMuted)
             }
         }
     }
@@ -566,7 +564,7 @@ private struct SidebarChrome<NewButton: View>: ViewModifier {
         } else {
             content
                 .searchable(text: $query, placement: .sidebar, prompt: prompt)
-                .toolbar { ToolbarItem(placement: .primaryAction) { newButton } }
+                .toolbar { ToolbarItem(placement: .primaryAction) { newButton.buttonStyle(.automatic) } }
         }
     }
 }
@@ -579,26 +577,26 @@ struct SidebarChatRow: View {
         HStack(spacing: 8) {
             ZStack {
                 if chat.status == .running && !waiting {
-                    ProgressView().controlSize(.small).scaleEffect(0.8)
+                    UISpinner()
                 } else {
                     ChatIcon(chat: chat, size: 16)
                 }
             }
             .frame(width: 18, height: 18)
             VStack(alignment: .leading, spacing: 1) {
-                Text(chat.title).lineLimit(1)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(chat.title).foregroundStyle(Color.uiInk).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(Color.uiFaint).lineLimit(1)
             }
             Spacer(minLength: 2)
             if waiting {
-                Image(systemName: "hand.raised.fill").foregroundStyle(Color.warning).help("Waiting for your approval")
+                UIBadge(text: "Needs you", tone: .warning, live: true).help("Waiting for your approval")
             } else if chat.status == .error {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.failure).help(chat.lastError ?? "Error")
+                UIBadge(text: "Failed", tone: .danger).help(chat.lastError ?? "Error")
             } else if chat.archived {
-                Image(systemName: "archivebox").foregroundStyle(.secondary)
+                Image(systemName: "archivebox").foregroundStyle(Color.uiMuted)
             }
         }
-        .padding(.vertical, 1)
+        .padding(.vertical, 3)
     }
 
     private var subtitle: String {
@@ -613,7 +611,7 @@ struct SidebarRunBadge: View {
 
     var body: some View {
         if running {
-            ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+            UISpinner(size: 13)
         } else if let run {
             Image(systemName: HubFormat.symbol(for: run.status))
                 .foregroundStyle(HubFormat.color(for: run.status))
@@ -622,30 +620,16 @@ struct SidebarRunBadge: View {
     }
 }
 
-struct SidebarSearchField: NSViewRepresentable {
+struct SidebarSearchField: View {
     @Binding var text: String
     var placeholder: String
 
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
-        field.placeholderString = placeholder
-        field.delegate = context.coordinator
-        field.controlSize = .regular
-        field.sendsSearchStringImmediately = true
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        if field.stringValue != text { field.stringValue = text }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        let text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
-        func controlTextDidChange(_ notification: Notification) {
-            if let field = notification.object as? NSSearchField { text.wrappedValue = field.stringValue }
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.uiFaint)
+            TextField("", text: $text, prompt: Text(placeholder).foregroundColor(.uiPlaceholder)).textFieldStyle(.plain)
         }
+        .uiField()
+        .accessibilityLabel(placeholder)
     }
 }

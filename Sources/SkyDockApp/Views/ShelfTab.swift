@@ -27,7 +27,7 @@ struct ShelfTab: View {
                 VStack(spacing: 8) {
                     airDropZone
                     if settings.prefs.agentHubEnabled {
-                        FileDropZone(title: "Ask an Agent", symbol: "sparkles", tint: DockTab.agents.tint, compact: true) { urls in
+                        FileDropZone(title: "Ask an Agent", symbol: "sparkles", tint: .brandSky, compact: true) { urls in
                             dock.isFileDragActive = false
                             services.hub.compose(with: urls)
                         }
@@ -42,18 +42,20 @@ struct ShelfTab: View {
 
     private var dropZone: some View {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(isDragging ? DockTab.shelf.tint : Color.islandStroke,
-                          style: StrokeStyle(lineWidth: 1.5, dash: [7, 5]))
+            .strokeBorder(isDragging ? Color.brandSky : .islandStroke,
+                          style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [4, 4]))
             .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isDragging ? DockTab.shelf.tint.opacity(0.12) : Color.islandCard))
+                .fill(isDragging ? Color.brandSky.opacity(0.12) : .islandCard))
             .overlay(
                 VStack(spacing: 6) {
                     Image(systemName: isDragging ? "tray.and.arrow.down.fill" : "tray")
-                        .font(.largeTitle)
-                        .foregroundStyle(isDragging ? DockTab.shelf.tint : Color.islandTertiary)
-                        .symbolRenderingMode(.hierarchical)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(isDragging ? Color.brandSky : .islandSecondary)
+                        .frame(width: 38, height: 38)
+                        .islandCard(cornerRadius: 11)
+                        .padding(.bottom, 2)
                     Text(isDragging ? "Drop to keep on the Shelf" : "Drop files on the notch")
-                        .font(.body.weight(.semibold))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(Color.islandPrimary)
                     if !isDragging {
                         Text("Park files here, then drag them out into any app or folder.")
@@ -66,7 +68,7 @@ struct ShelfTab: View {
     }
 
     private var airDropZone: some View {
-        AirDropDropZone(tint: DockTab.shelf.tint) { urls in
+        AirDropDropZone(tint: .brandSky) { urls in
             dock.isFileDragActive = false
             share(urls: urls)
         }
@@ -217,7 +219,7 @@ struct ShelfTile: View {
         .padding(6)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(selected ? DockTab.shelf.tint.opacity(0.3) : (hovering ? Color.islandFill : .clear))
+                .fill(selected ? Color.islandPressed : hovering ? .islandFill : .clear)
         )
         .onHover { hovering = $0 }
         .help(item.path)
@@ -245,14 +247,16 @@ struct FileDropZone: View {
     @State private var targeted = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(targeted ? tint.opacity(0.28) : Color.islandCard)
+        RoundedRectangle.continuous(DS.Radius.card)
+            .fill(targeted ? tint.opacity(0.24) : Color.islandCard)
+            .overlay(RoundedRectangle.continuous(DS.Radius.card)
+                .strokeBorder(targeted ? tint.opacity(0.6) : Color.islandCardEdge, lineWidth: 1))
             .overlay(
                 VStack(spacing: compact ? 3 : 6) {
                     Image(systemName: symbol)
-                        .font((compact ? Font.title2 : Font.largeTitle).weight(.medium))
+                        .font((compact ? Font.title3 : Font.title).weight(.medium))
                         .foregroundStyle(targeted ? tint : Color.islandSecondary)
-                    Text(title).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
+                    Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.islandPrimary)
                 }
             )
             .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in

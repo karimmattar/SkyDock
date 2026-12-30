@@ -1,0 +1,36 @@
+# Temporary: renders the UI on the redesign branch. Removed before the pull request.
+name: Design preview
+on:
+  push:
+    branches: ["claude/project-thread-rxzbxm"]
+concurrency:
+  group: design-preview
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          set -o pipefail
+          swift build --product SkyDockApp -Xswiftc -continue-building-after-errors \
+            -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$(xcrun --show-sdk-path)" 2>&1 | tee build.log
+      - name: Render
+        run: |
+          "$(swift build --show-bin-path)/SkyDockApp" --render-snapshots "$PWD/snapshots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: preview
+          path: |
+            snapshots
+            build.log
+          retention-days: 3

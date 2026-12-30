@@ -217,7 +217,7 @@ final class HUDService {
         else if volume < 0.67 { symbol = "speaker.wave.2.fill" }
         else { symbol = "speaker.wave.3.fill" }
         activities.set(LiveActivity(id: Self.activityID, kind: .hud, leading: .symbol(symbol, .white),
-                                    trailing: .level(muted ? 0 : Double(volume), FeatureArea.levels.tint),
+                                    trailing: .level(muted ? 0 : Double(volume), .white),
                                     title: "Volume", subtitle: muted ? "Muted" : Format.percent(Double(volume))),
                        lifetime: 1.6)
     }
@@ -226,7 +226,7 @@ final class HUDService {
         guard settings.prefs.showBrightnessHUD else { return }
         let symbol = value < 0.5 ? "sun.min.fill" : "sun.max.fill"
         activities.set(LiveActivity(id: Self.activityID, kind: .hud, leading: .symbol(symbol, .white),
-                                    trailing: .level(Double(value), FeatureArea.levels.tint), title: "Brightness",
+                                    trailing: .level(Double(value), .white), title: "Brightness",
                                     subtitle: Format.percent(Double(value))), lifetime: 1.6)
     }
 

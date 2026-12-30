@@ -36,7 +36,7 @@ struct MediaCard: View {
         }
     }
 
-    /// The album artwork's color, or Home's red when there's no artwork.
+    /// The album artwork's color, or ink when there's no artwork.
     private var tint: Color { nowPlaying.tint }
 
     /// The artwork is as large as the card allows, and the title, timeline and controls line
@@ -70,7 +70,7 @@ struct MediaCard: View {
                         Spacer(minLength: 0)
                         controlButton("backward.fill", size: Self.skipSymbolSize, help: "Previous") { nowPlaying.send(.previous) }
                         controlButton(info.isPlaying ? "pause.fill" : "play.fill", size: Self.playSymbolSize,
-                                      help: info.isPlaying ? "Pause" : "Play") {
+                                      main: true, help: info.isPlaying ? "Pause" : "Play") {
                             nowPlaying.send(.togglePlayPause)
                         }
                         controlButton("forward.fill", size: Self.skipSymbolSize, help: "Next") { nowPlaying.send(.next) }
@@ -84,8 +84,8 @@ struct MediaCard: View {
         }
     }
 
-    private static let skipSymbolSize: CGFloat = 16
-    private static let playSymbolSize: CGFloat = 24
+    private static let skipSymbolSize: CGFloat = 14
+    private static let playSymbolSize: CGFloat = 16
     /// What `controlButton` adds to its symbol's width: 14 pt of frame, and 2 pt of padding
     /// on each side.
     private static let controlChrome: CGFloat = 18
@@ -106,8 +106,9 @@ struct MediaCard: View {
                 }
             }
             .frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .shadow(color: tint.opacity(0.35), radius: 10, y: 3)
+            .clipShape(RoundedRectangle.continuous(12))
+            .overlay(RoundedRectangle.continuous(12).strokeBorder(Color.islandCardEdge, lineWidth: 1))
+            .shadow(color: tint.opacity(0.28), radius: 12, y: 4)
             // Paused artwork shrinks a little; with Reduce Motion it stays put and dims instead.
             .scaleEffect(info.isPlaying || reduceMotion ? 1 : 0.93)
             .opacity(info.isPlaying || !reduceMotion ? 1 : 0.75)
@@ -129,14 +130,14 @@ struct MediaCard: View {
         .accessibilityAction { nowPlaying.openPlayerApp() }
     }
 
-    private func controlButton(_ symbol: String, size: CGFloat, help: String, action: @escaping () -> Void) -> some View {
+    private func controlButton(_ symbol: String, size: CGFloat, main: Bool = false, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(Color.islandPrimary)
+                .foregroundStyle((main ? IslandButtonStyle.Kind.primary : .plain).label)
                 .frame(width: size + 14, height: size + 12)
         }
-        .buttonStyle(IslandButtonStyle(padding: 2, cornerRadius: 10))
+        .buttonStyle(IslandButtonStyle(padding: 2, cornerRadius: main ? 100 : 10, kind: main ? .primary : .plain))
         .help(help)
         .accessibilityLabel(help)
     }
@@ -157,7 +158,7 @@ struct Scrubber: View {
             VStack(spacing: 3) {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.islandStroke)
+                        Capsule().fill(Color.islandCardHover)
                         Capsule().fill(tint).frame(width: max(4, geo.size.width * fraction))
                     }
                     .frame(height: hovering || dragFraction != nil ? 6 : 4)
@@ -184,7 +185,7 @@ struct Scrubber: View {
                     Spacer()
                     Text("-" + Format.clock(max(0, info.duration - fraction * info.duration)))
                 }
-                .font(.system(.caption, design: .rounded).weight(.medium))
+                .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(Color.islandTertiary)
             }
@@ -215,9 +216,8 @@ struct UpNextCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Date(), format: .dateTime.weekday(.wide))
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(DockTab.home.tint)
-                            .textCase(.uppercase)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.islandSecondary)
                         Text(Date(), format: .dateTime.month(.abbreviated).day())
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(Color.islandPrimary)
@@ -244,7 +244,7 @@ struct UpNextCard: View {
                     .foregroundStyle(Color.islandSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 PillButton(title: denied ? "Open System Settings" : "Connect Calendar", symbol: "calendar",
-                           tint: DockTab.home.tint, prominent: true) {
+                           kind: .primary) {
                     if denied {
                         if let url = PermissionKind.calendar.settingsURL { NSWorkspace.shared.open(url) }
                     } else {
@@ -290,17 +290,17 @@ struct EventRow: View {
             RoundedRectangle(cornerRadius: 2).fill(event.color).frame(width: 3, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.title)
-                    .font(.callout.weight(.semibold))
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(Color.islandPrimary)
                     .lineLimit(1)
                 Text(timeText(now: now))
                     .font(.caption)
-                    .foregroundStyle(event.isHappening(at: now) ? DockTab.home.tint : Color.islandTertiary)
+                    .foregroundStyle(event.isHappening(at: now) ? Color.brandSky : .islandTertiary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             if let meeting = event.meeting {
-                PillButton(title: "Join", symbol: "video.fill", tint: DockTab.home.tint, prominent: true) { calendar.join(event) }
+                PillButton(title: "Join", symbol: "video.fill", kind: .primary) { calendar.join(event) }
                     .help("Join \(meeting.service.displayName)")
             }
         }
@@ -375,7 +375,7 @@ struct BatteryPill: View {
                 Image(systemName: "bolt.fill").font(.caption.weight(.bold)).foregroundStyle(Color.success)
             }
             Text(Format.percent(state.level))
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .font(.subheadline.weight(.medium))
                 .monospacedDigit()
             BatteryGlyph(level: state.level, color: color)
                 .frame(width: 22, height: 10)

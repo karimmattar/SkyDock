@@ -81,7 +81,7 @@ struct IslandRootView: View {
         case .expanded, .banner:
             return (settings.prefs.showShadow ? Color.black.opacity(0.35) : .clear, 5)
         case .approval:
-            return (Color.warning.opacity(0.45), 10)
+            return (Color.warning.opacity(0.35), 10)
         case .compact:
             return (activities.current?.glow?.opacity(0.55) ?? .clear, 10)
         default:
@@ -93,7 +93,7 @@ struct IslandRootView: View {
     private var dropHighlight: some View {
         if model.isDropTargeted {
             NotchShape(topRadius: model.topRadius, bottomRadius: model.bottomRadius)
-                .stroke(DockTab.shelf.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .stroke(Color.brandSky, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                 .allowsHitTesting(false)
         }
     }
@@ -214,7 +214,7 @@ struct BannerView: View {
                 ActivityLeadingView(leading: banner.leading, size: min(20, model.notchHeight - 10))
                     .padding(.leading, 16)
                 Spacer(minLength: 0)
-                Circle().fill(tint).frame(width: 7, height: 7).padding(.trailing, 18)
+                PulsingDot(color: tint).frame(width: 6, height: 6).padding(.trailing, 18)
             }
             .frame(height: model.notchHeight)
 
@@ -233,7 +233,7 @@ struct BannerView: View {
                 }
                 Spacer(minLength: 4)
                 if let title = banner.actionTitle, let action = banner.action {
-                    PillButton(title: title, tint: tint, prominent: true) { activities.perform(action) }
+                    PillButton(title: title, kind: .primary) { activities.perform(action) }
                 }
                 IconButton(symbol: "xmark", size: 10, tint: .islandTertiary, help: "Dismiss") {
                     activities.dismissBanner()
@@ -379,18 +379,17 @@ struct DockHeader: View {
         }
     }
 
-    /// Keeps the island open when the pointer leaves. Gray, unlike the colored tabs, because
-    /// it's a control rather than a place. (Settings opens from the menu bar icon, the Command
+    /// Keeps the island open when the pointer leaves. It's a control rather than a place, so it
+    /// sits past a divider and only its pin fills in. (Settings opens from the menu bar icon, the Command
     /// Bar, or ⌘, while the island is open.)
     private func pinButton(metrics: DockBarMetrics) -> some View {
         IconButton(symbol: dock.isPinned ? "pin.fill" : "pin", size: metrics.symbolSize,
                    tint: dock.isPinned ? .brandSky : .islandSecondary,
                    help: dock.isPinned ? "Unpin (island closes when the pointer leaves)" : "Pin open",
-                   cornerRadius: 100) {
+                   cornerRadius: metrics.radius) {
             dock.isPinned.toggle()
         }
         .frame(width: metrics.diameter, height: metrics.diameter)
-        .islandCard(cornerRadius: metrics.diameter / 2)
     }
 
     /// Small attention marks on tab icons (agents waiting or running, timer running, shelf
@@ -404,13 +403,13 @@ struct DockHeader: View {
                                 description: waiting == 1 ? "1 agent needs you" : "\(waiting) agents need you")
             }
             if running > 0 {
-                return TabBadge(color: DockTab.agents.tint, urgent: false,
+                return TabBadge(color: .brandSky, urgent: false,
                                 description: running == 1 ? "1 agent working" : "\(running) agents working")
             }
             return nil
         case .timer:
             guard timers.countdown != nil || timers.stopwatchRunning else { return nil }
-            return TabBadge(color: DockTab.timer.tint, urgent: false,
+            return TabBadge(color: .brandSky, urgent: false,
                             description: timers.countdown != nil ? "Timer running" : "Stopwatch running")
         case .shelf:
             let count = shelf.items.count
@@ -425,19 +424,19 @@ struct DockHeader: View {
 
 /// Sizes for the dock's tab bar, worked out from the room beside the camera.
 ///
-/// Each tab is a round button like the tool buttons in Actions: a 27 pt circle with a 12 pt
-/// icon, so all of the island's round buttons share one look. Where the island is too narrow
-/// for that (the Compact size on a Mac with a notch), circles and icons shrink together so
-/// every tab still fits.
+/// Each tab is a 27 pt square with soft corners and a 12 pt icon. Where the island is too narrow
+/// for that (the Compact size on a Mac with a notch), buttons and icons shrink together so every
+/// tab still fits.
 struct DockBarMetrics {
     let diameter: CGFloat
 
     static let maxDiameter: CGFloat = 27
-    /// Space between buttons, as between the tool buttons in Actions.
+    /// Space between buttons.
     static let gap: CGFloat = 6
 
+    var radius: CGFloat { diameter * 0.31 }
     var symbolSize: CGFloat { min(12, diameter * 0.44) }
-    var symbolFont: Font { .system(size: symbolSize, weight: .semibold) }
+    var symbolFont: Font { .system(size: symbolSize, weight: .medium) }
 
     /// The tab bar's row: the notch's height, so the tabs sit beside the camera, but never
     /// shorter than 34 pt. Without a notch the menu bar is only about 24 pt tall, and the
@@ -459,19 +458,18 @@ struct DockBarMetrics {
         return best
     }
 
-    /// The largest circle that fits `count` buttons and the gaps between them in `room`.
+    /// The largest button that fits `count` buttons and the gaps between them in `room`.
     static func diameter(fitting count: Int, in room: CGFloat) -> CGFloat {
         guard count > 0 else { return maxDiameter }
         return (room - gap * CGFloat(count - 1)) / CGFloat(count)
     }
 }
 
-/// One tab in the dock header: a round button with an outline icon in its part's color
-/// (`DockTab.tint`), so each part is recognizable at a glance.
+/// One tab in the dock header: a quiet outline icon. The selected tab sits on a solid near-white
+/// chip with its icon filled in dark, and the chip slides between tabs
+/// (`matchedGeometryEffect`), so where you are is the brightest thing in the row.
 ///
-/// The selected tab's icon fills in and its circle fills softly with the same color; that
-/// circle slides between tabs (`matchedGeometryEffect`). Icons brighten a little on hover.
-/// A badge sits on the circle's rim with a black ring, so it stays separate from the
+/// A badge sits on the button's corner with a black ring, so it stays separate from the
 /// button: a dot, or an exclamation mark when something needs you, so the two differ by
 /// shape as well as color.
 private struct DockTabButton: View {
@@ -487,22 +485,23 @@ private struct DockTabButton: View {
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(hovering ? Color.islandCardHover : Color.islandCard)
+                let shape = RoundedRectangle.continuous(metrics.radius)
                 if selected {
-                    // With Reduce Motion the circle fades in on the new tab instead of sliding.
+                    // With Reduce Motion the chip fades in on the new tab instead of sliding.
                     if reduceMotion {
-                        Circle().fill(tab.tint.opacity(0.3))
+                        shape.fill(Color.white.opacity(0.94))
                     } else {
-                        Circle()
-                            .fill(tab.tint.opacity(0.3))
+                        shape.fill(Color.white.opacity(0.94))
                             .matchedGeometryEffect(id: "selected-tab", in: selection)
                     }
+                } else {
+                    shape.fill(hovering ? Color.islandFill : .clear)
                 }
-                Circle().strokeBorder(selected ? tab.tint.opacity(0.55) : Color.islandCardEdge, lineWidth: 1)
                 Image(systemName: tab.symbolName)
                     .symbolVariant(selected ? .fill : .none)
                     .font(metrics.symbolFont)
-                    .foregroundStyle(tab.tint.opacity(selected || hovering ? 1 : 0.85))
+                    .foregroundStyle(selected ? IslandButtonStyle.Kind.primary.label
+                                     : hovering ? Color.islandPrimary : .islandSecondary)
             }
             .frame(width: metrics.diameter, height: metrics.diameter)
             .overlay(alignment: .topTrailing) {
@@ -521,7 +520,7 @@ private struct DockTabButton: View {
                     .offset(x: badge.urgent ? 2 : 1, y: badge.urgent ? -2 : -1)
                 }
             }
-            .contentShape(Circle())
+            .contentShape(RoundedRectangle.continuous(metrics.radius))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

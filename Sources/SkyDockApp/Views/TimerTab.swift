@@ -30,14 +30,14 @@ struct TimerTab: View {
             let remaining = countdown.remaining(at: context.date)
             HStack(spacing: 18) {
                 ZStack {
-                    ProgressRing(value: 1 - countdown.progress(at: context.date), color: ringColor, lineWidth: 7)
+                    ProgressRing(value: 1 - countdown.progress(at: context.date), color: ringColor, lineWidth: 6)
                     VStack(spacing: 0) {
                         Text(Format.clock(remaining))
-                            .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                            .font(.largeTitle.weight(.medium))
                             .monospacedDigit()
                             .foregroundStyle(Color.islandPrimary)
                         if countdown.isPaused {
-                            Text("PAUSED").font(.caption.weight(.bold)).foregroundStyle(Color.warning)
+                            Text("Paused").font(.caption.weight(.medium)).foregroundStyle(Color.islandSecondary)
                         }
                     }
                 }
@@ -62,7 +62,7 @@ struct TimerTab: View {
                     HStack(spacing: 6) {
                         PillButton(title: countdown.isPaused ? "Resume" : "Pause",
                                    symbol: countdown.isPaused ? "play.fill" : "pause.fill",
-                                   tint: DockTab.timer.tint, prominent: true) { timers.togglePause() }
+                                   kind: .primary) { timers.togglePause() }
                         PillButton(title: "+1 min") { timers.add(minutes: 1) }
                         PillButton(title: "+5 min") { timers.add(minutes: 5) }
                     }
@@ -70,7 +70,7 @@ struct TimerTab: View {
                         if timers.isPomodoro {
                             PillButton(title: "Skip", symbol: "forward.end.fill") { timers.skipPhase() }
                         }
-                        PillButton(title: "Stop", symbol: "stop.fill", tint: .failure, prominent: true) { timers.stop() }
+                        PillButton(title: "Stop", symbol: "stop.fill", kind: .danger) { timers.stop() }
                     }
                 }
                 Spacer(minLength: 0)
@@ -80,7 +80,7 @@ struct TimerTab: View {
     }
 
     private var ringColor: Color {
-        guard let pomodoro = timers.pomodoro else { return DockTab.timer.tint }
+        guard let pomodoro = timers.pomodoro else { return .brandSky }
         return pomodoro.phase.tint
     }
 
@@ -101,7 +101,7 @@ struct TimerTab: View {
                     } label: {
                         VStack(spacing: 0) {
                             Text(minutes >= 60 && minutes % 60 == 0 ? "\(minutes / 60)" : "\(minutes)")
-                                .font(.system(.title2, design: .rounded).weight(.semibold))
+                                .font(.title2.weight(.medium))
                             Text(minutes >= 60 && minutes % 60 == 0 ? (minutes == 60 ? "hour" : "hours") : "min")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(Color.islandTertiary)
@@ -109,9 +109,9 @@ struct TimerTab: View {
                         .foregroundStyle(Color.islandPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.islandCard))
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(IslandButtonStyle(padding: 0, cornerRadius: 10, kind: .secondary))
                 }
             }
             HStack(spacing: 6) {
@@ -124,10 +124,10 @@ struct TimerTab: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 8).fill(customError ? Color.islandCardHover : Color.islandFill))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(customError ? Color.failure : .clear, lineWidth: 1))
-                PillButton(title: "Start", tint: DockTab.timer.tint, prominent: true, action: startCustom)
-                PillButton(title: "Pomodoro", symbol: "leaf.fill", tint: DockTab.timer.tint, prominent: true) { timers.startPomodoro() }
+                .islandCard(cornerRadius: DS.Radius.control, highlighted: customError)
+                .overlay(RoundedRectangle.continuous(DS.Radius.control).strokeBorder(customError ? Color.failure : .clear, lineWidth: 1))
+                PillButton(title: "Start", kind: .primary, action: startCustom)
+                PillButton(title: "Pomodoro", symbol: "leaf.fill") { timers.startPomodoro() }
                     .help("\(Int(settings.prefs.pomodoro.focusMinutes)) min focus, \(Int(settings.prefs.pomodoro.shortBreakMinutes)) min break")
             }
         }
@@ -155,7 +155,7 @@ struct StopwatchCard: View {
                 if timers.laps.isEmpty { Spacer(minLength: 0) }
                 TimelineView(.periodic(from: Date(), by: timers.stopwatchRunning ? 0.1 : 3600)) { context in
                     Text(stopwatchText(timers.stopwatchElapsed(at: context.date)))
-                        .font(.system(.largeTitle, design: .rounded).weight(.semibold))
+                        .font(.largeTitle.weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(Color.islandPrimary)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -163,7 +163,7 @@ struct StopwatchCard: View {
                 HStack(spacing: 6) {
                     PillButton(title: timers.stopwatchRunning ? "Pause" : "Start",
                                symbol: timers.stopwatchRunning ? "pause.fill" : "play.fill",
-                               tint: DockTab.timer.tint, prominent: true) { timers.toggleStopwatch() }
+                               kind: .primary) { timers.toggleStopwatch() }
                     if timers.stopwatchRunning {
                         PillButton(title: "Lap") { timers.lap() }
                     } else if timers.stopwatchElapsed() > 0 {

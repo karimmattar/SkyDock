@@ -6,18 +6,6 @@ import SkyDockKit
 // words, the same status and the same way of asking.
 
 extension PermissionKind {
-    /// Tile color, in the spirit of System Settings.
-    var tint: Color {
-        switch self {
-        case .accessibility: return Color(nsColor: .systemBlue)
-        case .calendar: return FeatureArea.home.tint  // red is kept for errors
-        case .reminders: return Color(nsColor: .systemOrange)
-        case .camera: return Color(nsColor: .systemIndigo)
-        case .screenRecording: return Color(nsColor: .systemTeal)
-        case .automation: return Color(nsColor: .systemGray)
-        }
-    }
-
     /// Permissions worth offering before they're needed: the ones a feature you turned on
     /// uses straight away. Screen Recording and Automation are asked by macOS the first time
     /// you use something that needs them, so the tour doesn't push them up front.
@@ -56,7 +44,7 @@ struct PermissionAccessControl: View {
         } else if permissions.granted[kind] == true {
             // Green tick, but the word in regular text: green text on white is hard to read.
             Label {
-                Text("Allowed").foregroundStyle(.secondary)
+                Text("Allowed").foregroundStyle(Color.uiMuted)
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.success)
             }
@@ -83,17 +71,17 @@ struct PermissionRow<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: DS.Space.m) {
-            SettingsTile(symbol: kind.symbol, color: kind.tint, size: 26)
+            UITile(symbol: kind.symbol, size: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.title)
                 Text(kind.purpose)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 if let warning {
                     // Yellow marks it; the words stay in a readable color.
                     Label {
-                        Text(warning).foregroundStyle(.secondary)
+                        Text(warning).foregroundStyle(Color.uiMuted)
                     } icon: {
                         Image(systemName: "exclamationmark.circle").foregroundStyle(Color.warning)
                     }
@@ -102,7 +90,7 @@ struct PermissionRow<Trailing: View>: View {
                 } else if !usedBy.isEmpty {
                     Text("Used by " + usedBy.joined(separator: ", "))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.uiMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

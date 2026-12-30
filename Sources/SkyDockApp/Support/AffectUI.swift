@@ -337,6 +337,23 @@ struct UICardButtonStyle: ButtonStyle {
     }
 }
 
+// MARK: - Menus
+
+/// The arrow at the end of a menu's own label.
+struct UIMenuChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Color.uiFaint)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// A menu that shows its label as drawn, in ink: the system's borderless menus tint it.
+    func uiMenuChip() -> some View {
+        menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).foregroundStyle(Color.uiInk)
+    }
+}
+
 // MARK: - Switch
 
 /// AffectUI's switch: an ink track when on, with a thumb that glides. `showsLabel` puts the
@@ -876,6 +893,12 @@ struct GlowBackdrop: View {
 }
 
 extension Binding where Value == Double {
+    /// The same number, kept to multiples of `step`: a slider without the row of tick marks
+    /// that `Slider(step:)` draws.
+    func stepped(by step: Double) -> Binding<Double> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = ($0 / step).rounded() * step })
+    }
+
     /// The same number for a control that counts in whole steps.
     var whole: Binding<Int> {
         Binding<Int>(get: { Int(wrappedValue.rounded()) }, set: { wrappedValue = Double($0) })

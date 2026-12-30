@@ -38,6 +38,10 @@ struct PermissionAccessControl: View {
     @EnvironmentObject var services: AppServices
 
     var body: some View {
+        control.buttonStyle(.uiSecondary)
+    }
+
+    @ViewBuilder private var control: some View {
         if kind == .automation {
             // macOS has no way to ask for Automation ahead of time, and no status to read.
             Button("Open System Settings") { permissions.openSettings(kind) }

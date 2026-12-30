@@ -455,17 +455,20 @@ struct HubSidebar: View {
             let groups = grouping == .project ? ChatGrouping.byProject(filteredChats) : ChatGrouping.byRecency(filteredChats)
             List(selection: $model.selectedChatID) {
                 ForEach(groups, id: \.title) { group in
-                    Section(group.title) {
+                    Section {
                         ForEach(group.chats) { chat in
                             SidebarChatRow(chat: chat, waiting: chat.status == .awaitingApproval || hub.hasPending(chat.id))
                                 .quietSelection(model.selectedChatID == chat.id)
                                 .tag(chat.id)
                                 .contextMenu { contextMenu(for: chat) }
                         }
+                    } header: {
+                        Text(group.title).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.uiFaint)
                     }
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
             .overlay {
                 if filteredChats.isEmpty {
                     Text(query.isEmpty ? "No chats yet" : "No chats match").foregroundStyle(Color.uiMuted)
@@ -516,6 +519,8 @@ struct HubSidebar: View {
     private var automationList: some View {
         List(selection: Binding(get: { model.automationDraft == nil ? model.selectedAutomationID : nil },
                                 set: { id in
+                                    // Losing the selection isn't a choice: an open draft stays.
+                                    if id == nil, model.automationDraft != nil { return }
                                     model.automationDraft = nil
                                     model.selectedAutomationID = id
                                 })) {
@@ -542,6 +547,7 @@ struct HubSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         .overlay {
             if filteredAutomations.isEmpty {
                 Text(hub.automations.isEmpty ? "No automations yet" : "No automations match").foregroundStyle(Color.uiMuted)

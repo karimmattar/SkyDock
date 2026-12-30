@@ -101,13 +101,16 @@ struct QuickAskView: View {
             if !model.models.isEmpty { Divider() }
             Button("Model Settings…", action: model.openGatewaySettings)
         } label: {
-            Text(model.modelName)
-                .font(.callout)
+            HStack(spacing: 5) {
+                Text(model.modelName).lineLimit(1)
+                UIMenuChevron()
+            }
+            .font(.callout.weight(.medium))
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .uiMenuChip()
         .disabled(model.phase == .answering)
         .uiField(height: 26, horizontal: 8)
+        .fixedSize()
         .help("The model that answers")
         .accessibilityLabel("Model: \(model.modelName)")
     }

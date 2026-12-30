@@ -506,6 +506,8 @@ private struct DockTabButton: View {
             .frame(width: metrics.diameter, height: metrics.diameter)
             .overlay(alignment: .topTrailing) {
                 if let badge {
+                    // Without the white chip behind it, the badge moves in to sit on the icon.
+                    let inset: CGFloat = selected ? 0 : 3
                     Group {
                         if badge.urgent {
                             Image(systemName: "exclamationmark.circle.fill")
@@ -517,7 +519,7 @@ private struct DockTabButton: View {
                         }
                     }
                     .background(Circle().fill(Color.islandBackground).padding(-1.5))
-                    .offset(x: badge.urgent ? 2 : 1, y: badge.urgent ? -2 : -1)
+                    .offset(x: (badge.urgent ? 2 : 1) - inset, y: (badge.urgent ? -2 : -1) + inset)
                 }
             }
             .contentShape(RoundedRectangle.continuous(metrics.radius))

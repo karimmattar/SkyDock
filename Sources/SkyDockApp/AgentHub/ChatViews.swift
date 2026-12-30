@@ -374,6 +374,7 @@ struct ChatDetailView: View {
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
+            .padding(.horizontal, LiquidGlass.isSuppressed ? 5 : 0)
             .help("What the agent may do without asking")
         }
     }
@@ -396,6 +397,7 @@ struct ChatDetailView: View {
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
+            .padding(.horizontal, LiquidGlass.isSuppressed ? 5 : 0)
             .help(chat.transport == .llm ? "The model that answers in this chat" : "The model \(chat.provider.agentName) uses in this chat")
         }
     }

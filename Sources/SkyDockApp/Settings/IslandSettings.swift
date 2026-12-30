@@ -25,13 +25,13 @@ struct IslandSettings: View {
             SettingsGroup(title: "Opening") {
                 ToggleRow(title: "Open on hover", subtitle: "Otherwise click the notch (or use the shortcut).", isOn: $settings.prefs.openOnHover)
                 SettingRow(title: "Hover delay", subtitle: "\(Int(settings.prefs.hoverDelay * 1000)) ms") {
-                    Slider(value: $settings.prefs.hoverDelay, in: 0.05...1.0, step: 0.05).frame(width: 190).tint(.uiPrimary)
+                    Slider(value: $settings.prefs.hoverDelay.stepped(by: 0.05), in: 0.05...1.0).frame(width: 190).tint(.uiPrimary)
                         .accessibilityLabel("Hover delay")
                         .accessibilityValue("\(Int(settings.prefs.hoverDelay * 1000)) milliseconds")
                 }
                 .disabled(!settings.prefs.openOnHover)
                 SettingRow(title: "Close delay", subtitle: "\(Int(settings.prefs.collapseDelay * 1000)) ms after the pointer leaves") {
-                    Slider(value: $settings.prefs.collapseDelay, in: 0.1...2.0, step: 0.05).frame(width: 190).tint(.uiPrimary)
+                    Slider(value: $settings.prefs.collapseDelay.stepped(by: 0.05), in: 0.1...2.0).frame(width: 190).tint(.uiPrimary)
                         .accessibilityLabel("Close delay")
                         .accessibilityValue("\(Int(settings.prefs.collapseDelay * 1000)) milliseconds")
                 }
@@ -80,7 +80,7 @@ struct IslandSettings: View {
                 ActivityToggle(kind: .task, title: "Tasks and progress",
                                subtitle: "While skydock run or a script's progress is going.")
                 SettingRow(title: "Banner duration", subtitle: String(format: "%.1f s", settings.prefs.bannerDuration)) {
-                    Slider(value: $settings.prefs.bannerDuration, in: 2...12, step: 0.5).frame(width: 190).tint(.uiPrimary)
+                    Slider(value: $settings.prefs.bannerDuration.stepped(by: 0.5), in: 2...12).frame(width: 190).tint(.uiPrimary)
                         .accessibilityLabel("Banner duration")
                         .accessibilityValue(String(format: "%.1f seconds", settings.prefs.bannerDuration))
                 }

@@ -86,12 +86,25 @@ final class SettingsNavigation: ObservableObject {
         get { section?.sidebarEntry }
         set {
             guard newValue != section?.sidebarEntry else {
-                // Clicking Features again goes back to the list.
-                if newValue == .features { feature = nil }
+                // Clicking Features again goes back to the list. The list also writes its
+                // selection back when it's set up; only a click may close a feature's options.
+                if newValue == .features, Self.isSidebarClick { feature = nil }
                 return
             }
             section = newValue == .agentHub ? lastAIPage : newValue
         }
+    }
+
+    /// Whether the event being handled is a click on the sidebar's list.
+    private static var isSidebarClick: Bool {
+        guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
+              let frame = event.window?.contentView?.superview else { return false }
+        var view = frame.hitTest(event.locationInWindow)
+        while let current = view {
+            if current is NSTableView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Opens a feature's options.

@@ -203,11 +203,13 @@ struct HubStartView: View {
                 case let .agent(provider): AgentIcon(kind: provider.agentKind, size: 14)
                 }
                 Text(targetName).lineLimit(1)
+                UIMenuChevron()
             }
         }
-        .menuStyle(.borderlessButton)
+        .uiMenuChip()
+        .font(.callout.weight(.medium))
+        .uiField(height: 24, horizontal: 8)
         .fixedSize()
-        .modifier(StartChip())
         .help(isGateway ? "The model that answers" : "The agent that does the work")
         .accessibilityLabel("Answered by \(targetName)")
     }
@@ -231,11 +233,13 @@ struct HubStartView: View {
             HStack(spacing: 5) {
                 Image(systemName: "wrench.and.screwdriver")
                 Text(toolProfile?.name ?? "No tools").lineLimit(1)
+                UIMenuChevron()
             }
         }
-        .menuStyle(.borderlessButton)
+        .uiMenuChip()
+        .font(.callout.weight(.medium))
+        .uiField(height: 24, horizontal: 8)
         .fixedSize()
-        .modifier(StartChip())
         .help("MCP tools the model may use. It asks you before each call.")
         .accessibilityLabel(toolProfile.map { "Tools from \($0.name)" } ?? "No tools")
     }
@@ -263,11 +267,13 @@ struct HubStartView: View {
                 Image(systemName: "folder")
                 Text(isGateway ? "No folder" : folder.isEmpty ? "Choose a folder" : (folder as NSString).lastPathComponent)
                     .lineLimit(1)
+                UIMenuChevron()
             }
         }
-        .menuStyle(.borderlessButton)
+        .uiMenuChip()
+        .font(.callout.weight(.medium))
+        .uiField(height: 24, horizontal: 8)
         .fixedSize()
-        .modifier(StartChip())
         .help(isGateway ? "A model can't work in a folder. Choose one to hand the chat to an agent."
                         : folder.isEmpty ? "The project folder the agent works in" : folder)
     }
@@ -410,13 +416,6 @@ struct HubStartView: View {
                 error = AgentHub.message(for: failure)
             }
         }
-    }
-}
-
-/// A chip in the start screen's box.
-private struct StartChip: ViewModifier {
-    func body(content: Content) -> some View {
-        content.font(.callout.weight(.medium)).uiField(height: 24, horizontal: 8)
     }
 }
 

@@ -235,8 +235,8 @@ enum SnapshotRenderer {
         hubWindows.append(("94-hub-chat-notes", notesModel, false))
         // The start screen (nothing chosen), and a chat with a model through the gateway.
         hubWindows.append(("96-hub-start-dark", HubWindowModel(), true))
-        hubWindows.append(("89-hub-start", HubWindowModel(), false))
-        hubWindows.append(("90-hub-chat", chatModel, false))
+        hubWindows.append(("100-hub-start", HubWindowModel(), false))
+        hubWindows.append(("101-hub-chat", chatModel, false))
         let gatewayModel = HubWindowModel()
         gatewayModel.selectedChatID = AgentHub.demoGatewayChatID
         hubWindows.append(("97-hub-gateway-chat", gatewayModel, false))

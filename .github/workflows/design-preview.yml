@@ -4,7 +4,7 @@ on:
   push:
     branches: ["claude/project-thread-rxzbxm"]
 concurrency:
-  group: design-preview
+  group: design-preview-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read

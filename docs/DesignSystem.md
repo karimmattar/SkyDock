@@ -96,14 +96,15 @@ from variables is never parsed as Markdown.
   something worked or is healthy, orange that it needs you, red an error. The one other use of
   red is a destructive button. The words beside a status icon stay `uiMuted`.
 - **Island hierarchy:** `islandPrimary` (100 %), `islandSecondary` (62 %), `islandTertiary`
-  (52 %), `islandCard` (7 %), `islandCardEdge` (7 %), `islandFill` (8 %, hover and selection),
+  (55 %), `islandCard` (6.5 %), `islandCardEdge` (9 %), `islandFill` (8 %, hover and selection),
   `islandSeparator` (10 %), `islandCardHover` (12 %), `islandPressed` (18 %) and
   `islandStroke` (20 %, outlines such as swatches and the Shelf's drop zone). With Increase
-  Contrast the ones after `islandPrimary` become 85 %, 68 %, 14 %, 28 %, 16 %, 30 %, 22 %,
+  Contrast the ones after `islandPrimary` become 85 %, 72 %, 14 %, 28 %, 16 %, 30 %, 22 %,
   30 % and 45 %. Island views use these, never a raw `Color.white.opacity(…)`, so they all
   follow Increase Contrast.
 - **Brand:** `brandDaybreak`, `brandSky`, `brandDeepSky`, `brandDusk`, `brandInk`,
-  `brandNightTop`, `brandNightBottom`. Only for brand moments (tour, About), and `brandSky` for what's live in the island.
+  `brandNightTop`, `brandNightBottom`. Only for brand moments
+  (tour, About), and `brandSky` for what's live in the island.
 
 ## Spacing, shape and size
 

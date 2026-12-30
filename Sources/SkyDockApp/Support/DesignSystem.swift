@@ -41,8 +41,6 @@ enum DS {
     enum Size {
         /// Smallest clickable area in the island (Apple's minimum for macOS controls is 20–28 pt).
         static let minHitTarget: CGFloat = 24
-        /// Icon tiles in the Settings sidebar, as in System Settings.
-        static let sidebarTile: CGFloat = 22
     }
 
     enum Motion {
@@ -100,8 +98,8 @@ extension Color {
     static let brandNightTop = Color(hex: 0x0A1024)
     static let brandNightBottom = Color(hex: 0x1A2A66)
 
-    // The island is always dark, AffectUI's dark side on pure black. Text and fills are white at fixed opacities, stronger when
-    // Increase Contrast is on, so hierarchy holds on any wallpaper.
+    // The island is always dark, AffectUI's dark side on pure black. Text and fills are white at
+    // fixed opacities, stronger when Increase Contrast is on, so hierarchy holds on any wallpaper.
     static let islandBackground = Color.black
     static let islandPrimary = Color.white
     static let islandSecondary = island(0.62, increased: 0.85)

@@ -235,6 +235,8 @@ enum SnapshotRenderer {
         hubWindows.append(("94-hub-chat-notes", notesModel, false))
         // The start screen (nothing chosen), and a chat with a model through the gateway.
         hubWindows.append(("96-hub-start-dark", HubWindowModel(), true))
+        hubWindows.append(("83-hub-start", HubWindowModel(), false))
+        hubWindows.append(("84-hub-chat", chatModel, false))
         let gatewayModel = HubWindowModel()
         gatewayModel.selectedChatID = AgentHub.demoGatewayChatID
         hubWindows.append(("97-hub-gateway-chat", gatewayModel, false))
@@ -279,7 +281,6 @@ enum SnapshotRenderer {
         let usageDefaults = UserDefaults(suiteName: "app.skydock.snapshots.usage") ?? .standard
         usageDefaults.set(GatewayUsageWindow.week.rawValue, forKey: "gateway.usageWindow")
         let usage = UIForm { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }
-            .formStyle(.grouped)
             .environmentObject(services.settings)
             .defaultAppStorage(usageDefaults)
             .frame(width: 640, height: 720)

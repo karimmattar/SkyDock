@@ -370,7 +370,8 @@ struct UISwitchStyle: ToggleStyle {
             .buttonStyle(.plain)
             .opacity(isEnabled ? 1 : 0.45)
             .onHover { hovering = $0 }
-            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+            // A system toggle by name: this style's own would represent itself forever.
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
         }
 
         private var track: some View {
@@ -416,7 +417,7 @@ struct UICheckboxStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox) }
     }
 }
 

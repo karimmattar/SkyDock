@@ -128,7 +128,7 @@ struct HubWindowView: View {
                 HStack(spacing: 0) {
                     HubSidebar(model: model, hub: hub).frame(width: 290).background(Color.uiSidebar)
                     UIHairline(vertical: true)
-                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    page
                 }
             } else {
                 NavigationSplitView {
@@ -136,12 +136,10 @@ struct HubWindowView: View {
                         .uiSidebarColumn()
                         .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 400)
                 } detail: {
-                    detail
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    page
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { connectionBanner }
         .uiWindow()
         .background {
             // ⌘K from anywhere in the window.
@@ -164,6 +162,14 @@ struct HubWindowView: View {
             }
             .environmentObject(services)
         }
+    }
+
+    /// The page, with a word above it when the agent service isn't there. Only the page: over the
+    /// whole window the strip would cover the sidebar's search field.
+    private var page: some View {
+        detail
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .top, spacing: 0) { connectionBanner }
     }
 
     @ViewBuilder

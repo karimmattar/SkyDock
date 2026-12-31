@@ -55,7 +55,7 @@ struct AutomationDetailView: View {
         // form keeps the window's full height at any width.
         .sidePanel(isPresented: runsShown) { runsPanel }
         .detailChrome(title: edited.name.isEmpty ? "New Automation" : edited.name, subtitle: subtitle) {
-            Image(systemName: HubFormat.symbol(for: edited.trigger)).font(.title2).foregroundStyle(Color.accentColor)
+            UITile(symbol: HubFormat.symbol(for: edited.trigger), size: 30)
         } actions: {
             headerActions
         }
@@ -86,7 +86,8 @@ struct AutomationDetailView: View {
     private var headerActions: some View {
         if !isNew {
             Toggle("Enabled", isOn: Binding(get: { item.automation.enabled }, set: { hub.setAutomation(item, enabled: $0) }))
-                .toggleStyle(.switch)
+                .toggleStyle(.uiSwitch)
+                .padding(.trailing, DS.Space.xs)
                 .help(item.automation.enabled ? "Pause it" : "Turn it back on")
             if item.isRunning, let runID = item.activeRunID {
                 Button { hub.cancelRun(runID) } label: { Label("Stop", systemImage: "stop.fill") }
@@ -109,16 +110,13 @@ struct AutomationDetailView: View {
     // MARK: Editor
 
     private var editor: some View {
-        Form {
-            Section("What it does") {
-                TextField("Name", text: $edited.name, prompt: Text("Nightly review"))
-                Picker("Agent", selection: agentBinding) {
-                    ForEach(AgentProvider.allCases) { Text($0.displayName).tag("acp:\($0.rawValue)") }
-                    if !remotes.isEmpty {
-                        Divider()
-                        ForEach(remotes) { Text("\($0.name) (remote)").tag("a2a:\($0.id)") }
-                    }
-                }
+        UIForm(maxWidth: 720) {
+            UISection("What it does") {
+                FieldRow("Name", text: $edited.name, prompt: "Nightly review")
+                SelectRow("Agent", selection: agentBinding,
+                          options: AgentProvider.allCases.map { ("acp:\($0.rawValue)", $0.displayName) }
+                              + remotes.map { ("a2a:\($0.id)", "\($0.name) (remote)") },
+                          dividerAfter: AgentProvider.allCases.count - 1)
                 if edited.transport == .acp {
                     FolderField(title: "Folder", path: $edited.workspacePath)
                 }
@@ -128,72 +126,54 @@ struct AutomationDetailView: View {
                              prompt: "What the agent does each time, such as: Review today's commits in {{project}}.",
                              minHeight: 110)
                     Text("Fill in with {{date}}, {{time}}, {{project}}, {{workspace}}, {{trigger}}, {{input}} (text sent with a webhook or Run), {{changed_files}} (folder changes).")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(Color.uiFaint)
                 }
             }
-            Section("When it runs") {
-                Picker("Trigger", selection: $edited.trigger) {
-                    ForEach(AutomationTrigger.allCases) { Text($0.title).tag($0) }
-                }
+            UISection("When it runs") {
+                SelectRow("Trigger", selection: $edited.trigger, options: AutomationTrigger.allCases.map { ($0, $0.title) })
                 triggerFields
             }
-            Section {
-                Picker("Approvals", selection: $edited.permissionPolicy) {
-                    ForEach(PermissionPolicy.allCases) { Text($0.title).tag($0) }
-                }
+            UISection("Safety", footer: "Runs nobody watches answer the agent's requests with these rules. With “Ask me”, a request waits 5 minutes in the island, then is refused. A spending limit stops a run once its agent reports spending that much (agents that don't report cost aren't limited). Your Mac stays awake while it runs.") {
+                SelectRow("Approvals", selection: $edited.permissionPolicy, options: PermissionPolicy.allCases.map { ($0, $0.title) })
                 if edited.permissionPolicy == .allowEditsInWorktree {
-                    TextField("Allowed commands and tools", text: allowedToolsBinding,
-                              prompt: Text("git status, npm test, mcp:github"))
-                    Text("Edits inside its worktree are allowed. Commands run only if they start with one of these; MCP tools need mcp:<server>. Everything else is refused.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: DS.Space.s) {
+                        FieldRow("Allowed commands and tools", text: allowedToolsBinding, prompt: "git status, npm test, mcp:github")
+                        Text("Edits inside its worktree are allowed. Commands run only if they start with one of these; MCP tools need mcp:<server>. Everything else is refused.")
+                            .font(.caption).foregroundStyle(Color.uiFaint)
+                    }
                 }
-                Picker("Isolation", selection: $edited.isolation) {
-                    Text("Its own git worktree").tag(IsolationMode.worktree)
-                    Text("The folder itself").tag(IsolationMode.none)
-                }
-                .disabled(edited.transport == .a2a)
-                Stepper(value: timeoutMinutes, in: 1...360) {
-                    Text("Time limit: \(timeoutMinutes.wrappedValue) min")
+                SelectRow("Isolation", selection: $edited.isolation,
+                          options: [(IsolationMode.worktree, "Its own git worktree"), (IsolationMode.none, "The folder itself")])
+                    .disabled(edited.transport == .a2a)
+                SettingRow(title: "Time limit") {
+                    UIStepper("Time limit", text: "\(timeoutMinutes.wrappedValue) min", value: timeoutMinutes, in: 1...360)
                 }
                 if edited.transport == .acp {
-                    HStack {
-                        Toggle("Spending limit", isOn: budgetEnabled)
-                        Spacer()
+                    SettingRow(title: "Spending limit") {
                         if edited.maxCostUSD != nil {
                             TextField("Spending limit", value: budgetAmount, format: .currency(code: "USD"))
+                                .textFieldStyle(.plain)
                                 .labelsHidden()
                                 .multilineTextAlignment(.trailing)
-                                .frame(width: 96)
-                            Text("per run").foregroundStyle(.secondary)
+                                .uiField()
+                                .frame(width: 90)
+                            Text("per run").foregroundStyle(Color.uiMuted)
                         }
+                        Toggle("Spending limit", isOn: budgetEnabled).toggleStyle(.uiSwitch)
                     }
                     .help("Stops a run once its agent reports spending this much. Agents that don't report cost aren't limited.")
-                    Picker("Agent mode", selection: modeBinding) {
-                        Text("Agent default").tag("")
-                        ForEach(ProviderCatalog.profile(for: edited.provider).knownModes) { Text($0.name).tag($0.id) }
-                    }
+                    SelectRow("Agent mode", selection: modeBinding,
+                              options: [("", "Agent default")] + ProviderCatalog.profile(for: edited.provider).knownModes.map { ($0.id, $0.name) })
                     if !modelChoices.isEmpty {
-                        Picker("Model", selection: modelBinding) {
-                            Text("Default").tag("")
-                            Divider()
-                            ForEach(modelChoices) { Text($0.name).tag($0.id) }
-                        }
+                        SelectRow("Model", selection: modelBinding, options: [("", "Default")] + modelChoices.map { ($0.id, $0.name) },
+                                  dividerAfter: 0)
                     }
-                    Picker("MCP tools", selection: profileBinding) {
-                        Text("Default").tag("")
-                        ForEach(profiles) { Text($0.name).tag($0.id) }
-                    }
+                    SelectRow("MCP tools", selection: profileBinding, options: [("", "Default")] + profiles.map { ($0.id, $0.name) })
                 }
                 Toggle("Offer it to remote agents (A2A)", isOn: $edited.exposed)
-            } header: {
-                Text("Safety")
-            } footer: {
-                Text("Runs nobody watches answer the agent's requests with these rules. With “Ask me”, a request waits 5 minutes in the island, then is refused. A spending limit stops a run once its agent reports spending that much (agents that don't report cost aren't limited). Your Mac stays awake while it runs.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        // Save and Revert float over the form's end: glass on macOS 26, a bar before.
+        // Save and Revert stay in reach at the form's end.
         .bottomBar {
             HStack {
                 if let message = error ?? edited.validationError(), changed {
@@ -203,14 +183,14 @@ struct AutomationDetailView: View {
                 }
                 Spacer()
                 if isNew {
-                    Button("Cancel") { model.automationDraft = nil }.glassButtonStyle()
+                    Button("Cancel") { model.automationDraft = nil }.buttonStyle(.uiSecondary)
                 } else if changed {
-                    Button("Revert") { edited = item.automation; error = nil }.glassButtonStyle()
+                    Button("Revert") { edited = item.automation; error = nil }.buttonStyle(.uiSecondary)
                 }
                 Button(action: save) {
-                    if saving { ProgressView().controlSize(.small) } else { Text(isNew ? "Create" : "Save") }
+                    if saving { UISpinner() } else { Text(isNew ? "Create" : "Save") }
                 }
-                .prominentGlassButtonStyle()
+                .buttonStyle(.uiPrimary)
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!changed || saving || edited.validationError() != nil)
             }
@@ -223,51 +203,53 @@ struct AutomationDetailView: View {
         switch edited.trigger {
         case .manual:
             Text("Run it from the island, the Command Bar, the CLI (skydock automation run), or from another agent with SkyDock's MCP tools.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.uiMuted)
         case .cron:
-            HStack {
+            HStack(spacing: DS.Space.s) {
                 // The label in the body font; only the expression is monospaced.
-                LabeledContent("Schedule") {
-                    TextField("Schedule", text: configString("expression"), prompt: Text("0 9 * * 1-5"))
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .font(.system(.body, design: .monospaced))
-                }
+                Text("Schedule").accessibilityHidden(true)
+                Spacer(minLength: DS.Space.s)
+                UITextField("Schedule", text: configString("expression"), prompt: "0 9 * * 1-5",
+                            font: .system(.body, design: .monospaced), width: 160)
                 Menu("Presets") {
                     ForEach(AutomationDraftFactory.cronPresets, id: \.expression) { preset in
                         Button(preset.title) { setConfig("expression", .string(preset.expression)) }
                     }
                 }
+                .menuStyle(.button)
+                .buttonStyle(.uiSecondary)
                 .fixedSize()
             }
-            Text(cronPreview).font(.caption).foregroundStyle(.secondary)
+            Text(cronPreview).font(.caption).foregroundStyle(Color.uiMuted)
         case .hotkey:
             HStack {
                 Text("Shortcut")
                 Spacer()
                 KeyRecorder(combo: hotkeyBinding)
             }
-            Text("Works everywhere while SkyDock is open.").font(.caption).foregroundStyle(.secondary)
+            Text("Works everywhere while SkyDock is open.").font(.caption).foregroundStyle(Color.uiMuted)
         case .fsevent:
             FolderField(title: "Watch", path: configPath("path", fallback: edited.workspacePath))
-            Stepper(value: configInt("debounce", default: 2), in: 1...300) {
-                Text("Wait for \(configInt("debounce", default: 2).wrappedValue) s of quiet")
+            SettingRow(title: "Wait until it's quiet for") {
+                UIStepper("Wait until it's quiet for", text: "\(configInt("debounce", default: 2).wrappedValue) s",
+                          value: configInt("debounce", default: 2), in: 1...300)
             }
-            Stepper(value: configInt("cooldown", default: 30), in: 0...86_400, step: 30) {
-                Text("At most once every \(configInt("cooldown", default: 30).wrappedValue) s")
+            SettingRow(title: "Run at most once every") {
+                UIStepper("Run at most once every", text: "\(configInt("cooldown", default: 30).wrappedValue) s",
+                          value: configInt("cooldown", default: 30), in: 0...86_400, step: 30)
             }
         case .webhook:
             if isNew {
-                Text("Save it to get its address and token.").font(.caption).foregroundStyle(.secondary)
+                Text("Save it to get its address and token.").font(.caption).foregroundStyle(Color.uiMuted)
             } else if let url = item.webhookURL {
                 CopyRow(title: "URL", value: url)
                 if let token = item.webhookToken {
                     CopyRow(title: "Token", value: token, secret: true)
                     CopyRow(title: "Try it", value: "curl -X POST -H 'Authorization: Bearer \(token)' -d 'input text' \(url)", secret: true)
                 }
-                Text("Only apps on this Mac can reach it. POST text or JSON; it becomes {{input}}.").font(.caption).foregroundStyle(.secondary)
+                Text("Only apps on this Mac can reach it. POST text or JSON; it becomes {{input}}.").font(.caption).foregroundStyle(Color.uiMuted)
             } else {
-                Text("The agent service's local server isn't running.").font(.caption).foregroundStyle(.secondary)
+                Text("The agent service's local server isn't running.").font(.caption).foregroundStyle(Color.uiMuted)
             }
         }
     }
@@ -303,20 +285,24 @@ struct AutomationDetailView: View {
                     .frame(height: 260)
                     .contentCard(padding: 0)
                     .padding(DS.Space.m)
-                Divider()
+                UIHairline()
             }
             Text("Runs").font(.headline).padding(.horizontal, DS.Space.l).padding(.top, DS.Space.m)
             if runs.isEmpty {
                 Text("No runs yet. Run Now in the toolbar starts one.")
-                    .font(.callout).foregroundStyle(.secondary).padding(DS.Space.l)
+                    .font(.callout).foregroundStyle(Color.uiMuted).padding(DS.Space.l)
                 Spacer()
             } else {
-                List(runs) { run in RunRow(run: run, hub: hub, openChat: openChat) }
-                    .listStyle(.inset)
+                ScrollView {
+                    LazyVStack(spacing: DS.Space.s) {
+                        ForEach(runs) { run in RunRow(run: run, hub: hub, openChat: openChat) }
+                    }
+                    .padding(DS.Space.m)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.uiCanvas)
     }
 
     private func openChat(_ id: String) {
@@ -485,34 +471,34 @@ struct RunRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 if run.status == .running {
-                    ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+                    UISpinner().frame(width: 14, height: 14)
                 } else {
                     Image(systemName: HubFormat.symbol(for: run.status)).foregroundStyle(HubFormat.color(for: run.status))
                 }
                 Text(HubFormat.title(for: run.status)).fontWeight(.medium)
                 Spacer(minLength: DS.Space.xs)
                 Text(run.startedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                     .help(run.startedAt.formatted(date: .complete, time: .shortened))
             }
             if let summary = run.summary ?? run.error, !summary.isEmpty {
-                Text(summary).font(.caption).foregroundStyle(run.error == nil ? Color.secondary : Color.failure).lineLimit(3)
+                Text(summary).font(.caption).foregroundStyle(run.error == nil ? Color.uiMuted : Color.failure).lineLimit(3)
                     .textSelection(.enabled)
             }
             HStack(spacing: DS.Space.s) {
                 Text([run.trigger, run.finishedAt.map { Format.duration($0.timeIntervalSince(run.startedAt)) }]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                 Spacer(minLength: DS.Space.xs)
                 if let sessionID = run.sessionID {
-                    Button("Transcript") { openChat(sessionID) }.buttonStyle(.link).font(.caption)
+                    Button("Transcript") { openChat(sessionID) }.buttonStyle(.uiLink).font(.caption)
                 }
                 if let worktree = run.worktreePath {
                     Button("Show Changes") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree)]) }
-                        .buttonStyle(.link).font(.caption)
+                        .buttonStyle(.uiLink).font(.caption)
                         .help("Its worktree: \(worktree)")
                     Button("Discard…") { confirmDiscard = true }
-                        .buttonStyle(.link).font(.caption)
+                        .buttonStyle(.uiLink).font(.caption)
                         .help("Remove the worktree and its changes")
                         .confirmationDialog("Discard this run's changes?", isPresented: $confirmDiscard) {
                             Button("Discard Changes", role: .destructive) {
@@ -525,11 +511,12 @@ struct RunRow: View {
                         }
                 }
                 if run.status == .running {
-                    Button("Stop") { hub.cancelRun(run.id) }.buttonStyle(.link).font(.caption)
+                    Button("Stop") { hub.cancelRun(run.id) }.buttonStyle(.uiLink).font(.caption)
                 }
             }
         }
-        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentCard(radius: DS.Radius.group, padding: DS.Space.m)
     }
 }
 
@@ -556,8 +543,9 @@ struct FolderField: View {
     @Binding var path: String
 
     var body: some View {
-        HStack {
-            TextField(title, text: $path, prompt: Text("~/Projects/app"))
+        HStack(spacing: DS.Space.s) {
+            Text(title).padding(.trailing, DS.Space.s).accessibilityHidden(true)
+            UITextField(title, text: $path, prompt: "~/Projects/app")
             Button("Choose…") {
                 let panel = NSOpenPanel()
                 panel.canChooseFiles = false
@@ -578,18 +566,19 @@ struct CopyRow: View {
     @State private var revealed = false
 
     var body: some View {
-        HStack {
+        HStack(spacing: DS.Space.xs) {
             Text(title)
-            Spacer()
+            Spacer(minLength: DS.Space.l)
             Text(secret && !revealed ? String(repeating: "•", count: 16) : value)
                 .font(.system(.caption, design: .monospaced))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.uiMuted)
             if secret {
                 Button { revealed.toggle() } label: { Image(systemName: revealed ? "eye.slash" : "eye") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.uiIcon)
+                    .controlSize(.small)
                     .help(revealed ? "Hide" : "Show")
                     .accessibilityLabel(revealed ? "Hide \(title.lowercased())" : "Show \(title.lowercased())")
             }

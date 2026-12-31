@@ -51,7 +51,7 @@ struct ActivityTrailingView: View {
             EmptyView()
         case .text(let text, let color):
             Text(text)
-                .font(.system(.callout, design: .rounded).weight(.semibold))
+                .font(.callout.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .lineLimit(1)
@@ -66,7 +66,7 @@ struct ActivityTrailingView: View {
                     Text("0:00")
                 }
             }
-            .font(.system(.body, design: .rounded).weight(.semibold))
+            .font(.body.weight(.medium))
             .monospacedDigit()
             .foregroundStyle(color)
             .lineLimit(1)
@@ -74,7 +74,7 @@ struct ActivityTrailingView: View {
             .frame(minWidth: 34, alignment: .trailing)
         case .elapsed(let since, let color):
             Text(since, style: .timer)
-                .font(.system(.body, design: .rounded).weight(.semibold))
+                .font(.body.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .lineLimit(1)
@@ -212,6 +212,7 @@ final class AudioBarsNSView: NSView {
     }
 }
 
+/// AffectUI's spinner: eight rays that light up and fade in turn. The render server animates it.
 struct SpinnerView: NSViewRepresentable {
     var color: NSColor
 
@@ -220,6 +221,95 @@ struct SpinnerView: NSViewRepresentable {
 }
 
 final class SpinnerNSView: NSView {
+    private static let rays = 8
+    private static let period: CFTimeInterval = 0.8
+    private static let faintest: Float = 0.16
+    private var layers: [CALayer] = []
+    private var motionObserver: NSObjectProtocol?
+    var color: NSColor = .white { didSet { applyColor() } }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        for _ in 0..<Self.rays {
+            let ray = CALayer()
+            layer?.addSublayer(ray)
+            layers.append(ray)
+        }
+        applyColor()
+        motionObserver = SystemMotion.observe { [weak self] in
+            self?.layers.forEach { $0.removeAllAnimations() }
+            self?.needsLayout = true
+        }
+    }
+
+    deinit {
+        if let motionObserver { NSWorkspace.shared.notificationCenter.removeObserver(motionObserver) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColor()
+    }
+
+    private func applyColor() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layers.forEach { $0.backgroundColor = color.cgColor }
+        }
+        CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        let side = min(bounds.width, bounds.height)
+        let length = side * 0.27, width = max(side * 0.115, 1.2)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for (index, ray) in layers.enumerated() {
+            let angle = CGFloat(index) / CGFloat(Self.rays) * 2 * .pi
+            ray.bounds = CGRect(x: 0, y: 0, width: width, height: length)
+            ray.cornerRadius = width / 2
+            let distance = side / 2 - length / 2
+            // Clockwise from the top; AppKit's y axis points up.
+            ray.position = CGPoint(x: bounds.midX + sin(angle) * distance, y: bounds.midY + cos(angle) * distance)
+            ray.transform = CATransform3DMakeRotation(-angle, 0, 0, 1)
+            let turn = Float(index) / Float(Self.rays)
+            ray.opacity = Self.faintest + (1 - Self.faintest) * turn
+            guard ray.animation(forKey: "ray") == nil else { continue }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.repeatCount = .infinity
+            if SystemMotion.reduced {
+                // Reduce Motion: the whole mark breathes gently, nothing turns.
+                fade.fromValue = 0.9
+                fade.toValue = 0.35
+                fade.duration = 1.1
+                fade.autoreverses = true
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            } else {
+                fade.fromValue = 1
+                fade.toValue = Self.faintest
+                fade.duration = Self.period
+                fade.timeOffset = Self.period * Double(1 - turn)
+            }
+            ray.add(fade, forKey: "ray")
+        }
+    }
+}
+
+/// An arc that travels around an icon while its owner works.
+struct RingSpinnerView: NSViewRepresentable {
+    var color: NSColor
+
+    func makeNSView(context: Context) -> RingSpinnerNSView { RingSpinnerNSView() }
+    func updateNSView(_ view: RingSpinnerNSView, context: Context) { view.color = color }
+}
+
+final class RingSpinnerNSView: NSView {
     private let arc = CAShapeLayer()
     private var motionObserver: NSObjectProtocol?
     var color: NSColor = .white { didSet { arc.strokeColor = color.cgColor } }
@@ -228,10 +318,10 @@ final class SpinnerNSView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         arc.fillColor = nil
-        arc.lineWidth = 2.4
+        arc.lineWidth = 1.6
         arc.lineCap = .round
         arc.strokeStart = 0
-        arc.strokeEnd = 0.72
+        arc.strokeEnd = 0.3
         arc.strokeColor = color.cgColor
         layer?.addSublayer(arc)
         motionObserver = SystemMotion.observe { [weak self] in
@@ -276,6 +366,7 @@ final class SpinnerNSView: NSView {
     }
 }
 
+/// A dot that sends out a soft ring: something is live or waits for you.
 struct PulsingDot: View {
     let color: Color
     @State private var pulse = false
@@ -284,11 +375,11 @@ struct PulsingDot: View {
     var body: some View {
         Circle()
             .fill(color)
-            .overlay(Circle().stroke(color.opacity(0.6), lineWidth: 2).scaleEffect(pulse ? 2.2 : 1).opacity(pulse ? 0 : 1))
+            .background(Circle().fill(color.opacity(0.45)).scaleEffect(pulse ? 2.4 : 1).opacity(pulse ? 0 : 1))
             .onAppear {
                 // With Reduce Motion the dot stays still; its color already says "needs you".
                 guard !reduceMotion else { return }
-                withAnimation(.easeOut(duration: 1.2).repeatForever(autoreverses: false)) { pulse = true }
+                withAnimation(.easeOut(duration: 1.8).repeatForever(autoreverses: false)) { pulse = true }
             }
     }
 }
@@ -305,7 +396,7 @@ struct ProgressRing: View {
                 .trim(from: 0, to: max(0.001, min(value, 1)))
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.3), value: value)
+                .animation(DS.Motion.settle, value: value)
         }
     }
 }
@@ -348,7 +439,7 @@ struct Sparkline: View {
                         path.addLine(to: CGPoint(x: points.last!.x, y: geo.size.height))
                         path.closeSubpath()
                     }
-                    .fill(LinearGradient(colors: [color.opacity(0.35), color.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [color.opacity(0.26), color.opacity(0)], startPoint: .top, endPoint: .bottom))
                     Path { path in
                         path.addLines(points)
                     }
@@ -361,45 +452,64 @@ struct Sparkline: View {
 
 // MARK: - Buttons & containers
 
-/// Plain island button with a soft hover highlight.
+/// The island's buttons. Plain ones only show a wash on hover; `kind` gives a button a body:
+/// solid near-white for the main action, a hairline chip for the others, a red wash for one that
+/// stops or removes something.
 struct IslandButtonStyle: ButtonStyle {
+    enum Kind { case plain, secondary, primary, danger }
+
     var padding: CGFloat = 6
     var cornerRadius: CGFloat = DS.Radius.control
-    var prominent = false
-    var tint: Color = .white
-    /// Scales the prominent fill: 1 for tinted buttons, lower for the neutral gray ones.
-    var fillStrength: Double = 1
+    var kind: Kind = .plain
 
     func makeBody(configuration: Configuration) -> some View {
-        IslandButtonBody(configuration: configuration, padding: padding, cornerRadius: cornerRadius,
-                         prominent: prominent, tint: tint, fillStrength: fillStrength)
+        IslandButtonBody(configuration: configuration, padding: padding, cornerRadius: cornerRadius, kind: kind)
     }
 
     private struct IslandButtonBody: View {
         let configuration: ButtonStyleConfiguration
         let padding: CGFloat
         let cornerRadius: CGFloat
-        let prominent: Bool
-        let tint: Color
-        let fillStrength: Double
+        let kind: Kind
         @State private var hovering = false
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+        private var fill: Color {
+            let pressed = configuration.isPressed
+            switch kind {
+            case .plain: return pressed ? .islandPressed : hovering ? .islandFill : .clear
+            case .secondary: return pressed ? .islandPressed : hovering ? .islandCardHover : .islandCard
+            case .primary: return .white.opacity(pressed ? 0.76 : hovering ? 0.84 : 0.94)
+            case .danger: return Color.failure.opacity(pressed ? 0.34 : hovering ? 0.27 : 0.18)
+            }
+        }
+
         var body: some View {
+            let shape = RoundedRectangle.continuous(cornerRadius)
             configuration.label
                 .padding(padding)
-                .background(
-                    RoundedRectangle.continuous(cornerRadius)
-                        .fill(prominent ? tint.opacity((configuration.isPressed ? 0.42 : (hovering ? 0.34 : 0.24)) * fillStrength)
-                              : (configuration.isPressed ? Color.islandPressed : (hovering ? Color.islandFill : Color.clear)))
-                )
-                .contentShape(RoundedRectangle.continuous(cornerRadius))
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+                .background(shape.fill(fill))
+                .overlay {
+                    if kind == .secondary { shape.strokeBorder(Color.islandCardEdge, lineWidth: 1).allowsHitTesting(false) }
+                }
+                .contentShape(shape)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .animation(DS.Motion.hover, value: hovering)
                 .animation(DS.Motion.press, value: configuration.isPressed)
                 .onHover { hovering = isEnabled && $0 }
+        }
+    }
+}
+
+extension IslandButtonStyle.Kind {
+    /// The label's color on this kind of button.
+    var label: Color {
+        switch self {
+        case .plain, .secondary: return .islandPrimary
+        case .primary: return Color(hex: 0x161618)
+        case .danger: return .failure
         }
     }
 }
@@ -426,31 +536,24 @@ struct IconButton: View {
     }
 }
 
-/// A capsule-shaped labelled button, the shape macOS 26 uses for buttons.
-///
-/// `prominent` with a color is the tinted style: a soft fill of the color with the label in
-/// it. Without `prominent` it's a neutral gray capsule.
+/// A labelled button in the island: a hairline chip, or solid near-white for a view's one main
+/// action (`.primary`), or a red wash for one that stops or removes something (`.danger`).
 struct PillButton: View {
     let title: String
     var symbol: String? = nil
-    var tint: Color = .white
-    var prominent = false
+    var kind: IslandButtonStyle.Kind = .secondary
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: DS.Space.xs) {
-                if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)) }
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
+                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
             }
-            // Tinted text on a fill of the same tint: lifted toward white as far as AA needs
-            // at the pressed fill (42 %), the strongest the button draws.
-            .foregroundStyle(prominent ? Color.legibleLabel(on: tint, fillOpacity: 0.42) : Color.islandPrimary)
+            .foregroundStyle(kind.label)
             .padding(.horizontal, DS.Space.xs)
         }
-        // A corner radius larger than half the height draws a capsule.
-        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: 100, prominent: true,
-                                       tint: prominent ? tint : .white, fillStrength: prominent ? 1 : 0.6))
+        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: 7, kind: kind))
     }
 }
 
@@ -484,7 +587,7 @@ struct SectionLabel: View {
     var body: some View {
         HStack(spacing: DS.Space.xs) {
             if let symbol { Image(systemName: symbol).font(.caption.weight(.semibold)) }
-            Text(title).font(.caption.weight(.semibold))
+            Text(title).font(.caption.weight(.medium))
             Spacer(minLength: 0)
             if let trailing { trailing }
         }
@@ -504,9 +607,13 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.title)
-                .foregroundStyle(Color.islandTertiary)
-            Text(title).font(.body.weight(.semibold)).foregroundStyle(Color.islandSecondary)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.islandSecondary)
+                .frame(width: 34, height: 34)
+                .islandCard(cornerRadius: 10)
+                .padding(.bottom, 2)
+                .accessibilityHidden(true)
+            Text(title).font(.body.weight(.medium)).foregroundStyle(Color.islandPrimary)
             if let message {
                 Text(message)
                     .font(.subheadline)
@@ -516,7 +623,7 @@ struct EmptyStateView: View {
                     .frame(maxWidth: 320)
             }
             if let actionTitle, let action {
-                PillButton(title: actionTitle, prominent: true, action: action).padding(.top, 2)
+                PillButton(title: actionTitle, kind: .primary, action: action).padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -549,7 +656,7 @@ struct IslandSearchField: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .background(RoundedRectangle.continuous(DS.Radius.control).fill(Color.islandFill))
+        .islandCard(cornerRadius: DS.Radius.control)
     }
 }
 

@@ -374,6 +374,7 @@ struct ChatDetailView: View {
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
+            .padding(.horizontal, LiquidGlass.isSuppressed ? 5 : 0)
             .help("What the agent may do without asking")
         }
     }
@@ -396,6 +397,7 @@ struct ChatDetailView: View {
                     .labelStyle(.titleAndIcon)
             }
             .fixedSize()
+            .padding(.horizontal, LiquidGlass.isSuppressed ? 5 : 0)
             .help(chat.transport == .llm ? "The model that answers in this chat" : "The model \(chat.provider.agentName) uses in this chat")
         }
     }
@@ -512,11 +514,11 @@ struct TranscriptView: View {
                         Text("Showing the latest \(transcript.limit) events.")
                         if transcript.canShowEarlier {
                             Button("Show Earlier") { transcript.showEarlier() }
-                                .buttonStyle(.link)
+                                .buttonStyle(.uiLink)
                                 .disabled(transcript.loading)
                         }
                     }
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    .font(.caption).foregroundStyle(Color.uiMuted).frame(maxWidth: .infinity)
                 }
                 if let error = transcript.loadError {
                     HStack {
@@ -536,7 +538,7 @@ struct TranscriptView: View {
                     if pinned { scrollToEnd(proxy, animated: false) }
                 }
                 if transcript.loading && transcript.rows.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                    UISpinner(size: 18).frame(maxWidth: .infinity).padding(.top, 40)
                 } else if !compact && transcript.isEmpty && !chat.status.isActive && transcript.loadError == nil {
                     EmptyChatView(chat: chat)
                 }
@@ -585,7 +587,7 @@ struct TranscriptView: View {
         } label: {
             Label(chat.status.isActive ? "New output" : "Jump to latest", systemImage: "arrow.down")
         }
-        .glassButtonStyle()
+        .buttonStyle(.uiSecondary)
         .controlSize(.small)
         .transition(.opacity)
         .help("Scroll to the newest message")
@@ -712,7 +714,7 @@ struct EmptyChatView: View {
                  ? "It answers with one of your models, with no folder and no tools. Attach images or text files to ask about them."
                  : "It answers with one of your models, with no folder. It may use your profile's tools, and asks you before each call.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.uiMuted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
         }
@@ -755,6 +757,11 @@ struct NewChatSheet: View {
         }
     }
 
+    private var targets: [(value: ChatTarget, title: String)] {
+        AgentProvider.allCases.map { (.provider($0), "\($0.displayName) (\($0.agentName))") }
+            + remotes.map { (.remote(id: $0.id, name: $0.name, provider: $0.provider), "\($0.name) (remote)") }
+    }
+
     private var isRemote: Bool { if case .remote = target { return true } else { return false } }
 
     private var status: ProviderStatus? { hub.providers.first { $0.provider == provider } }
@@ -773,63 +780,47 @@ struct NewChatSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("New Chat").font(.title2.weight(.semibold)).padding([.horizontal, .top], 20)
-            Form {
-                Picker("Agent", selection: $target) {
-                    ForEach(AgentProvider.allCases) { provider in
-                        Text("\(provider.displayName) (\(provider.agentName))").tag(ChatTarget.provider(provider))
-                    }
-                    if !remotes.isEmpty {
-                        Divider()
-                        ForEach(remotes) { remote in
-                            Text("\(remote.name) (remote)").tag(ChatTarget.remote(id: remote.id, name: remote.name, provider: remote.provider))
-                        }
-                    }
-                }
+            Text("New Chat").font(.title2.weight(.semibold)).padding([.horizontal, .top], DS.Space.xl)
+            UIForm {
+                UISection {
+                SelectRow("Agent", selection: $target, options: targets, dividerAfter: AgentProvider.allCases.count - 1)
                 if !isRemote, let status { providerNote(status) }
                 if !isRemote {
                     // What the agent runs on is the agent's setting, chosen once in Settings.
-                    LabeledContent("Runs on") {
+                    SettingRow(title: "Runs on") {
                         HStack(spacing: 8) {
-                            Text(hub.chatModelsSummary(for: provider)).foregroundStyle(.secondary)
+                            Text(hub.chatModelsSummary(for: provider)).foregroundStyle(Color.uiMuted)
                             Button("Change…") { services.openSettings(.agentHub) }
                         }
                     }
                     .help("Set in Settings → AI → Agents, for all \(provider.displayName) chats")
                 }
                 if !isRemote {
-                    HStack {
-                        TextField("Folder", text: $folder, prompt: Text("The project folder the agent works in"))
+                    HStack(spacing: DS.Space.s) {
+                        Text("Folder").padding(.trailing, DS.Space.s).accessibilityHidden(true)
+                        UITextField("Folder", text: $folder, prompt: "The project folder the agent works in")
                         Menu("Recent") {
                             ForEach(recentFolders, id: \.self) { path in
                                 Button((path as NSString).abbreviatingWithTildeInPath) { folder = path }
                             }
                         }
+                        .menuStyle(.button)
+                        .buttonStyle(.uiSecondary)
                         .fixedSize()
                         .disabled(recentFolders.isEmpty)
                         Button("Choose…", action: chooseFolder)
                     }
-                    Picker("Permissions", selection: $mode) {
-                        ForEach(modes) { mode in
-                            Text(mode.isUnrestricted ? "\(mode.name) (no approvals)" : mode.name).tag(mode.id)
-                        }
-                    }
-                    if let detail = modes.first(where: { $0.id == mode })?.detail {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
-                    }
+                    SelectRow("Permissions", subtitle: modes.first { $0.id == mode }?.detail, selection: $mode,
+                              options: modes.map { ($0.id, $0.isUnrestricted ? "\($0.name) (no approvals)" : $0.name) })
                     if let models = status?.models, !models.isEmpty, !hub.usesPinnedSkyDockModel(provider) {
-                        Picker("Model", selection: $modelID) {
-                            Text("Default").tag("")
-                            Divider()
-                            ForEach(models) { option in Text(option.name).tag(option.id) }
-                        }
+                        SelectRow("Model", selection: $modelID, options: [("", "Default")] + models.map { ($0.id, $0.name) },
+                                  dividerAfter: 0)
                     }
-                    Picker("MCP tools", selection: $profileID) {
-                        ForEach(profiles) { profile in Text(profile.name).tag(profile.id) }
-                    }
-                    .disabled(profiles.isEmpty)
+                    SelectRow("MCP tools", selection: $profileID, options: profiles.map { ($0.id, $0.name) })
+                        .disabled(profiles.isEmpty)
                 }
-                Section("First message") {
+                }
+                UISection("First message") {
                     TextArea(text: $prompt, prompt: "What would you like done? You can also send it later.",
                              minHeight: 96)
                     HStack {
@@ -839,23 +830,22 @@ struct NewChatSheet: View {
                     }
                 }
             }
-            .formStyle(.grouped)
             if let error {
                 StatusNote(text: error, kind: .error).padding(.horizontal, DS.Space.xl)
             }
             SheetButtons {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button(action: start) {
-                    if starting { ProgressView().controlSize(.small) } else { Text("Start Chat") }
+                    if starting { UISpinner() } else { Text("Start Chat") }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.uiPrimary)
                 .disabled(starting || (!isRemote && folder.isEmpty))
             }
         }
         .frame(width: 560)
         .frame(minHeight: 600)
-        .capsuleButtons()
+        .uiWindow()
         .onAppear(perform: setUp)
         .onChange(of: target) { _ in
             mode = defaultMode()
@@ -879,7 +869,7 @@ struct NewChatSheet: View {
         case .missing:
             if let adapter = status.adapter, adapter.state == .installing {
                 HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
+                    UISpinner()
                     Text((adapter.detail ?? "SkyDock is installing \(provider.agentName)") + "…").font(.caption)
                 }
             } else if let adapter = status.adapter, adapter.testedVersion != nil {

@@ -47,15 +47,12 @@ struct ProjectSettingsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
             HStack(spacing: DS.Space.m) {
-                Image(systemName: "folder.badge.gearshape")
-                    .font(.system(size: 22))
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
+                UITile(symbol: "folder.badge.gearshape", size: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(name) Project").font(.title3.weight(.semibold))
                     Text((path as NSString).abbreviatingWithTildeInPath)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.uiMuted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -63,65 +60,29 @@ struct ProjectSettingsSheet: View {
             }
 
             VStack(alignment: .leading, spacing: DS.Space.xs) {
-                Text("Instructions").font(.headline)
-                TextEditor(text: $instructions)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .frame(minHeight: 150)
-                    .background(RoundedRectangle.continuous(DS.Radius.group).fill(Color.primary.opacity(0.04)))
-                    .overlay(RoundedRectangle.continuous(DS.Radius.group).strokeBorder(Color.primary.opacity(0.1)))
+                Text("Instructions").font(.body.weight(.medium))
+                TextArea(text: $instructions, prompt: "Run make test before you finish. Follow the style in docs/style.md.",
+                         minHeight: 140)
                     .accessibilityLabel("Project instructions")
                 Text("Every new chat in this folder sends these to the agent with its first message, such as how to build and test, or the style to follow.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.uiMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                Text("New chats start with").font(.headline)
-                Grid(alignment: .leading, horizontalSpacing: DS.Space.m, verticalSpacing: DS.Space.s) {
-                    GridRow {
-                        Text("Agent").foregroundStyle(.secondary)
-                        Picker("Agent", selection: $provider) {
-                            Text("The one you pick").tag(AgentProvider?.none)
-                            Divider()
-                            ForEach(AgentProvider.allCases) { item in
-                                Text("\(item.displayName) · \(item.agentName)").tag(AgentProvider?.some(item))
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: 280, alignment: .leading)
-                    }
-                    GridRow {
-                        Text("Model").foregroundStyle(.secondary)
-                        Picker("Model", selection: $model) {
-                            Text("The agent's default").tag("")
-                            if !models.isEmpty { Divider() }
-                            ForEach(models) { item in Text(item.name).tag(item.id) }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: 280, alignment: .leading)
-                        .disabled(provider == nil)
-                    }
-                    GridRow {
-                        Text("Permissions").foregroundStyle(.secondary)
-                        Picker("Permissions", selection: $permissionMode) {
-                            Text("The agent's default").tag("")
-                            if !modes.isEmpty { Divider() }
-                            ForEach(modes, id: \.id) { mode in Text(mode.name).tag(mode.id) }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: 280, alignment: .leading)
-                        .disabled(provider == nil)
-                    }
-                }
-                Text(provider == nil
-                     ? "Pick an agent to choose its model and permissions here. Each agent names its own."
-                     : "Chats with another agent use that agent's own defaults; the instructions apply to every agent.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            UISection("New chats start with", footer: provider == nil
+                      ? "Pick an agent to choose its model and permissions here. Each agent names its own."
+                      : "Chats with another agent use that agent's own defaults; the instructions apply to every agent.") {
+                SelectRow("Agent", selection: $provider,
+                          options: [(AgentProvider?.none, "The one you pick")]
+                              + AgentProvider.allCases.map { (AgentProvider?.some($0), "\($0.displayName) · \($0.agentName)") },
+                          dividerAfter: 0)
+                SelectRow("Model", selection: $model, options: [("", "The agent's default")] + models.map { ($0.id, $0.name) },
+                          dividerAfter: 0)
+                    .disabled(provider == nil)
+                SelectRow("Permissions", selection: $permissionMode,
+                          options: [("", "The agent's default")] + modes.map { ($0.id, $0.name) }, dividerAfter: 0)
+                    .disabled(provider == nil)
             }
 
             if let error { StatusNote(text: error, kind: .error).font(.callout) }
@@ -144,6 +105,7 @@ struct ProjectSettingsSheet: View {
         }
         .padding(DS.Space.xl)
         .frame(width: 520)
+        .uiWindow()
         .onAppear(perform: load)
         .onChange(of: provider) { _ in
             guard loaded else { return }

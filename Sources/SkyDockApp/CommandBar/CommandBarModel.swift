@@ -164,13 +164,13 @@ final class CommandBarModel: ObservableObject {
         if let value = Calculator.evaluate(text) {
             let result = Calculator.format(value)
             items.append(CommandItem(id: "calc", title: "= " + result, subtitle: text, kind: "Copy",
-                                     icon: .symbol("equal.circle.fill", .accentColor)) { [weak self] in
+                                     icon: .symbol("equal.circle.fill", .uiInk)) { [weak self] in
                 self?.services.clipboard.copyText(result, announce: "Copied \(result)")
             })
         } else if let converted = UnitConversion.convert(text) {
             let result = converted.text
             items.append(CommandItem(id: "convert", title: result, subtitle: text, kind: "Copy",
-                                     icon: .symbol("arrow.left.arrow.right.circle.fill", .accentColor)) { [weak self] in
+                                     icon: .symbol("arrow.left.arrow.right.circle.fill", .uiInk)) { [weak self] in
                 self?.services.clipboard.copyText(result, announce: "Copied \(result)")
             })
         }
@@ -225,7 +225,7 @@ final class CommandBarModel: ObservableObject {
                         icon: .symbol("sparkles", DockTab.agents.tint), keywords: ["claude", "codex", "tokens", "limits", "cost"]) {
                 dock.expand(tab: .agents, keyboard: true)
             },
-            CommandItem(id: "cmd.settings", title: "SkyDock Settings", kind: "SkyDock", icon: .symbol("gearshape.fill", .gray),
+            CommandItem(id: "cmd.settings", title: "SkyDock Settings", kind: "SkyDock", icon: .symbol("gearshape.fill", .uiInk),
                         keywords: ["preferences", "options"]) { [weak self] in self?.services.openSettings() },
         ]
         return items
@@ -264,38 +264,38 @@ final class CommandBarModel: ObservableObject {
         let actions = services.systemActions
         var items: [CommandItem] = [
             CommandItem(id: "sys.text", title: "Copy Text from Screen", subtitle: "Select an area; the text is read on this Mac",
-                        kind: "Screen", icon: .symbol("text.viewfinder", .teal), keywords: ["ocr", "recognize", "capture"]) {
+                        kind: "Screen", icon: .symbol("text.viewfinder", .uiInk), keywords: ["ocr", "recognize", "capture"]) {
                 actions.readFromScreen(.text)
             },
-            CommandItem(id: "sys.qr", title: "Scan QR Code on Screen", kind: "Screen", icon: .symbol("qrcode.viewfinder", .teal),
+            CommandItem(id: "sys.qr", title: "Scan QR Code on Screen", kind: "Screen", icon: .symbol("qrcode.viewfinder", .uiInk),
                         keywords: ["barcode", "qr"]) { actions.readFromScreen(.qrCode) },
             CommandItem(id: "sys.color", title: "Pick a Color", subtitle: "Copies the hex value", kind: "Screen",
-                        icon: .symbol("eyedropper.halffull", .purple), keywords: ["eyedropper", "picker", "hex"]) { actions.pickColor() },
-            CommandItem(id: "sys.lock", title: "Lock Screen", kind: "System", icon: .symbol("lock.fill", .gray)) { actions.lockScreen() },
-            CommandItem(id: "sys.displaysleep", title: "Sleep Displays", kind: "System", icon: .symbol("moon.zzz.fill", .indigo),
+                        icon: .symbol("eyedropper.halffull", .uiInk), keywords: ["eyedropper", "picker", "hex"]) { actions.pickColor() },
+            CommandItem(id: "sys.lock", title: "Lock Screen", kind: "System", icon: .symbol("lock.fill", .uiInk)) { actions.lockScreen() },
+            CommandItem(id: "sys.displaysleep", title: "Sleep Displays", kind: "System", icon: .symbol("moon.zzz.fill", .uiInk),
                         keywords: ["screen off"]) { actions.sleepDisplays() },
-            CommandItem(id: "sys.dark", title: "Toggle Dark Mode", kind: "System", icon: .symbol("circle.lefthalf.filled", .gray),
+            CommandItem(id: "sys.dark", title: "Toggle Dark Mode", kind: "System", icon: .symbol("circle.lefthalf.filled", .uiInk),
                         keywords: ["appearance", "light", "theme"]) { actions.toggleDarkMode() },
-            CommandItem(id: "sys.trash", title: "Empty Trash", kind: "System", icon: .symbol("trash.fill", .red),
+            CommandItem(id: "sys.trash", title: "Empty Trash", kind: "System", icon: .symbol("trash.fill", .uiInk),
                         confirmation: "Press ↩ again to empty the Trash") { actions.emptyTrash() },
-            CommandItem(id: "sys.eject", title: "Eject All Disks", kind: "System", icon: .symbol("eject.fill", .gray),
+            CommandItem(id: "sys.eject", title: "Eject All Disks", kind: "System", icon: .symbol("eject.fill", .uiInk),
                         keywords: ["unmount", "usb", "dmg"]) { actions.ejectAll() },
             CommandItem(id: "sys.desktop", title: actions.desktopIconsHidden ? "Show Desktop Icons" : "Hide Desktop Icons", kind: "System",
-                        icon: .symbol("menubar.dock.rectangle", .gray), keywords: ["clean desktop", "presentation"]) { actions.toggleDesktopIcons() },
+                        icon: .symbol("menubar.dock.rectangle", .uiInk), keywords: ["clean desktop", "presentation"]) { actions.toggleDesktopIcons() },
             CommandItem(id: "sys.hidden", title: actions.hiddenFilesShown ? "Hide Hidden Files" : "Show Hidden Files", kind: "Finder",
-                        icon: .symbol("eye", .gray), keywords: ["dotfiles", "finder"]) { actions.toggleHiddenFiles() },
+                        icon: .symbol("eye", .uiInk), keywords: ["dotfiles", "finder"]) { actions.toggleHiddenFiles() },
             CommandItem(id: "sys.quitothers", title: "Quit Other Apps", subtitle: "Keeps the app in front", kind: "System",
-                        icon: .symbol("xmark.app", .red), keywords: ["close all"],
+                        icon: .symbol("xmark.app", .uiInk), keywords: ["close all"],
                         confirmation: "Press ↩ again to quit the other apps") { actions.quitApps(keepFrontmost: true) },
-            CommandItem(id: "sys.quitall", title: "Quit All Apps", kind: "System", icon: .symbol("xmark.app.fill", .red),
+            CommandItem(id: "sys.quitall", title: "Quit All Apps", kind: "System", icon: .symbol("xmark.app.fill", .uiInk),
                         keywords: ["close all"], confirmation: "Press ↩ again to quit every app") { actions.quitApps(keepFrontmost: false) },
             CommandItem(id: "sys.mic", title: SystemActions.isMicrophoneMuted() ? "Unmute Microphone" : "Mute Microphone", kind: "Sound",
-                        icon: .symbol("mic.slash.fill", .orange), keywords: ["microphone", "mute", "zoom"]) { actions.toggleMicrophone() },
+                        icon: .symbol("mic.slash.fill", .uiInk), keywords: ["microphone", "mute", "zoom"]) { actions.toggleMicrophone() },
         ]
         let current = SystemActions.defaultDevice(input: false)
         for device in SystemActions.outputDevices() where device.id != current {
             items.append(CommandItem(id: "audio.\(device.name)", title: "Play Sound Through \(device.name)", kind: "Sound",
-                                     icon: .symbol("hifispeaker.fill", .accentColor), keywords: ["output", "speaker", "headphones", "audio"]) {
+                                     icon: .symbol("hifispeaker.fill", .uiInk), keywords: ["output", "speaker", "headphones", "audio"]) {
                 actions.setOutput(device)
             })
         }
@@ -320,7 +320,7 @@ final class CommandBarModel: ObservableObject {
     private func clipboardItem(_ clip: ClipboardItem) -> CommandItem {
         let canPaste = AXIsProcessTrusted()
         return CommandItem(id: "clip.\(clip.id)", title: clip.preview, subtitle: canPaste ? "↩ pastes into the app in front" : "↩ copies",
-                           kind: "Clipboard", icon: .symbol(clip.symbol, .secondary)) { [weak self] in
+                           kind: "Clipboard", icon: .symbol(clip.symbol, .uiMuted)) { [weak self] in
             self?.services.clipboard.copy(clip)
             if canPaste { ClipboardService.simulatePaste() }
         }

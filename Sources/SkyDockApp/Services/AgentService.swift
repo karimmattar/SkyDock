@@ -164,7 +164,7 @@ final class AgentService: ObservableObject {
                            priority: ActivityKind.agent.defaultPriority + 5)
         } else if let first = working.first {
             activities.set(LiveActivity(id: Self.activityID, kind: .agent, leading: .agent(first.agent),
-                                        trailing: working.count > 1 ? .text("\(working.count)", first.agent.tint) : .spinner(first.agent.tint),
+                                        trailing: working.count > 1 ? .text("\(working.count)", .white) : .spinner(.brandSky),
                                         title: first.message ?? "Working…", subtitle: first.project, tab: .agents))
         } else {
             activities.remove(id: Self.activityID)

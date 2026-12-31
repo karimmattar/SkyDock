@@ -99,7 +99,7 @@ private struct ServiceStatusRow: View {
             }
             if let daemon = hub.daemon, hub.isConnected {
                 Text("Version \(daemon.version) · \(daemon.runningChats) running · \(daemon.waitingChats) waiting · \(daemon.agentProcesses) agent processes\(daemon.preventingSleep ? " · keeping your Mac awake" : "")")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.uiMuted)
             }
             if let note = hub.note {
                 StatusNote(text: note, kind: .warning, symbol: "info.circle").font(.caption)
@@ -124,7 +124,7 @@ private struct ServiceStatusRow: View {
         switch hub.connection {
         case .connected: return .success
         case .connecting: return .warning
-        case .off: return .secondary
+        case .off: return .uiFaint
         case .failed: return .failure
         }
     }
@@ -149,11 +149,11 @@ private struct ProvidersGroup: View {
                     check(provider)
                 }
             }
+            Toggle("Install and update agents for me", isOn: Binding(get: { hub.autoInstallAdapters },
+                                                                     set: { hub.setAutoInstallAdapters($0) }))
+                .help("Off: SkyDock installs an agent only when you click Install")
+                .disabled(!hub.isConnected)
             HStack {
-                Toggle("Install and update agents for me", isOn: Binding(get: { hub.autoInstallAdapters },
-                                                                         set: { hub.setAutoInstallAdapters($0) }))
-                    .help("Off: SkyDock installs an agent only when you click Install")
-                    .disabled(!hub.isConnected)
                 Spacer()
                 Button("Check All") { AgentProvider.allCases.forEach(check) }
                     .disabled(!checking.isEmpty || !hub.isConnected)
@@ -254,14 +254,14 @@ private struct ProviderRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                AgentIcon(kind: provider.agentKind, size: 18)
+                AgentIcon(kind: provider.agentKind, size: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(provider.displayName) · \(provider.agentName)")
+                    Text("\(provider.displayName) · \(provider.agentName)").fontWeight(.medium)
                     // The state's symbol in its color; the words stay readable (yellow text isn't, on white).
                     Label {
-                        Text(stateText).foregroundStyle(.secondary)
+                        Text(stateText).foregroundStyle(Color.uiMuted)
                     } icon: {
                         Circle().fill(stateColor).frame(width: 6, height: 6)
                     }
@@ -280,7 +280,7 @@ private struct ProviderRow: View {
                         .help("Opens \(provider.agentName)'s own sign-in in Terminal. Click Check when you're done.")
                 }
                 if checking || installing {
-                    ProgressView().controlSize(.small)
+                    UISpinner()
                 } else {
                     Button("Check", action: check).disabled(!hub.isConnected)
                 }
@@ -290,63 +290,61 @@ private struct ProviderRow: View {
             }
             if let line = adapterLine {
                 Group {
-                    if adapter?.state == .failed { StatusNote(text: line) } else { Text(line).foregroundStyle(.secondary) }
+                    if adapter?.state == .failed { StatusNote(text: line) } else { Text(line).foregroundStyle(Color.uiMuted) }
                 }
-                .font(.caption).textSelection(.enabled).padding(.leading, 26)
+                .font(.caption).textSelection(.enabled).padding(.leading, 30)
             }
             if let status, status.state == .missing, adapter?.testedVersion == nil {
                 HStack {
                     Text(status.installHint).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                    Button { copy(status.installHint) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless).help("Copy")
+                    Button { copy(status.installHint) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.uiIcon).help("Copy")
                         .accessibilityLabel("Copy the install command")
                 }
-                .padding(.leading, 26)
+                .padding(.leading, 30)
             } else if let detail = status?.detail, status?.state != .ready, status?.state != .missing {
-                Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).padding(.leading, 26)
+                Text(detail).font(.caption).foregroundStyle(Color.uiMuted).textSelection(.enabled).padding(.leading, 30)
             }
             if !models.isEmpty {
-                Picker("Default model", selection: defaultModel) {
-                    Text(AgentModelInfo.name(of: status?.currentModel, in: models).map { "\(provider.agentName)'s default (\($0))" }
-                         ?? "\(provider.agentName)'s default").tag("")
-                    Divider()
-                    ForEach(models) { option in Text(option.name).tag(option.id) }
-                }
+                SelectRow("Default model", selection: defaultModel,
+                          options: [("", AgentModelInfo.name(of: status?.currentModel, in: models)
+                                        .map { "\(provider.agentName)'s default (\($0))" } ?? "\(provider.agentName)'s default")]
+                              + models.map { ($0.id, $0.name) },
+                          dividerAfter: 0)
                 .help("New chats and automations with \(provider.displayName) start with this model; each chat can switch.")
-                .padding(.leading, 26)
+                .padding(.leading, 30)
             }
             if showsAuthChoice {
-                Picker("Chats sign in with", selection: auth(\.chatAuth)) {
-                    ForEach(AuthSource.options(for: provider)) { Text($0.title).tag($0) }
-                }
-                .padding(.leading, 26)
-                Picker("Automations sign in with", selection: auth(\.automationAuth)) {
-                    ForEach(AuthSource.options(for: provider)) { Text($0.title).tag($0) }
-                }
-                .padding(.leading, 26)
+                SelectRow("Chats sign in with", selection: auth(\.chatAuth),
+                          options: AuthSource.options(for: provider).map { ($0, $0.title) })
+                .padding(.leading, 30)
+                SelectRow("Automations sign in with", selection: auth(\.automationAuth),
+                          options: AuthSource.options(for: provider).map { ($0, $0.title) })
+                .padding(.leading, 30)
                 .help("For example, keep chats on your plan and bill unattended automations to the API key")
             }
             if settings.usesGateway {
-                Picker("SkyDock model", selection: gatewayModel) {
-                    Text(ProviderCatalog.profile(for: provider).ownGatewayModelsTitle).tag("")
-                    if !gatewayModels.isEmpty { Divider() }
-                    ForEach(gatewayModels) { option in Text(option.name).tag(option.id) }
-                }
+                SelectRow("SkyDock model", selection: gatewayModel,
+                          options: [("", ProviderCatalog.profile(for: provider).ownGatewayModelsTitle)]
+                              + gatewayModels.map { ($0.id, $0.name) },
+                          dividerAfter: 0)
                 .help("Every model \(provider.agentName) asks for goes here. Its own models go to the providers in Models that list them.")
-                .padding(.leading, 26)
+                .padding(.leading, 30)
                 if let gateway, !gateway.running {
                     StatusNote(text: "Sharing models with apps is off, so these runs can't start. Turn on “Share with apps on this Mac” in Settings → AI → Models.")
                         .font(.caption)
-                        .padding(.leading, 26)
+                        .padding(.leading, 30)
                 }
             }
             if editingKey {
                 HStack {
-                    SecureField(ProviderCatalog.profile(for: provider).apiKeySecret, text: $key)
+                    UITextField(ProviderCatalog.profile(for: provider).apiKeySecret, text: $key,
+                                prompt: ProviderCatalog.profile(for: provider).apiKeySecret, secure: true)
                     Button("Save") { save(key) }.disabled(key.trimmingCharacters(in: .whitespaces).isEmpty)
                     if status?.hasAPIKey == true {
                         Button("Remove", role: .destructive) { save(nil) }
                     }
                 }
+                .padding(.leading, 30)
             }
         }
         .padding(.vertical, 2)
@@ -414,7 +412,7 @@ private struct ProviderRow: View {
         switch status?.state {
         case .ready: return .success
         case .needsAuth, .failed: return .warning
-        default: return .secondary
+        default: return .uiMuted
         }
     }
 
@@ -468,28 +466,28 @@ private struct MCPSettingsGroups: View {
                             .help("Apps using the old token stop working until you give them the new one")
                     }
                 } else {
-                    Text("Available while the agent service runs.").foregroundStyle(.secondary)
+                    Text("Available while the agent service runs.").foregroundStyle(Color.uiMuted)
                 }
             }
             SettingsGroup(title: "MCP servers",
                           footer: "Servers you add here can be given to any agent through a profile. Commands run with your login shell's PATH; secrets come from your Keychain.") {
                 ForEach(servers) { server in
                     HStack {
-                        Image(systemName: server.transport == .http ? "network" : "terminal").foregroundStyle(.secondary).frame(width: 18)
+                        UITile(symbol: server.transport == .http ? "network" : "terminal", size: 26, tint: .uiMuted)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(server.name)
                             Text(server.transport == .http ? (server.url ?? "") : ([server.command ?? ""] + server.args).joined(separator: " "))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                .font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer()
-                        Toggle("", isOn: Binding(get: { server.enabled }, set: { on in
+                        Toggle(server.name, isOn: Binding(get: { server.enabled }, set: { on in
                             var updated = server
                             updated.enabled = on
                             saveServer(updated)
-                        })).toggleStyle(.switch).labelsHidden()
+                        })).toggleStyle(.uiSwitch)
                         Button("Edit…") { editingServer = server }
                         Button(role: .destructive) { deletingServer = server } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.uiIcon)
                             .help("Delete")
                             .accessibilityLabel("Delete \(server.name)")
                     }
@@ -503,17 +501,17 @@ private struct MCPSettingsGroups: View {
                           footer: "A profile is the set of servers a chat gets. New chats use the default profile unless you pick another.") {
                 ForEach(profiles) { profile in
                     HStack {
-                        Image(systemName: profile.isDefault ? "star.fill" : "star").foregroundStyle(profile.isDefault ? .yellow : .secondary)
+                        Image(systemName: profile.isDefault ? "star.fill" : "star").foregroundStyle(profile.isDefault ? Color.uiInk : .uiFaint)
                             .onTapGesture { if !profile.isDefault { var p = profile; p.isDefault = true; saveProfile(p) } }
                             .help(profile.isDefault ? "Default for new chats" : "Make default")
                         VStack(alignment: .leading, spacing: 1) {
                             Text(profile.name)
-                            Text(profileSummary(profile)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(profileSummary(profile)).font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                         }
                         Spacer()
                         Button("Edit…") { editingProfile = profile }
                         Button(role: .destructive) { deletingProfile = profile } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.uiIcon)
                             .disabled(profile.isDefault)
                             .help(profile.isDefault ? "The default profile can't be deleted" : "Delete")
                             .accessibilityLabel("Delete \(profile.name)")
@@ -527,11 +525,11 @@ private struct MCPSettingsGroups: View {
             SettingsGroup(title: "Secrets",
                           footer: "Saved in your Keychain as user.<name>. Use them in a server's environment or headers, and in remote agents' tokens. SkyDock never shows them again.") {
                 if !secretNames.isEmpty {
-                    Text(secretNames.joined(separator: ", ")).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                    Text(secretNames.joined(separator: ", ")).font(.system(.caption, design: .monospaced)).foregroundStyle(Color.uiMuted)
                 }
                 HStack {
-                    TextField("Name", text: $newSecretName, prompt: Text("user.github_token"))
-                    SecureField("Value", text: $newSecretValue)
+                    UITextField("Name", text: $newSecretName, prompt: "user.github_token")
+                    UITextField("Value", text: $newSecretValue, prompt: "Value", secure: true)
                     Button("Save", action: saveSecret)
                         .disabled(newSecretName.isEmpty || newSecretValue.isEmpty)
                 }
@@ -544,14 +542,14 @@ private struct MCPSettingsGroups: View {
                 editingServer = nil
                 if let saved { saveServer(saved) }
             }
-            .capsuleButtons()
+            .uiWindow()
         }
         .sheet(item: $editingProfile) { profile in
             MCPProfileEditor(profile: profile, servers: servers) { saved in
                 editingProfile = nil
                 if let saved { saveProfile(saved) }
             }
-            .capsuleButtons()
+            .uiWindow()
         }
         .confirmationDialog("Make a new token?", isPresented: $confirmNewToken) {
             Button("New Token", role: .destructive) { loadEndpoint(rotate: true) }
@@ -663,35 +661,31 @@ private struct MCPServerEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(server.name.isEmpty ? "New MCP Server" : server.name).font(.title2.weight(.semibold)).padding([.horizontal, .top], 20)
-            Form {
-                TextField("Name", text: $server.name, prompt: Text("github"))
-                Picker("Type", selection: $server.transport) {
-                    Text("Command (stdio)").tag(MCPServerTransport.stdio)
-                    Text("Address (HTTP)").tag(MCPServerTransport.http)
+            UIForm(scrolls: false) {
+                UISection(footer: secretNames.isEmpty ? nil : "Saved secrets: \(secretNames.joined(separator: ", "))") {
+                    FieldRow("Name", text: $server.name, prompt: "github")
+                    SettingRow(title: "Type") {
+                        UISegmented("Type", selection: $server.transport,
+                                    segments: [.init(value: .stdio, title: "Command (stdio)"), .init(value: .http, title: "Address (HTTP)")])
+                    }
+                    if server.transport == .stdio {
+                        FieldRow("Command", text: Binding(get: { server.command ?? "" }, set: { server.command = $0 }), prompt: "npx")
+                        FieldRow("Arguments", text: $argsText, prompt: "-y @modelcontextprotocol/server-github")
+                        FieldRow("Environment", text: $envText, prompt: "LOG_LEVEL=info, REGION=eu")
+                        FieldRow("From Keychain", text: $secretEnvText, prompt: "GITHUB_TOKEN=user.github_token")
+                    } else {
+                        FieldRow("Address", text: Binding(get: { server.url ?? "" }, set: { server.url = $0 }),
+                                 prompt: "https://mcp.example.com/mcp")
+                        FieldRow("Headers", text: $headersText, prompt: "X-Team=core")
+                        FieldRow("From Keychain", text: $secretHeadersText, prompt: "Authorization=user.example_token")
+                        Text("Not every agent supports HTTP servers yet; SkyDock leaves them out for those and says so in the chat.")
+                            .font(.caption).foregroundStyle(Color.uiMuted)
+                    }
+                    Toggle("Enabled", isOn: $server.enabled)
                 }
-                .pickerStyle(.segmented)
-                if server.transport == .stdio {
-                    TextField("Command", text: Binding(get: { server.command ?? "" }, set: { server.command = $0 }),
-                              prompt: Text("npx"))
-                    TextField("Arguments", text: $argsText, prompt: Text("-y @modelcontextprotocol/server-github"))
-                    TextField("Environment", text: $envText, prompt: Text("LOG_LEVEL=info, REGION=eu"))
-                    TextField("From Keychain", text: $secretEnvText, prompt: Text("GITHUB_TOKEN=user.github_token"))
-                } else {
-                    TextField("Address", text: Binding(get: { server.url ?? "" }, set: { server.url = $0 }),
-                              prompt: Text("https://mcp.example.com/mcp"))
-                    TextField("Headers", text: $headersText, prompt: Text("X-Team=core"))
-                    TextField("From Keychain", text: $secretHeadersText, prompt: Text("Authorization=user.example_token"))
-                    Text("Not every agent supports HTTP servers yet; SkyDock leaves them out for those and says so in the chat.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if !secretNames.isEmpty {
-                    Text("Saved secrets: \(secretNames.joined(separator: ", "))").font(.caption).foregroundStyle(.secondary)
-                }
-                Toggle("Enabled", isOn: $server.enabled)
             }
-            .formStyle(.grouped)
             SheetButtons {
-                if let message = built.validationError() { Text(message).font(.caption).foregroundStyle(.secondary) }
+                if let message = built.validationError() { Text(message).font(.caption).foregroundStyle(Color.uiMuted) }
             } content: {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button("Save") { done(built) }.keyboardShortcut(.defaultAction).disabled(built.validationError() != nil)
@@ -728,11 +722,14 @@ private struct MCPProfileEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(profile.name.isEmpty ? "New Profile" : profile.name).font(.title2.weight(.semibold)).padding([.horizontal, .top], 20)
-            Form {
-                TextField("Name", text: $profile.name, prompt: Text("DB Read-Only"))
-                Toggle("SkyDock's own tools", isOn: $profile.includeSkyDockTools)
-                Section("Servers") {
-                    if servers.isEmpty { Text("Add servers first.").foregroundStyle(.secondary) }
+            UIForm {
+                UISection {
+                    FieldRow("Name", text: $profile.name, prompt: "DB Read-Only")
+                    Toggle("SkyDock's own tools", isOn: $profile.includeSkyDockTools)
+                    Toggle("Default for new chats", isOn: $profile.isDefault)
+                }
+                UISection("Servers") {
+                    if servers.isEmpty { Text("Add servers first.").foregroundStyle(Color.uiMuted) }
                     ForEach(servers) { server in
                         Toggle(server.name, isOn: Binding(get: { profile.serverIDs.contains(server.id) }, set: { on in
                             profile.serverIDs.removeAll { $0 == server.id }
@@ -740,9 +737,7 @@ private struct MCPProfileEditor: View {
                         }))
                     }
                 }
-                Toggle("Default for new chats", isOn: $profile.isDefault)
             }
-            .formStyle(.grouped)
             SheetButtons {
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
                 Button("Save") { done(profile) }.keyboardShortcut(.defaultAction)
@@ -773,28 +768,26 @@ private struct RemoteAgentsGroups: View {
                           footer: "Agents on other machines that speak the Agent2Agent protocol (A2A). Chat with them like any other agent, or have an automation send them work.") {
                 ForEach(agents) { agent in
                     HStack {
-                        AgentIcon(kind: agent.provider.agentKind, size: 16)
+                        AgentIcon(kind: agent.provider.agentKind, size: 22)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(agent.name)
                             Text([agent.endpointURL ?? agent.cardURL, agent.protocolVersion.map { "A2A \($0)" },
                                   agent.skills.isEmpty ? nil : "\(agent.skills.count) skills"].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                .font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer()
                         Button("Refresh") { refresh(agent) }
                         Button(role: .destructive) { deletingAgent = agent } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.uiIcon)
                             .help("Remove")
                             .accessibilityLabel("Remove \(agent.name)")
                     }
                 }
                 if adding {
-                    TextField("Name", text: $name, prompt: Text("Build server"))
-                    TextField("Address", text: $address, prompt: Text("https://agents.example.com"))
-                    SecureField("Token (optional)", text: $token)
-                    Picker("Shown as", selection: $provider) {
-                        ForEach(AgentProvider.allCases) { Text($0.displayName).tag($0) }
-                    }
+                    FieldRow("Name", text: $name, prompt: "Build server")
+                    FieldRow("Address", text: $address, prompt: "https://agents.example.com")
+                    FieldRow("Token", text: $token, prompt: "Optional", secure: true)
+                    SelectRow("Shown as", selection: $provider, options: AgentProvider.allCases.map { ($0, $0.displayName) })
                     HStack {
                         Spacer()
                         Button("Cancel") { adding = false }
@@ -819,7 +812,7 @@ private struct RemoteAgentsGroups: View {
                         if let token = server.token { CopyRow(title: "Token", value: token, secret: true) }
                     }
                 } else {
-                    Text("Available while the agent service runs.").foregroundStyle(.secondary)
+                    Text("Available while the agent service runs.").foregroundStyle(Color.uiMuted)
                 }
             }
         }

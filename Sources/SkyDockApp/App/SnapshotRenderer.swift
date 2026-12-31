@@ -190,7 +190,7 @@ enum SnapshotRenderer {
                 .environmentObject(services.settings)
                 .environmentObject(services)
                 .frame(width: settingsSize.width, height: settingsSize.height)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Color.uiCanvas)
             let number = laterPages[section] ?? 40 + (numberedPages.firstIndex(of: section) ?? 0)
             let name = String(format: "%02d-settings-%@.png", number, section.rawValue)
             capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
@@ -204,7 +204,7 @@ enum SnapshotRenderer {
                 .environmentObject(services.settings)
                 .environmentObject(services)
                 .frame(width: settingsSize.width, height: settingsSize.height)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Color.uiCanvas)
             let name = String(format: "%02d-settings-feature-%@.png", 69 + index, area.rawValue)
             capture(view, size: settingsSize, to: directory.appendingPathComponent(name))
         }
@@ -215,7 +215,7 @@ enum SnapshotRenderer {
                     .environmentObject(services.settings)
                     .environmentObject(services)
                     .frame(width: settingsSize.width, height: settingsSize.height)
-                    .background(Color(nsColor: .windowBackgroundColor)),
+                    .background(Color.uiCanvas),
                 size: settingsSize, to: directory.appendingPathComponent("55-settings-general-dark.png"), appearance: .darkAqua)
         // The Agents window: a chat waiting on an approval, an automation, and the New Chat sheet.
         services.settings.prefs.agentHubEnabled = true
@@ -235,6 +235,8 @@ enum SnapshotRenderer {
         hubWindows.append(("94-hub-chat-notes", notesModel, false))
         // The start screen (nothing chosen), and a chat with a model through the gateway.
         hubWindows.append(("96-hub-start-dark", HubWindowModel(), true))
+        hubWindows.append(("100-hub-start", HubWindowModel(), false))
+        hubWindows.append(("101-hub-chat", chatModel, false))
         let gatewayModel = HubWindowModel()
         gatewayModel.selectedChatID = AgentHub.demoGatewayChatID
         hubWindows.append(("97-hub-gateway-chat", gatewayModel, false))
@@ -248,20 +250,20 @@ enum SnapshotRenderer {
                 .environmentObject(services)
                 .defaultAppStorage(hubDefaults)
                 .frame(width: size.width, height: size.height)
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Color.uiCanvas)
             capture(view, size: size, to: directory.appendingPathComponent("\(window.name).png"),
                     appearance: window.dark ? .darkAqua : .aqua)
         }
         hubDefaults.removePersistentDomain(forName: "app.skydock.snapshots.hub")
         // A folder's project settings.
         let projectSheet = ProjectSettingsSheet(path: AgentHub.demoProject.path, hub: services.hub) {}
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color.uiCanvas)
         capture(projectSheet, size: fittingSize(of: projectSheet, width: 520),
                 to: directory.appendingPathComponent("82-hub-project.png"))
         // ⌘K: recent chats and commands.
         let search = HubSearchSheet(model: HubWindowModel(), hub: services.hub, services: services)
             .environmentObject(services.settings)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color.uiCanvas)
         capture(search, size: CGSize(width: 620, height: 460), to: directory.appendingPathComponent("81-hub-search.png"))
         // An answer's code block with its colours, and an edit as a diff, in Dark Mode.
         let codeAndDiff = VStack(alignment: .leading, spacing: 14) {
@@ -272,29 +274,28 @@ enum SnapshotRenderer {
         }
         .padding(20)
         .frame(width: 680)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.uiCanvas)
         capture(codeAndDiff, size: fittingSize(of: codeAndDiff, width: 680),
                 to: directory.appendingPathComponent("99-hub-code-diff-dark.png"), appearance: .darkAqua)
         // Settings → AI → Models → Usage, over a month of demo traffic.
         let usageDefaults = UserDefaults(suiteName: "app.skydock.snapshots.usage") ?? .standard
         usageDefaults.set(GatewayUsageWindow.week.rawValue, forKey: "gateway.usageWindow")
-        let usage = Form { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }
-            .formStyle(.grouped)
+        let usage = UIForm { GatewayUsageGroup(hub: services.hub, providers: AgentHub.demoGatewayProviders) }
             .environmentObject(services.settings)
             .defaultAppStorage(usageDefaults)
             .frame(width: 640, height: 720)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color.uiCanvas)
         capture(usage, size: CGSize(width: 640, height: 720), to: directory.appendingPathComponent("64-gateway-usage.png"))
         usageDefaults.removePersistentDomain(forName: "app.skydock.snapshots.usage")
         if let chat = services.hub.chats.first(where: { !$0.status.isActive && $0.origin == .user }) {
             let handoff = HandoffSheet(chat: chat, hub: services.hub) { _ in }
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Color.uiCanvas)
             capture(handoff, size: fittingSize(of: handoff, width: 640), to: directory.appendingPathComponent("95-hub-handoff.png"))
         }
         let newChat = NewChatSheet(draft: NewChatDraft(folder: "/Users/dev/web-dashboard", attachments: []), hub: services.hub) { _ in }
             .environmentObject(services.settings)
             .environmentObject(services)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color.uiCanvas)
         capture(newChat, size: fittingSize(of: newChat, width: 520), to: directory.appendingPathComponent("93-hub-new-chat.png"))
         services.hub.loadDemo(approval: false)
         // Uninstall: the confirmation, a run that needs attention, and Erase in Dark Mode.
@@ -307,7 +308,7 @@ enum SnapshotRenderer {
             let service = UninstallService()
             service.loadDemo(phase: sheet.phase, mode: sheet.mode)
             let view = UninstallSheet(service: service, mode: sheet.mode) {}
-                .background(Color(nsColor: .windowBackgroundColor))
+                .background(Color.uiCanvas)
             let size = fittingSize(of: view, width: 460)
             capture(view, size: size, to: directory.appendingPathComponent("\(sheet.name).png"),
                     appearance: sheet.dark ? .darkAqua : .aqua)
@@ -323,7 +324,7 @@ enum SnapshotRenderer {
                 let view = OnboardingView(permissions: services.permissions, initialPage: page) {}
                     .environmentObject(services.settings)
                     .environmentObject(services)
-                    .background(Color(nsColor: .windowBackgroundColor))
+                    .background(Color.uiCanvas)
                 let name = String(format: "%02d-tour-%d%@.png", 60 + page, page + 1, dark ? "-dark" : "")
                 capture(view, size: tourSize, to: directory.appendingPathComponent(name), appearance: dark ? .darkAqua : .aqua)
                 tourCount += 1
@@ -344,7 +345,7 @@ enum SnapshotRenderer {
             let view = ZStack {
                 LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                CommandBarView(model: model, blending: .withinWindow)
+                CommandBarView(model: model)
                     .frame(height: CommandBarView.height(rows: rows))
                     .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
             }
@@ -357,7 +358,7 @@ enum SnapshotRenderer {
         let quickAskView = ZStack {
             LinearGradient(colors: [Color(red: 0.22, green: 0.42, blue: 0.75), Color(red: 0.55, green: 0.35, blue: 0.65)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-            QuickAskView(model: quickAsk, blending: .withinWindow)
+            QuickAskView(model: quickAsk)
                 .frame(height: quickAskHeight)
                 .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
         }
@@ -382,7 +383,7 @@ enum SnapshotRenderer {
                             .environmentObject(services.dock)
                             .environmentObject(services.activities)
                             .environmentObject(services)
-                        CommandBarView(model: model, blending: .withinWindow)
+                        CommandBarView(model: model)
                             .frame(width: CommandBarView.width, height: CommandBarView.height(rows: model.results.count))
                             .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
                             .padding(.top, (size.height * 0.2).rounded())

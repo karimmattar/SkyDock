@@ -25,8 +25,8 @@ struct SystemTab: View {
                 }
                 HStack(spacing: 8) {
                     StatTile(title: "Network", symbol: "arrow.up.arrow.down", value: "↓ " + Format.rate(system.netIn),
-                             tint: DockTab.system.tint, caption: "↑ " + Format.rate(system.netOut)) {
-                        Sparkline(values: system.netHistory, color: DockTab.system.tint)
+                             tint: .brandSky, caption: "↑ " + Format.rate(system.netOut)) {
+                        Sparkline(values: system.netHistory, color: .brandSky)
                     }
                     StatTile(title: "Disk", symbol: "internaldrive", value: Format.bytes(system.diskFree) + " free",
                              tint: diskColor, caption: system.diskTotal > 0 ? "of \(Format.bytes(system.diskTotal))" : nil) {
@@ -52,11 +52,11 @@ struct SystemTab: View {
         switch system.memoryPressure {
         case 4...: return .failure
         case 2...3: return .warning
-        default: return .success
+        default: return .white
         }
     }
 
-    private var diskColor: Color { diskFraction > 0.92 ? .failure : (diskFraction > 0.8 ? .warning : DockTab.system.tint) }
+    private var diskColor: Color { diskFraction > 0.92 ? .failure : (diskFraction > 0.8 ? .warning : .white) }
 
     private var thermalText: String? {
         switch system.thermalState {
@@ -69,19 +69,19 @@ struct SystemTab: View {
     }
 
     private func color(for fraction: Double) -> Color {
-        fraction > 0.85 ? .failure : (fraction > 0.6 ? .warning : .success)
+        fraction > 0.85 ? .failure : (fraction > 0.6 ? .warning : .brandSky)
     }
 
     @ViewBuilder
     private var batteryTile: some View {
         if let state = battery.state {
             StatTile(title: "Battery", symbol: state.isCharging ? "battery.100.bolt" : "battery.75", value: Format.percent(state.level),
-                     tint: state.level <= 0.2 && !state.onAC ? .failure : .success,
+                     tint: state.level <= 0.2 && !state.onAC ? .failure : .white,
                      caption: batteryCaption(state)) {
-                LevelBar(value: state.level, color: state.level <= 0.2 && !state.onAC ? .failure : .success).frame(height: 5)
+                LevelBar(value: state.level, color: state.level <= 0.2 && !state.onAC ? .failure : .white).frame(height: 5)
             }
         } else {
-            StatTile(title: "Power", symbol: "powerplug", value: "AC", tint: .success, caption: "No battery") {
+            StatTile(title: "Power", symbol: "powerplug", value: "AC", tint: .white, caption: "No battery") {
                 EmptyView()
             }
         }
@@ -104,7 +104,7 @@ struct SystemTab: View {
                 SectionLabel(title: "Top Processes", symbol: "list.bullet")
                 if system.topProcesses.isEmpty {
                     Spacer()
-                    SpinnerView(color: NSColor.white.withAlphaComponent(0.4)).frame(width: 14, height: 14).frame(maxWidth: .infinity)
+                    SpinnerView(color: NSColor(.brandSky)).frame(width: 14, height: 14).frame(maxWidth: .infinity)
                     Spacer()
                 } else {
                     ForEach(system.topProcesses.prefix(SystemMonitor.topProcessCount)) { process in
@@ -128,12 +128,12 @@ struct StatTile<Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: DS.Space.xs) {
-                Image(systemName: symbol).font(.caption.weight(.semibold))
-                Text(title).font(.caption.weight(.semibold))
+                Image(systemName: symbol).font(.caption.weight(.medium))
+                Text(title).font(.caption.weight(.medium))
             }
             .foregroundStyle(Color.islandSecondary)
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.semibold))
+                .font(.title3.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(Color.islandPrimary)
                 .lineLimit(1)
@@ -166,7 +166,7 @@ struct ProcessRow: View {
                 .lineLimit(1)
             Spacer(minLength: 2)
             if confirmQuit {
-                PillButton(title: "Quit", tint: .failure, prominent: true) {
+                PillButton(title: "Quit", kind: .danger) {
                     confirmQuit = false
                     _ = ProcessList.terminate(process.pid)
                 }
@@ -185,7 +185,7 @@ struct ProcessRow: View {
                 .accessibilityLabel("Quit \(process.name)")
             }
             Text(String(format: "%.0f%%", process.cpu * 100))
-                .font(.system(.caption, design: .rounded).weight(.medium))
+                .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(process.cpu > 0.5 ? Color.warning : Color.islandSecondary)
                 .frame(width: 36, alignment: .trailing)

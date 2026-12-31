@@ -56,10 +56,10 @@ The sky and clouds give the name its picture and keep the mark light and friendl
 | Ink | `#0B1B3F` | Text on light backgrounds |
 | Night | `#0A1024` → `#1A2A66` | Dark-mode banner sky |
 
-Inside the app, SkyDock follows the system for controls and text: Settings and the tour use the
-accent color chosen in System Settings, and status uses the semantic colors. Each part of the
-island has its own color, and the brand blue (Sky) appears where the brand does (the icon,
-onboarding, About) and on plain notices. [docs/DesignSystem.md](../docs/DesignSystem.md#color)
+Inside the app, SkyDock is neutral: controls and text are near-black on white (or the reverse in
+Dark Mode), and color is kept for status. The brand blue (Sky) appears where the brand does (the
+icon, onboarding, About) and, in the island, on what's live or in progress.
+[docs/DesignSystem.md](../docs/DesignSystem.md#color)
 has the full rules.
 
 ## Type

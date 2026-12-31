@@ -6,20 +6,18 @@ import SkyDockKit
 /// clipboard history, sums and unit conversions. Follows the system appearance like Spotlight.
 struct CommandBarView: View {
     @ObservedObject var model: CommandBarModel
-    /// Renders blur within the window (snapshots have nothing behind them to blur).
-    var blending: NSVisualEffectView.BlendingMode = .behindWindow
     @FocusState private var fieldFocused: Bool
 
     static let width: CGFloat = 640
     static let fieldHeight: CGFloat = 54
     static let rowHeight: CGFloat = 42
-    static let footerHeight: CGFloat = 28
+    static let footerHeight: CGFloat = 32
     /// The panel's corners, and the inset of its result list. A selected row's corners are
     /// concentric with the panel's: the panel radius minus the inset.
     static let cornerRadius: CGFloat = 16
     static let listInset: CGFloat = 6
 
-    /// Window height for a number of rows (the window is resized to fit, so no empty glass
+    /// Window height for a number of rows (the window is resized to fit, so no empty
     /// area swallows clicks).
     static func height(rows: Int) -> CGFloat {
         fieldHeight + footerHeight + (rows > 0 ? CGFloat(rows) * rowHeight + 13 : 0)
@@ -29,7 +27,7 @@ struct CommandBarView: View {
         VStack(spacing: 0) {
             field
             if !model.results.isEmpty {
-                Divider().opacity(0.6)
+                UIHairline()
                 ScrollViewReader { proxy in
                     VStack(spacing: 0) {
                         ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
@@ -52,10 +50,9 @@ struct CommandBarView: View {
             footer
         }
         .frame(width: Self.width)
-        // Liquid Glass on macOS 26, like Spotlight; the popover material before.
-        .glassSurface(in: RoundedRectangle.continuous(Self.cornerRadius)) {
-            VisualEffectBackground(blending: blending)
-        }
+        .foregroundStyle(Color.uiInk)
+        .tint(.uiAccent)
+        .floatingPanel(radius: Self.cornerRadius)
         .onReceive(model.$focusRequest) { _ in
             DispatchQueue.main.async { fieldFocused = true }
         }
@@ -64,16 +61,16 @@ struct CommandBarView: View {
     private var field: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color.uiFaint)
             TextField("Search apps, commands, clipboard — or type a sum", text: $model.query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 20))
+                .font(.system(size: 18))
                 .focused($fieldFocused)
                 .accessibilityLabel("Command Bar search")
             if !model.query.isEmpty {
                 Button { model.query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.uiFaint)
                 }
                 .buttonStyle(.plain)
                 .help("Clear")
@@ -86,7 +83,7 @@ struct CommandBarView: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            Text("SkyDock").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            Text("SkyDock").font(.caption.weight(.medium)).foregroundStyle(Color.uiFaint)
             Spacer()
             Hint(keys: "↑↓", text: "Move")
             Hint(keys: "↩", text: model.pendingConfirmation == nil ? "Run" : "Confirm")
@@ -94,7 +91,8 @@ struct CommandBarView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: Self.footerHeight)
-        .background(Color.primary.opacity(0.04))
+        .background(Color.uiWash)
+        .overlay(alignment: .top) { UIHairline() }
     }
 
     private struct Hint: View {
@@ -103,14 +101,10 @@ struct CommandBarView: View {
 
         var body: some View {
             HStack(spacing: 4) {
-                Text(keys)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.08)))
+                UIKbd(keys)
                 Text(text).font(.caption)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.uiMuted)
         }
     }
 }
@@ -121,10 +115,8 @@ struct CommandRow: View {
     let confirming: Bool
 
     /// A command waiting for a second ↩ (Empty Trash, Quit All Apps) is a warning: its row
-    /// turns yellow, and yellow needs dark text.
+    /// takes the "needs you" tone.
     private var warns: Bool { selected && confirming }
-    /// Text and icons on the selected row's fill.
-    private var onFill: Color { warns ? Color.black.opacity(0.85) : .white }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -136,27 +128,27 @@ struct CommandRow: View {
                 if let subtitle = item.subtitle {
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(selected ? onFill.opacity(0.8) : Color.secondary)
+                        .foregroundStyle(Color.uiFaint)
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
             if confirming, let confirmation = item.confirmation {
                 Text(confirmation)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(selected ? onFill : Color.primary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(UITone.warning.foreground)
             } else {
                 Text(item.kind)
                     .font(.caption)
-                    .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary.opacity(0.8))
+                    .foregroundStyle(Color.uiFaint)
             }
         }
-        .foregroundStyle(selected ? onFill : Color.primary)
+        .foregroundStyle(Color.uiInk)
         .padding(.horizontal, 10)
         .frame(height: CommandBarView.rowHeight)
         .background(
             RoundedRectangle.continuous(CommandBarView.cornerRadius - CommandBarView.listInset)
-                .fill(selected ? (confirming ? Color.warning : Color.accentColor) : Color.clear)
+                .fill(warns ? UITone.warning.background : selected ? Color.uiFill : .clear)
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -168,11 +160,10 @@ struct CommandRow: View {
         switch item.icon {
         case .symbol(let name, let color):
             Image(systemName: name)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(selected ? onFill : color)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(color)
                 .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? onFill.opacity(warns ? 0.1 : 0.2) : color.opacity(0.14)))
+                .uiCard(radius: 7, fill: .uiRaised)
         case .app(let path):
             Image(nsImage: AppIconCache.icon(for: path))
                 .resizable()
@@ -198,19 +189,4 @@ enum AppIconCache {
         cache.setObject(icon, forKey: path as NSString)
         return icon
     }
-}
-
-/// Behind-window blur, like Spotlight.
-struct VisualEffectBackground: NSViewRepresentable {
-    var blending: NSVisualEffectView.BlendingMode = .behindWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = blending
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }

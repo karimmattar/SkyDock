@@ -29,17 +29,17 @@ struct DevTab: View {
                 SectionLabel(title: "Listening Ports", symbol: "network", trailing: AnyView(
                     HStack(spacing: 6) {
                         if ports.isScanning {
-                            SpinnerView(color: NSColor.white.withAlphaComponent(0.5)).frame(width: 10, height: 10)
+                            SpinnerView(color: NSColor(.brandSky)).frame(width: 10, height: 10)
                         }
                         Button {
                             settings.prefs.showSystemPorts.toggle()
                         } label: {
                             Text(settings.prefs.showSystemPorts ? "All" : "Dev")
-                                .font(.caption.weight(.bold))
-                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                .background(Capsule().fill(Color.islandFill))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(Color.islandPrimary)
+                                .padding(.horizontal, 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandButtonStyle(padding: 3, cornerRadius: 6, kind: .secondary))
                         .help(settings.prefs.showSystemPorts ? "Showing all listeners — click to show dev servers only" : "Showing dev servers — click to include system services")
                         IconButton(symbol: "arrow.clockwise", size: 9.5, tint: .islandTertiary, help: "Rescan") { ports.refresh() }
                     }
@@ -110,7 +110,7 @@ struct PortRow: View {
             .frame(width: 10, height: 10)
             .help(port.isExposed ? "Reachable from your network (\(port.address))" : "Local only (\(port.address))")
             Text(verbatim: ":\(port.port)") // a port is an identifier: never "42,303"
-                .font(.system(.callout, design: .monospaced).weight(.bold))
+                .font(.system(.callout, design: .monospaced).weight(.medium))
                 .foregroundStyle(Color.islandPrimary)
                 .frame(minWidth: 52, alignment: .leading)
             VStack(alignment: .leading, spacing: 0) {
@@ -129,7 +129,7 @@ struct PortRow: View {
                     IconButton(symbol: "safari", size: 11, help: "Open http://localhost:\(port.port)") { ports.open(entry) }
                     IconButton(symbol: "doc.on.doc", size: 11, help: "Copy URL") { ports.copyURL(entry) }
                     if confirmKill {
-                        PillButton(title: "Kill", tint: .failure, prominent: true) {
+                        PillButton(title: "Kill", kind: .danger) {
                             confirmKill = false
                             ports.kill(entry)
                         }
@@ -203,10 +203,10 @@ struct AwakeCard: View {
         HStack(spacing: 10) {
             Image(systemName: awake.isActive ? "cup.and.saucer.fill" : "moon.zzz.fill")
                 .font(.title3.weight(.semibold))
-                .foregroundStyle(awake.isActive ? DockTab.dev.tint : Color.islandSecondary)
+                .foregroundStyle(awake.isActive ? Color.islandPrimary : .islandSecondary)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Keep Awake").font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
+                Text("Keep Awake").font(.callout.weight(.medium)).foregroundStyle(Color.islandPrimary)
                 Group {
                     if let until = awake.until, awake.isActive {
                         Text("Until \(until.formatted(date: .omitted, time: .shortened))")
@@ -239,10 +239,8 @@ struct AwakeCard: View {
             .help("Keep awake for…")
             .accessibilityLabel("Keep awake for")
             Toggle("Keep Awake", isOn: Binding(get: { awake.isActive }, set: { $0 ? awake.start() : awake.stop() }))
-                .toggleStyle(.switch)
+                .toggleStyle(.uiSwitch)
                 .controlSize(.mini)
-                .labelsHidden()
-                .tint(DockTab.dev.tint)
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

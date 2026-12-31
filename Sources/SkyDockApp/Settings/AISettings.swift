@@ -15,15 +15,12 @@ struct AISettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("AI settings", selection: Binding(get: { page }, set: { navigation.section = $0 })) {
-                ForEach(SettingsSection.aiPages) { Text($0.aiTitle).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 440)
-            .padding(.horizontal, DS.Space.xl)
-            .padding(.top, DS.Space.m)
-            .padding(.bottom, DS.Space.xs)
+            UISegmented("AI settings", selection: Binding(get: { page }, set: { navigation.section = $0 }),
+                        segments: SettingsSection.aiPages.map { .init(value: $0, title: $0.aiTitle) }, fills: true)
+                .frame(maxWidth: 360)
+                .padding(.horizontal, DS.Space.xl)
+                .padding(.top, DS.Space.m)
+                .padding(.bottom, DS.Space.xs)
             pageView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

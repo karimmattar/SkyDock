@@ -61,7 +61,7 @@ struct TerminalSessionsPage: View {
                 ForEach(agents.detected) { process in
                     HStack(spacing: DS.Space.s) {
                         AgentIcon(kind: process.agent, size: 16)
-                        Text(process.agent.displayName).font(.callout.weight(.semibold)).foregroundStyle(Color.islandPrimary)
+                        Text(process.agent.displayName).font(.callout.weight(.medium)).foregroundStyle(Color.islandPrimary)
                         if let cwd = process.cwd {
                             Text((cwd as NSString).lastPathComponent).font(.caption).foregroundStyle(Color.islandSecondary).lineLimit(1)
                         }
@@ -100,7 +100,7 @@ struct TerminalSessionRow: View {
             SessionStatusIcon(agent: session.agent, state: session.state, size: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.project)
-                    .font(.callout.weight(.semibold))
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(Color.islandPrimary)
                     .lineLimit(1)
                 // What an agent waiting on you needs is the line that matters: give it room.
@@ -121,13 +121,13 @@ struct TerminalSessionRow: View {
                     IconButton(symbol: "xmark", size: 10, tint: .islandTertiary, help: "Dismiss") { agents.dismiss(session) }
                 }
             } else if session.state == .waiting {
-                Text("Needs you").font(.caption2.weight(.bold)).foregroundStyle(Color.warning)
+                UIBadge(text: "Needs you", tone: .warning, live: true)
             } else {
                 // "10 min ago", like the chat rows: the system's relative
                 // style ("10 min, 4 sec") ticks every second and gets cut off.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text(HubFormat.relative(session.stateChanged, now: context.date))
-                        .font(.system(.caption2, design: .rounded))
+                        .font(.caption2)
                         .monospacedDigit()
                         .foregroundStyle(Color.islandTertiary)
                         .lineLimit(1)
@@ -138,7 +138,7 @@ struct TerminalSessionRow: View {
         .padding(.vertical, DS.Space.xs)
         .background(
             RoundedRectangle.continuous(9)
-                .fill(session.state.needsAttention ? Color.warning.opacity(0.1) : (hovering ? Color.islandFill : Color.clear))
+                .fill(hovering || session.state.needsAttention ? Color.islandFill : .clear)
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -175,10 +175,10 @@ struct SessionStatusIcon: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(agent.tint.opacity(0.14))
+            Circle().fill(Color.uiFill)
             switch state {
             case .waiting: Circle().strokeBorder(Color.warning, lineWidth: 1.5)
-            case .working: SpinnerView(color: NSColor(agent.tint))
+            case .working: RingSpinnerView(color: NSColor(.uiAccent))
             case .error: Circle().strokeBorder(Color.failure.opacity(0.8), lineWidth: 1.5)
             case .done: Circle().strokeBorder(Color.success.opacity(0.7), lineWidth: 1.5)
             default: EmptyView()
@@ -233,6 +233,7 @@ struct AgentSidePanel: View {
 struct PageSwitcher: View {
     let pages: [String]
     @Binding var selection: String
+    @Namespace private var thumb
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -241,19 +242,24 @@ struct PageSwitcher: View {
                 let selected = page == selection
                 Button { withAnimation(reduceMotion ? nil : DS.Motion.selection) { selection = page } } label: {
                     Text(page)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(selected ? Color.islandPrimary : Color.islandTertiary)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(selected ? Color.islandPrimary : Color.islandSecondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(selected ? Color.islandCardHover : Color.clear))
-                        .contentShape(Capsule())
+                        .padding(.vertical, 4)
+                        .background {
+                            if selected {
+                                Color.clear.islandCard(cornerRadius: 6, highlighted: true)
+                                    .matchedGeometryEffect(id: "page", in: thumb)
+                            }
+                        }
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(2)
-        .background(Capsule().fill(Color.islandFill))
+        .background(RoundedRectangle.continuous(8).fill(Color.islandCard))
     }
 }
 
@@ -265,7 +271,7 @@ struct UsageSummary: View {
         if let report = usage.report, !report.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 header(report)
-                WeekBars(days: report.days, color: DockTab.agents.tint)
+                WeekBars(days: report.days, color: .brandSky)
                     .frame(height: 24)
                     .help("Last 7 days · \(Format.tokens(report.period.tokens.total)) tokens · \(Format.usd(report.period.cost)) API value")
                 Spacer(minLength: 0)
@@ -273,13 +279,13 @@ struct UsageSummary: View {
             }
         } else if usage.report == nil {
             VStack(spacing: 6) {
-                SpinnerView(color: .white).frame(width: 14, height: 14)
+                SpinnerView(color: NSColor(.brandSky)).frame(width: 14, height: 14)
                 Text("Reading local logs…").font(.caption).foregroundStyle(Color.islandTertiary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text("No usage this week").font(.callout.weight(.semibold)).foregroundStyle(Color.islandSecondary)
+                Text("No usage this week").font(.callout.weight(.medium)).foregroundStyle(Color.islandSecondary)
                 Text("Tokens, API value and plan limits appear here once you use Claude Code or Codex.")
                     .font(.caption).foregroundStyle(Color.islandTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -291,10 +297,10 @@ struct UsageSummary: View {
     private func header(_ report: UsageReport) -> some View {
         let today = report.today?.total ?? UsageTotals()
         return VStack(alignment: .leading, spacing: 1) {
-            Text("Today").font(.caption.weight(.semibold)).foregroundStyle(Color.islandTertiary)
+            Text("Today").font(.caption.weight(.medium)).foregroundStyle(Color.islandTertiary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(Format.usd(today.cost))
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.title3.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(Color.islandPrimary)
                 Text("\(Format.tokens(today.tokens.total)) tokens")
@@ -316,14 +322,14 @@ struct UsageSummary: View {
                 LimitRow(agent: .claude, title: "5-hour window",
                          value: "\(Format.tokens(window.totals.tokens.total))",
                          fraction: now.timeIntervalSince(window.start) / window.end.timeIntervalSince(window.start),
-                         resets: window.end, color: .claude)
+                         resets: window.end, color: .white)
                     .help("Estimated from the log: Claude's usage limits run in 5-hour windows that start with your first message.")
             }
             if let limits = report.codexLimits {
                 ForEach(limits.current(now: now), id: \.title) { window in
                     LimitRow(agent: .codex, title: window.title, value: "\(Int(window.usedPercent.rounded()))%",
                              fraction: window.usedPercent / 100, resets: window.resetsAt,
-                             color: window.usedPercent >= UsageService.warningPercent ? .warning : AgentKind.codex.tint)
+                             color: window.usedPercent >= UsageService.warningPercent ? .warning : .white)
                         .help("As last reported by Codex.")
                 }
             }
@@ -345,7 +351,7 @@ struct WeekBars: View {
                 ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                     let value = Double(day.total.tokens.total) / top
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(index == days.count - 1 ? color : color.opacity(0.35))
+                        .fill(index == days.count - 1 ? color : color.opacity(0.32))
                         .frame(width: width, height: max(2, geo.size.height * CGFloat(value)))
                 }
             }
@@ -367,8 +373,8 @@ struct LimitRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 AgentIcon(kind: agent, size: 12)
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color.islandSecondary).lineLimit(1)
-                Text(value).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Color.islandPrimary)
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Color.islandSecondary).lineLimit(1)
+                Text(value).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Color.islandPrimary)
                 Spacer(minLength: 2)
                 if let resets {
                     Text(UsageService.resetText(resets))

@@ -135,6 +135,7 @@ strip -x "$CONTENTS/MacOS/SkyDock" "$CONTENTS/Helpers/skydock" "$CONTENTS/MacOS/
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$CONTENTS/Info.plist"
 printf 'APPL????' > "$CONTENTS/PkgInfo"
 cp Resources/media-bridge.pl "$CONTENTS/Resources/media-bridge.pl"
+cp THIRD_PARTY_NOTICES.md "$CONTENTS/Resources/THIRD_PARTY_NOTICES.md"
 # The agent adapters SkyDock installs: each one's tested version and lockfile (no packages).
 mkdir -p "$CONTENTS/Resources/Adapters"
 for provider in claude gpt gemini; do

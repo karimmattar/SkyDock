@@ -5,7 +5,7 @@ import SkyDockKit
 
 // MARK: - Compact island
 
-/// Provider badges side by side, each in a ring: spinning while it works, amber while it waits.
+/// Provider badges side by side, each in a ring: spinning while it works, orange while it waits.
 struct ProviderBadgeRow: View {
     let badges: [ProviderBadge]
     var size: CGFloat = 20
@@ -33,8 +33,8 @@ struct ProviderBadgeView: View {
             if badge.waiting {
                 Circle().strokeBorder(Color.warning, lineWidth: 1.6).frame(width: size + 5, height: size + 5)
             } else {
-                Circle().strokeBorder(badge.kind.tint.opacity(0.25), lineWidth: 1.6).frame(width: size + 5, height: size + 5)
-                SpinnerView(color: NSColor(badge.kind.tint)).frame(width: size + 5, height: size + 5)
+                Circle().strokeBorder(Color.islandStroke, lineWidth: 1.6).frame(width: size + 5, height: size + 5)
+                RingSpinnerView(color: .white).frame(width: size + 5, height: size + 5)
             }
             AgentIcon(kind: badge.kind, size: size * 0.72)
         }
@@ -76,7 +76,7 @@ struct HubCountsView: View {
                 PulsingDot(color: .warning).frame(width: 6, height: 6)
             }
             Text(ChatGrouping.countText(running: running, waiting: waiting))
-                .font(.system(.caption, design: .rounded).weight(.semibold))
+                .font(.caption.weight(.medium))
                 .monospacedDigit()
                 .foregroundStyle(waiting > 0 ? Color.warning : Color.islandPrimary)
                 .lineLimit(1)
@@ -141,16 +141,16 @@ struct ApprovalCardView: View {
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: 6) {
-                    ApprovalButton(title: "Deny", keys: showKeys ? "⌘⌫" : nil, tint: .failure, prominent: false, enabled: true) {
+                    ApprovalButton(title: "Deny", keys: showKeys ? "⌘⌫" : nil, kind: .danger, enabled: true) {
                         hub.respond(request, .deny)
                     }
                     Spacer(minLength: 0)
-                    ApprovalButton(title: "Allow Session", keys: showKeys ? "⇧⌘↵" : nil, tint: .white, prominent: false,
+                    ApprovalButton(title: "Allow Session", keys: showKeys ? "⇧⌘↵" : nil, kind: .secondary,
                                    enabled: armed) {
                         hub.respond(request, .allowSession)
                     }
                     .help("Allow this and the same kind of request for the rest of the chat")
-                    ApprovalButton(title: "Allow Once", keys: showKeys ? "⌘↵" : nil, tint: .brandSky, prominent: true,
+                    ApprovalButton(title: "Allow Once", keys: showKeys ? "⌘↵" : nil, kind: .primary,
                                    enabled: armed) {
                         hub.respond(request, .allowOnce)
                     }
@@ -184,8 +184,7 @@ struct ApprovalCardView: View {
 private struct ApprovalButton: View {
     let title: String
     let keys: String?
-    let tint: Color
-    let prominent: Bool
+    let kind: IslandButtonStyle.Kind
     let enabled: Bool
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -193,15 +192,15 @@ private struct ApprovalButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(title).font(.callout.weight(.semibold))
+                Text(title).font(.callout.weight(.medium))
                 if let keys {
-                    Text(keys).font(.caption2.weight(.semibold)).opacity(0.7)
+                    Text(keys).font(.caption2.weight(.medium)).opacity(0.65)
                 }
             }
-            .padding(.horizontal, 4)
+            .foregroundStyle(kind.label)
+            .padding(.horizontal, 5)
         }
-        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: 100, prominent: true,
-                                       tint: prominent ? tint : (tint == .white ? .white : tint), fillStrength: prominent ? 1 : 0.6))
+        .buttonStyle(IslandButtonStyle(padding: 5, cornerRadius: DS.Radius.control, kind: kind))
         // The button style dims a disabled button itself.
         .disabled(!enabled)
         .animation(reduceMotion ? nil : DS.Motion.content, value: enabled)
@@ -274,7 +273,7 @@ struct AgentHubCard: View {
             body()
         case .connecting:
             VStack(spacing: 6) {
-                SpinnerView(color: .white).frame(width: 14, height: 14)
+                SpinnerView(color: NSColor(.brandSky)).frame(width: 16, height: 16)
                 Text("Starting SkyDock's agent service…").font(.caption).foregroundStyle(Color.islandTertiary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -321,7 +320,7 @@ struct HubChatsPage: View {
                         if byProject {
                             ForEach(ChatGrouping.byProject(visible), id: \.title) { group in
                                 Text(group.title)
-                                    .font(.caption2.weight(.bold))
+                                    .font(.caption.weight(.medium))
                                     .foregroundStyle(Color.islandTertiary)
                                     .padding(.leading, 6)
                                     .padding(.top, 3)
@@ -353,7 +352,7 @@ struct HubChatRow: View {
             ChatStatusIcon(chat: chat, waiting: waiting, size: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(chat.title)
-                    .font(.callout.weight(.semibold))
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(Color.islandPrimary)
                     .lineLimit(1)
                 Text(subtitle)
@@ -375,10 +374,10 @@ struct HubChatRow: View {
                     }
                 }
             } else if waiting {
-                Text("Needs you").font(.caption2.weight(.bold)).foregroundStyle(Color.warning)
+                UIBadge(text: "Needs you", tone: .warning, live: true)
             } else {
                 Text(HubFormat.relative(chat.updatedAt))
-                    .font(.system(.caption2, design: .rounded))
+                    .font(.caption2)
                     .monospacedDigit()
                     .foregroundStyle(Color.islandTertiary)
                     .lineLimit(1)
@@ -388,8 +387,7 @@ struct HubChatRow: View {
         .padding(.vertical, 4)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(dropTargeted ? DockTab.agents.tint.opacity(0.22)
-                      : waiting ? Color.warning.opacity(0.1) : (hovering ? Color.islandFill : Color.clear))
+                .fill(dropTargeted ? Color.brandSky.opacity(0.22) : hovering || waiting ? Color.islandFill : .clear)
         )
         .contentShape(Rectangle())
         .onHover { inside in
@@ -428,11 +426,11 @@ struct ChatStatusIcon: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(chat.provider.agentKind.tint.opacity(0.14))
+            Circle().fill(Color.uiFill)
             if waiting {
                 Circle().strokeBorder(Color.warning, lineWidth: 1.5)
             } else if chat.status == .running {
-                SpinnerView(color: NSColor(chat.provider.agentKind.tint))
+                RingSpinnerView(color: NSColor(.uiAccent))
             } else if chat.status == .error {
                 Circle().strokeBorder(Color.failure.opacity(0.8), lineWidth: 1.5)
             }
@@ -489,15 +487,15 @@ struct HubAutomationRow: View {
         let automation = item.automation
         HStack(spacing: 8) {
             ZStack {
-                Circle().fill(automation.provider.agentKind.tint.opacity(0.14))
+                Circle().fill(Color.islandFill)
                 Image(systemName: HubFormat.symbol(for: automation.trigger))
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(automation.enabled ? automation.provider.agentKind.tint : Color.islandTertiary)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(automation.enabled ? Color.islandPrimary : .islandTertiary)
             }
             .frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(automation.name)
-                    .font(.callout.weight(.semibold))
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(automation.enabled ? Color.islandPrimary : Color.islandTertiary)
                     .lineLimit(1)
                 Text(HubFormat.triggerSummary(item))
@@ -556,14 +554,13 @@ struct RunBadge: View {
     var body: some View {
         HStack(spacing: 4) {
             if running {
-                SpinnerView(color: NSColor(DockTab.agents.tint)).frame(width: 9, height: 9)
-                Text("Running").font(.caption2.weight(.bold)).foregroundStyle(DockTab.agents.tint)
+                UIBadge(text: "Running", tone: .info, live: true)
             } else if let run {
                 Image(systemName: HubFormat.symbol(for: run.status))
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(HubFormat.color(for: run.status))
                 Text(HubFormat.relative(run.finishedAt ?? run.startedAt))
-                    .font(.system(.caption2, design: .rounded))
+                    .font(.caption2)
                     .monospacedDigit()
                     .foregroundStyle(Color.islandTertiary)
             } else {
@@ -612,8 +609,8 @@ enum HubFormat {
         case .succeeded: return .success
         case .failed: return .failure
         case .timedOut: return .warning
-        case .running, .queued: return DockTab.agents.tint
-        case .cancelled, .skipped: return .islandTertiary
+        case .running, .queued: return .uiAccent
+        case .cancelled, .skipped: return .uiFaint
         }
     }
 

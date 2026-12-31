@@ -45,6 +45,7 @@ enum StartTarget: Hashable {
 /// One starter under the box.
 private struct Starter: Identifiable {
     let id: String
+    let symbol: String
     let title: String
     let detail: String
     let prompt: String
@@ -69,11 +70,11 @@ struct HubStartView: View {
     @AppStorage("hub.start.toolProfile") private var toolProfileID = ""
 
     private static let starters = [
-        Starter(id: "explain", title: "Explain something", detail: "Any model · no folder",
+        Starter(id: "explain", symbol: "lightbulb", title: "Explain something", detail: "Any model · no folder",
                 prompt: "Explain how HTTP/3 differs from HTTP/2, in two short paragraphs.", needsFolder: false),
-        Starter(id: "write", title: "Help me write", detail: "Any model · no folder",
+        Starter(id: "write", symbol: "pencil.line", title: "Help me write", detail: "Any model · no folder",
                 prompt: "Rewrite this so it's clear and friendly:\n\n", needsFolder: false),
-        Starter(id: "fix", title: "Fix the failing tests", detail: "An agent in your project",
+        Starter(id: "fix", symbol: "checkmark.diamond", title: "Fix the failing tests", detail: "An agent in your project",
                 prompt: "Run the tests, find out why any fail, and fix them.", needsFolder: true),
     ]
 
@@ -124,28 +125,32 @@ struct HubStartView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: DS.Space.l) {
-                Spacer(minLength: 60)
-                HStack(spacing: DS.Space.m) {
-                    GatewayChatMark(size: 30)
+                VStack(spacing: DS.Space.m) {
+                    GatewayChatMark(size: 44)
                     Text("What should we work on?")
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(.system(size: 28, weight: .semibold))
+                        .tracking(-0.5)
                         .accessibilityAddTraits(.isHeader)
                 }
+                .padding(.top, hub.pending.isEmpty ? 84 : 48)
+                .padding(.bottom, DS.Space.s)
                 VStack(alignment: .leading, spacing: DS.Space.s) {
                     ChatComposer(text: $draft, attachments: $attachments, running: false, sending: sending,
                                  placeholder: "Ask anything, or describe a task for an agent…", send: send, stop: {},
                                  focusToken: model.startFocus, chips: AnyView(chips), minTextHeight: 52)
-                    Text(summary).font(.caption).foregroundStyle(.secondary).padding(.horizontal, DS.Space.xs)
+                    Text(summary).font(.caption).foregroundStyle(Color.uiFaint).padding(.horizontal, DS.Space.xs)
                     if let error {
                         StatusNote(text: error, kind: .error).font(.callout).padding(.horizontal, DS.Space.xs)
                     }
                 }
                 starterCards
+                AgentInbox(hub: hub) { model.selectedChatID = $0 }
                 Spacer(minLength: 40)
             }
             .frame(maxWidth: 640)
             .padding(.horizontal, DS.Space.xxl)
             .frame(maxWidth: .infinity)
+            .background(alignment: .top) { GlowBackdrop().frame(height: 420) }
         }
         .navigationTitle("New Chat")
         .onAppear(perform: setUp)
@@ -198,11 +203,13 @@ struct HubStartView: View {
                 case let .agent(provider): AgentIcon(kind: provider.agentKind, size: 14)
                 }
                 Text(targetName).lineLimit(1)
+                UIMenuChevron()
             }
         }
-        .menuStyle(.borderlessButton)
+        .uiMenuChip()
+        .font(.callout.weight(.medium))
+        .uiField(height: 24, horizontal: 8)
         .fixedSize()
-        .modifier(StartChip())
         .help(isGateway ? "The model that answers" : "The agent that does the work")
         .accessibilityLabel("Answered by \(targetName)")
     }
@@ -226,11 +233,13 @@ struct HubStartView: View {
             HStack(spacing: 5) {
                 Image(systemName: "wrench.and.screwdriver")
                 Text(toolProfile?.name ?? "No tools").lineLimit(1)
+                UIMenuChevron()
             }
         }
-        .menuStyle(.borderlessButton)
+        .uiMenuChip()
+        .font(.callout.weight(.medium))
+        .uiField(height: 24, horizontal: 8)
         .fixedSize()
-        .modifier(StartChip())
         .help("MCP tools the model may use. It asks you before each call.")
         .accessibilityLabel(toolProfile.map { "Tools from \($0.name)" } ?? "No tools")
     }
@@ -258,11 +267,13 @@ struct HubStartView: View {
                 Image(systemName: "folder")
                 Text(isGateway ? "No folder" : folder.isEmpty ? "Choose a folder" : (folder as NSString).lastPathComponent)
                     .lineLimit(1)
+                UIMenuChevron()
             }
         }
-        .menuStyle(.borderlessButton)
+        .uiMenuChip()
+        .font(.callout.weight(.medium))
+        .uiField(height: 24, horizontal: 8)
         .fixedSize()
-        .modifier(StartChip())
         .help(isGateway ? "A model can't work in a folder. Choose one to hand the chat to an agent."
                         : folder.isEmpty ? "The project folder the agent works in" : folder)
     }
@@ -277,18 +288,15 @@ struct HubStartView: View {
             ForEach(Self.starters) { starter in
                 Button { use(starter) } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(starter.title).font(.callout.weight(.medium)).foregroundStyle(.primary)
-                        Text(starter.detail).font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: starter.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.uiMuted)
+                            .frame(height: 18).padding(.bottom, 4)
+                            .accessibilityHidden(true)
+                        Text(starter.title).font(.body.weight(.medium)).foregroundStyle(Color.uiInk)
+                        Text(starter.detail).font(.caption).foregroundStyle(Color.uiFaint)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(DS.Space.m)
-                    .background(RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
-                        .fill(Color.primary.opacity(0.04)))
-                    .overlay(RoundedRectangle(cornerRadius: DS.Radius.group, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08)))
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(UICardButtonStyle())
                 .help(starter.prompt)
             }
         }
@@ -411,14 +419,101 @@ struct HubStartView: View {
     }
 }
 
-/// A rounded chip in the start screen's box.
-private struct StartChip: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .font(.callout)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+/// What agents are up to, under the start screen's box: requests waiting for you, each with its
+/// answer buttons, then chats at work.
+private struct AgentInbox: View {
+    @ObservedObject var hub: AgentHub
+    let open: (String) -> Void
+    /// Allow works only after the requests have been on screen for a moment, as everywhere.
+    @State private var armed = false
+
+    private var running: [ChatSession] {
+        hub.chats.filter { $0.status == .running && !hub.hasPending($0.id) && !$0.archived }
+    }
+
+    var body: some View {
+        let pending = Array(hub.pending.prefix(3)), working = Array(running.prefix(4))
+        if !pending.isEmpty || !working.isEmpty {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
+                if !pending.isEmpty {
+                    group("Needs you", count: hub.pending.count, tone: .warning) {
+                        ForEach(Array(pending.enumerated()), id: \.element.id) { index, request in
+                            if index > 0 { UIHairline() }
+                            requestRow(request)
+                        }
+                    }
+                }
+                if !working.isEmpty {
+                    group("Running", count: running.count, tone: .neutral) {
+                        ForEach(Array(working.enumerated()), id: \.element.id) { index, chat in
+                            if index > 0 { UIHairline() }
+                            chatRow(chat)
+                        }
+                    }
+                }
+            }
+            .padding(.top, DS.Space.s)
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + AgentHub.armingDelay) { armed = true } }
+            // A request that just arrived gets the same moment before Allow works.
+            .onChange(of: hub.pending.map(\.id)) { _ in
+                armed = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + AgentHub.armingDelay) { armed = true }
+            }
+        }
+    }
+
+    private func group<Rows: View>(_ title: String, count: Int, tone: UITone, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            HStack(spacing: 6) {
+                Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.uiMuted)
+                UIBadge(text: "\(count)", tone: tone)
+            }
+            .padding(.horizontal, DS.Space.xs)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { rows() }.uiCard(radius: DS.Radius.panel)
+        }
+    }
+
+    private func requestRow(_ request: PermissionRequest) -> some View {
+        HStack(spacing: 10) {
+            AgentIcon(kind: request.provider.agentKind, size: 18)
+            Button { open(request.sessionID) } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(request.action).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    Text("\(request.provider.displayName) · \(request.project)").font(.caption).foregroundStyle(Color.uiFaint).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(request.detail ?? "Open the chat")
+            Group {
+                Button("Deny") { hub.respond(request, .deny) }.buttonStyle(.uiGhost)
+                Button("Allow Once") { hub.respond(request, .allowOnce) }.buttonStyle(.uiPrimary).disabled(!armed)
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, 10)
+    }
+
+    private func chatRow(_ chat: ChatSession) -> some View {
+        Button { open(chat.id) } label: {
+            HStack(spacing: 10) {
+                ChatIcon(chat: chat, size: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(chat.title).fontWeight(.medium).lineLimit(1)
+                    Text("\(chat.agentName) · \(chat.projectName)").font(.caption).foregroundStyle(Color.uiFaint).lineLimit(1)
+                }
+                Spacer(minLength: DS.Space.s)
+                UISpinner(size: 13)
+            }
+            .padding(.horizontal, DS.Space.m)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(chat.title), \(chat.agentName), working")
     }
 }

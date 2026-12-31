@@ -38,7 +38,7 @@ struct ChatComposer: View {
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.uiPlaceholder)
                         .padding(.leading, 5)
                         .padding(.top, 4)
                         .allowsHitTesting(false)
@@ -59,7 +59,8 @@ struct ChatComposer: View {
             .padding(.top, attachments.isEmpty ? 10 : 0)
             HStack(spacing: 10) {
                 Button(action: chooseFiles) { Image(systemName: "paperclip") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.uiIcon)
+                    .controlSize(.small)
                     .help("Attach files, screenshots or folders")
                     .accessibilityLabel("Attach files")
                 if let chips {
@@ -67,28 +68,26 @@ struct ChatComposer: View {
                 } else {
                     Text(running ? "You can send when it's done, or stop it." : "↵ to send · ⇧↵ for a new line")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.uiFaint)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
                 if running {
                     Button(action: stop) {
-                        Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(Color.secondary)
+                        Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold))
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(UIButtonStyle(kind: .primary, square: true))
                     .help("Stop the agent (⌘.)")
                     .accessibilityLabel("Stop the agent")
                 } else {
                     Button(action: send) {
                         if sending {
-                            ProgressView().controlSize(.small).frame(width: 22, height: 22)
+                            UISpinner(color: .uiOnPrimary)
                         } else {
-                            Image(systemName: "arrow.up.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(canSend ? Color.accentColor : Color.secondary.opacity(0.5))
+                            Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
                         }
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(UIButtonStyle(kind: .primary, square: true))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canSend)
                     .help("Send (↵)")
@@ -98,12 +97,9 @@ struct ChatComposer: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
         }
-        // A control floating over the transcript: Liquid Glass on macOS 26 (opaque with Reduce
-        // Transparency), the text background with a hairline before.
-        .glassSurface(in: RoundedRectangle.continuous(DS.Radius.card)) { Color(nsColor: .textBackgroundColor) }
-        .overlay(RoundedRectangle.continuous(DS.Radius.card)
-            .strokeBorder(dropTargeted ? Color.accentColor : focused ? Color.accentColor.opacity(0.55) : Color.clear,
-                          lineWidth: 1.5))
+        .uiCard(radius: 14, edge: dropTargeted ? .uiAccent : focused ? .uiEdgeFocus : .uiEdgeStrong)
+        .animation(DS.Motion.hover, value: focused)
+        .animation(DS.Motion.hover, value: dropTargeted)
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
             FileDrops.load(providers, completion: add)
             return true
@@ -166,7 +162,7 @@ struct ComposerTextView: NSViewRepresentable {
         textView.drawsBackground = false
         textView.font = .preferredFont(forTextStyle: .body)
         textView.textColor = .labelColor
-        textView.insertionPointColor = .controlAccentColor
+        textView.insertionPointColor = NSColor(.uiAccent)
         textView.textContainerInset = NSSize(width: 0, height: 4)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
@@ -345,14 +341,14 @@ struct AttachmentChips: View {
                         Text(url.lastPathComponent).font(.caption).lineLimit(1)
                         Button {
                             attachments.removeAll { $0 == url }
-                        } label: { Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.secondary) }
-                        .buttonStyle(.borderless)
+                        } label: { Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(Color.uiMuted) }
+                        .buttonStyle(.plain)
                         .help("Remove")
                         .accessibilityLabel("Remove \(url.lastPathComponent)")
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                    .background(RoundedRectangle.continuous(6).fill(Color.uiFill))
                     .help(url.path)
                 }
             }

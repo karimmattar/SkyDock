@@ -139,12 +139,12 @@ final class TimerService: ObservableObject {
             activities.remove(id: Self.activityID)
             return
         }
-        let color = pomodoro?.phase.tint ?? DockTab.timer.tint
+        let color = pomodoro?.phase.tint ?? .brandSky
         let symbol: String
         if let pomodoro { symbol = pomodoro.phase == .focus ? "brain.head.profile" : "cup.and.saucer.fill" } else { symbol = "timer" }
-        activities.set(LiveActivity(id: Self.activityID, kind: .timer, leading: .symbol(symbol, color),
+        activities.set(LiveActivity(id: Self.activityID, kind: .timer, leading: .symbol(symbol, .white),
                                     trailing: .countdown(end: c.isPaused ? nil : Date().addingTimeInterval(c.remaining()),
-                                                         pausedRemaining: c.isPaused ? c.remaining() : nil, color),
+                                                         pausedRemaining: c.isPaused ? c.remaining() : nil, c.isPaused ? .islandSecondary : color),
                                     title: c.label, subtitle: c.isPaused ? "Paused" : nil, tab: .timer))
     }
 

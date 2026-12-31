@@ -56,46 +56,16 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Filled symbol for the sidebar tile.
-    var tileSymbol: String {
+    var symbol: String {
         switch self {
-        case .general: return "gearshape.fill"
+        case .general: return "gearshape"
         case .island: return "rectangle.topthird.inset.filled"
-        case .features: return "square.grid.2x2.fill"
+        case .features: return "square.grid.2x2"
         case .agentHub, .gateway, .aiTools: return "sparkles"
-        case .shortcuts: return "keyboard.fill"
-        case .privacy: return "lock.shield.fill"
-        case .about: return "info.circle.fill"
+        case .shortcuts: return "keyboard"
+        case .privacy: return "lock.shield"
+        case .about: return "info.circle"
         }
-    }
-
-    /// Tile color, in the spirit of System Settings.
-    var tileColor: Color {
-        switch self {
-        case .general: return Color(nsColor: .systemGray)
-        case .island: return Color(nsColor: .systemPurple)
-        case .features: return Color(nsColor: .systemIndigo)
-        case .agentHub, .gateway, .aiTools: return FeatureArea.agents.tint
-        case .shortcuts: return Color(nsColor: .systemGray)
-        case .privacy: return Color(nsColor: .systemBlue)
-        case .about: return .brandDeepSky
-        }
-    }
-}
-
-/// A white symbol on a rounded color tile, as in the System Settings sidebar.
-struct SettingsTile: View {
-    let symbol: String
-    let color: Color
-    var size: CGFloat = DS.Size.sidebarTile
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(RoundedRectangle.continuous(size * 0.27).fill(color.gradient))
-            .accessibilityHidden(true)
     }
 }
 
@@ -116,12 +86,25 @@ final class SettingsNavigation: ObservableObject {
         get { section?.sidebarEntry }
         set {
             guard newValue != section?.sidebarEntry else {
-                // Clicking Features again goes back to the list.
-                if newValue == .features { feature = nil }
+                // Clicking Features again goes back to the list. The list also writes its
+                // selection back when it's set up; only a click may close a feature's options.
+                if newValue == .features, Self.isSidebarClick { feature = nil }
                 return
             }
             section = newValue == .agentHub ? lastAIPage : newValue
         }
+    }
+
+    /// Whether the event being handled is a click on the sidebar's list.
+    private static var isSidebarClick: Bool {
+        guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
+              let frame = event.window?.contentView?.superview else { return false }
+        var view = frame.hitTest(event.locationInWindow)
+        while let current = view {
+            if current is NSTableView { return true }
+            view = current.superview
+        }
+        return false
     }
 
     /// Opens a feature's options.
@@ -145,29 +128,32 @@ struct SettingsView: View {
                 // The User Guide's offscreen renders can't capture macOS 26's floating glass
                 // sidebar, so they draw the same list as a plain column.
                 HStack(spacing: 0) {
-                    sidebar.listStyle(.sidebar).frame(width: 205)
-                    Divider()
+                    sidebar.listStyle(.sidebar).scrollContentBackground(.hidden).frame(width: 205).background(Color.uiSidebar)
+                    UIHairline(vertical: true)
                     detailForm
                 }
             } else {
                 NavigationSplitView {
-                    sidebar.navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
+                    sidebar.uiSidebarColumn().navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
                 } detail: {
                     detailForm
                 }
             }
         }
         .frame(minWidth: 760, minHeight: 520)
-        .capsuleButtons()
+        .uiWindow()
     }
 
     private var sidebar: some View {
         List(SettingsSection.sidebar, selection: $navigation.sidebarSelection) { section in
+            let selected = navigation.sidebarSelection == section
             Label {
-                Text(section.title)
+                Text(section.title).fontWeight(selected ? .medium : .regular).foregroundStyle(Color.uiInk)
             } icon: {
-                SettingsTile(symbol: section.tileSymbol, color: section.tileColor)
+                Image(systemName: section.symbol).foregroundStyle(selected ? Color.uiInk : .uiMuted)
             }
+            .padding(.vertical, 3)
+            .quietSelection(selected)
             .tag(section)
         }
         .safeAreaInset(edge: .top, spacing: 0) { sidebarHeader }
@@ -188,7 +174,7 @@ struct SettingsView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("SkyDock").font(.headline)
-                Text("Version \(SkyDockInfo.version)").font(.caption).foregroundStyle(.secondary)
+                Text("Version \(SkyDockInfo.version)").font(.caption).foregroundStyle(Color.uiMuted)
             }
             Spacer(minLength: 0)
         }
@@ -214,42 +200,24 @@ struct SettingsView: View {
 
 // MARK: - Building blocks
 
-/// A titled section of a Settings page. Pages are grouped forms, so the system draws the
-/// rows, separators and backgrounds, and they follow each macOS version's design.
-/// One Settings page: the system's grouped form (System Settings' layout on every macOS
-/// version, with macOS 26's sections and spacing there) around the page's sections.
-///
-/// Each page owns its form so that modifiers on the page (sheets, `onAppear`) attach once.
-/// On a `Group` or a `Section` they would be copied onto every section or row.
+/// One Settings page: a column of cards. Each page owns its column so that modifiers on the page
+/// (sheets, `onAppear`) attach once; on a `Group` they would be copied onto every section.
 struct SettingsPage<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        Form { content() }
-            .formStyle(.grouped)
+        UIForm(maxWidth: 720) { content() }
     }
 }
 
+/// A titled card of rows on a Settings page.
 struct SettingsGroup<Content: View>: View {
     let title: String
     var footer: String? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        Section {
-            content()
-        } header: {
-            Text(title).accessibilityAddTraits(.isHeader)
-        } footer: {
-            if let footer {
-                // Grouped forms put footers on the trailing side; explanations read better leading.
-                Text(footer).font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, DS.Space.s + 2)   // in line with the rows and the header
-            }
-        }
+        UISection(title, footer: footer) { content() }
     }
 }
 
@@ -263,7 +231,7 @@ struct SettingRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if let subtitle {
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(subtitle).font(.system(size: 11)).foregroundStyle(Color.uiFaint).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
@@ -285,40 +253,58 @@ extension EnvironmentValues {
     }
 }
 
-/// A pop-up menu for a settings row. The User Guide's offscreen renders can't capture AppKit's
-/// pop-up button (it comes out as an empty box), so while rendering it draws a lookalike that
-/// shows the selected value.
+/// A pop-up menu for a settings row: AffectUI's select, a white field with the chosen value and a
+/// chevron, over the system's own menu. While rendering the User Guide's pictures it's only the
+/// field, because offscreen renders can't capture AppKit's menu button.
 struct MenuPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
-    var width: CGFloat = 180
+    /// Nil: as wide as the chosen value.
+    var width: CGFloat? = 180
+    /// A divider in the menu after this option.
+    var dividerAfter: Int?
     @Environment(\.settingRowTitle) private var rowTitle
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var title: String { options.first { $0.value == selection }?.title ?? "" }
 
     var body: some View {
-        if MenuPickerRendering.standIn {
-            HStack(spacing: 6) {
-                Text(options.first { $0.value == selection }?.title ?? "").lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
+        Group {
+            if MenuPickerRendering.standIn {
+                field.uiField()
+            } else {
+                Menu {
+                    Picker(rowTitle, selection: $selection) {
+                        ForEach(options.indices, id: \.self) { index in
+                            Text(options[index].title).tag(options[index].value)
+                            if index == dividerAfter { Divider() }
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    field.contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                .uiField()
             }
-            .font(.system(size: 13))
-            .padding(.horizontal, 9)
-            .frame(width: width, height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color(nsColor: .controlColor))
-                    .shadow(color: .black.opacity(0.12), radius: 0.5, y: 0.5)
-            )
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
-        } else {
-            Picker(rowTitle, selection: $selection) {
-                ForEach(options.indices, id: \.self) { Text(options[$0].title).tag(options[$0].value) }
-            }
-            .labelsHidden()
-            .frame(width: width)
         }
+        .frame(width: width)
+        .fixedSize(horizontal: width == nil, vertical: false)
+        .opacity(isEnabled ? 1 : 0.5)
+        .accessibilityLabel(rowTitle)
+        .accessibilityValue(title)
+    }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            Text(title).foregroundStyle(Color.uiInk).lineLimit(1)
+            if width != nil { Spacer(minLength: 4) }
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.uiFaint)
+        }
+        .frame(height: 28)
     }
 }
 
@@ -334,7 +320,7 @@ struct ToggleRow: View {
 
     var body: some View {
         SettingRow(title: title, subtitle: subtitle) {
-            Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden()
+            Toggle(title, isOn: $isOn).toggleStyle(.uiSwitch)
         }
     }
 }
@@ -398,8 +384,8 @@ struct ClipboardSettings: View {
         SettingsPage {
             SettingsGroup(title: "History", footer: "History is stored only on this Mac (~/Library/Application Support/SkyDock), where other accounts can't read it.") {
                 ToggleRow(title: "Record clipboard history", isOn: $settings.prefs.clipboardEnabled)
-                SettingRow(title: "Keep up to", subtitle: "\(settings.prefs.clipboardLimit) items (pinned items are kept)") {
-                    Stepper("Keep up to", value: $settings.prefs.clipboardLimit, in: 20...1000, step: 20).labelsHidden()
+                SettingRow(title: "Keep up to", subtitle: "Pinned items are kept as well.") {
+                    UIStepper("Keep up to", text: "\(settings.prefs.clipboardLimit) items", value: $settings.prefs.clipboardLimit, in: 20...1000, step: 20)
                 }
                 ToggleRow(title: "Skip passwords marked as secret",
                           subtitle: "Ignores what password managers mark as concealed or temporary. Not every app marks passwords, so pause recording or add the app below when it matters.",
@@ -413,13 +399,13 @@ struct ClipboardSettings: View {
             }
             SettingsGroup(title: "Storage", footer: "Pinned items are never deleted automatically. They count toward the storage limit.") {
                 SettingRow(title: "Storage limit",
-                           subtitle: "\(settings.prefs.clipboardStorageLimitMB) MB · \(storageUsed) used") {
-                    Stepper("Storage limit", value: $settings.prefs.clipboardStorageLimitMB, in: Preferences.clipboardStorageLimitRange, step: 100)
-                        .labelsHidden()
+                           subtitle: "\(storageUsed) used") {
+                    UIStepper("Storage limit", text: "\(settings.prefs.clipboardStorageLimitMB) MB",
+                              value: $settings.prefs.clipboardStorageLimitMB, in: Preferences.clipboardStorageLimitRange, step: 100)
                 }
-                SettingRow(title: "Pinned items", subtitle: "Up to \(settings.prefs.clipboardPinnedLimit)") {
-                    Stepper("Pinned items", value: $settings.prefs.clipboardPinnedLimit, in: Preferences.clipboardPinnedLimitRange, step: 10)
-                        .labelsHidden()
+                SettingRow(title: "Pinned items, up to") {
+                    UIStepper("Pinned items, up to", text: "\(settings.prefs.clipboardPinnedLimit)",
+                              value: $settings.prefs.clipboardPinnedLimit, in: Preferences.clipboardPinnedLimitRange, step: 10)
                 }
                 SettingRow(title: "When history is full",
                            subtitle: "Also applies to pinning past the limit: the oldest pin is unpinned, or the new one is turned away.") {
@@ -449,18 +435,18 @@ struct ClipboardSettings: View {
                             Image(nsImage: icon).resizable().frame(width: 18, height: 18)
                         }
                         Text(NSWorkspace.shared.appName(bundleID: bundle) ?? bundle)
-                        Text(bundle).font(.caption).foregroundStyle(.secondary)
+                        Text(bundle).font(.caption).foregroundStyle(Color.uiMuted)
                         Spacer()
                         Button {
                             settings.prefs.clipboardExcludedApps.removeAll { $0 == bundle }
                         } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.uiIcon)
                         .help("Record from this app again")
                         .accessibilityLabel("Stop excluding \(NSWorkspace.shared.appName(bundleID: bundle) ?? bundle)")
                     }
                 }
                 HStack {
-                    TextField("com.example.app", text: $newApp).textFieldStyle(.roundedBorder).onSubmit(addApp)
+                    UITextField("Bundle identifier", text: $newApp, prompt: "com.example.app").onSubmit(addApp)
                     Button("Add", action: addApp).disabled(newApp.trimmed.isEmpty)
                     Button("Choose App…", action: chooseApp)
                 }
@@ -503,21 +489,20 @@ struct DeveloperSettings: View {
         SettingsPage {
             SettingsGroup(title: "Long-running commands",
                           footer: "Add one line to your shell config and SkyDock tells you when commands that take longer than 10 seconds finish — with exit status and duration.") {
-                Picker("Shell", selection: $shell) {
-                    Text("zsh").tag(ShellIntegration.Shell.zsh)
-                    Text("bash").tag(ShellIntegration.Shell.bash)
-                    Text("fish").tag(ShellIntegration.Shell.fish)
+                SettingRow(title: "Shell") {
+                    UISegmented("Shell", selection: $shell, segments: [
+                        .init(value: .zsh, title: "zsh"), .init(value: .bash, title: "bash"), .init(value: .fish, title: "fish"),
+                    ])
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 240)
                 let line = setupLine
                 HStack {
                     Text(line)
-                        .font(.system(.body, design: .monospaced))
+                        .font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled)
-                        .padding(8)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
+                        .background(RoundedRectangle.continuous(DS.Radius.small).fill(Color.uiFill))
                     Button(copied ? "Copied" : "Copy") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(line, forType: .string)
@@ -538,11 +523,12 @@ struct DeveloperSettings: View {
                 ActivityToggle(kind: .awake, title: "Show around the notch while it's on")
             }
             SettingsGroup(title: "Scripting", footer: "Most commands also work as links, e.g. skydock://notify?title=Deployed&style=success") {
-                Group {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(examples, id: \.self) { example in
                         Text(example).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
                     }
                 }
+                .foregroundStyle(Color.uiMuted)
             }
             FeatureIslandGroup(area: .dev)
         }
@@ -587,11 +573,10 @@ struct TerminalAgentGroups: View {
             ForEach(shownAgents, id: \.self) { agent in
                 SettingRow(title: agent.displayName, subtitle: location(agent)) {
                     if busy == agent {
-                        ProgressView().controlSize(.small)
+                        UISpinner()
                     } else {
                         Toggle(agent.displayName, isOn: hooks(for: agent))
-                            .toggleStyle(.switch)
-                            .labelsHidden()
+                            .toggleStyle(.uiSwitch)
                     }
                 }
             }
@@ -599,7 +584,7 @@ struct TerminalAgentGroups: View {
                 SettingRow(title: "Claude Cowork",
                            subtitle: "Cowork runs hooks only from a plugin. Make it here, then upload it once in Claude → Customize → Plugins. Claude's chats have no hooks.") {
                     if makingPlugin {
-                        ProgressView().controlSize(.small)
+                        UISpinner()
                     } else {
                         Button("Make Plugin…") { makeCoworkPlugin() }
                     }
@@ -702,23 +687,26 @@ struct TimerSettings: View {
     var body: some View {
         SettingsPage {
             SettingsGroup(title: "Pomodoro") {
-                SettingRow(title: "Focus", subtitle: "\(Int(settings.prefs.pomodoro.focusMinutes)) min") {
-                    Stepper("Focus minutes", value: $settings.prefs.pomodoro.focusMinutes, in: 5...120, step: 5).labelsHidden()
+                SettingRow(title: "Focus") {
+                    UIStepper("Focus minutes", text: "\(Int(settings.prefs.pomodoro.focusMinutes)) min",
+                              value: $settings.prefs.pomodoro.focusMinutes.whole, in: 5...120, step: 5)
                 }
-                SettingRow(title: "Short break", subtitle: "\(Int(settings.prefs.pomodoro.shortBreakMinutes)) min") {
-                    Stepper("Short break minutes", value: $settings.prefs.pomodoro.shortBreakMinutes, in: 1...30).labelsHidden()
+                SettingRow(title: "Short break") {
+                    UIStepper("Short break minutes", text: "\(Int(settings.prefs.pomodoro.shortBreakMinutes)) min",
+                              value: $settings.prefs.pomodoro.shortBreakMinutes.whole, in: 1...30)
                 }
-                SettingRow(title: "Long break", subtitle: "\(Int(settings.prefs.pomodoro.longBreakMinutes)) min") {
-                    Stepper("Long break minutes", value: $settings.prefs.pomodoro.longBreakMinutes, in: 5...60, step: 5).labelsHidden()
+                SettingRow(title: "Long break") {
+                    UIStepper("Long break minutes", text: "\(Int(settings.prefs.pomodoro.longBreakMinutes)) min",
+                              value: $settings.prefs.pomodoro.longBreakMinutes.whole, in: 5...60, step: 5)
                 }
-                SettingRow(title: "Long break after", subtitle: "\(settings.prefs.pomodoro.sessionsBeforeLongBreak) focus sessions") {
-                    Stepper("Focus sessions before a long break", value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8).labelsHidden()
+                SettingRow(title: "Long break after") {
+                    UIStepper("Focus sessions before a long break", text: "\(settings.prefs.pomodoro.sessionsBeforeLongBreak) sessions",
+                              value: $settings.prefs.pomodoro.sessionsBeforeLongBreak, in: 2...8)
                 }
             }
             SettingsGroup(title: "Presets", footer: "Minutes, separated by commas (up to 8).") {
                 HStack {
-                    TextField("Timer presets", text: $presetsText, prompt: Text("1, 5, 10, 25"))
-                        .textFieldStyle(.roundedBorder).labelsHidden().onSubmit(savePresets)
+                    UITextField("Timer presets", text: $presetsText, prompt: "1, 5, 10, 25").onSubmit(savePresets)
                     Button("Save", action: savePresets)
                 }
             }
@@ -751,17 +739,17 @@ struct QuickActionsSettings: View {
             SettingsGroup(title: "Quick Actions", footer: "Shell commands run with your login shell (PATH from ~/.zshrc etc.), time out after 10 minutes, and show their output in a banner.") {
                 ForEach(settings.prefs.quickActions) { action in
                     HStack(spacing: 10) {
-                        Image(systemName: action.symbol).frame(width: 22).foregroundStyle(DockTab.actions.tint)
+                        UITile(symbol: action.symbol, size: 26)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(action.title)
-                            Text("\(action.kind.title): \(action.value)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text("\(action.kind.title): \(action.value)").font(.caption).foregroundStyle(Color.uiMuted).lineLimit(1)
                         }
                         Spacer()
                         Button("Edit") { editing = action }
                         Button {
                             deleting = action
                         } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.uiIcon)
                         .help("Delete")
                         .accessibilityLabel("Delete \(action.title)")
                         moveButtons(action)
@@ -801,7 +789,7 @@ struct QuickActionsSettings: View {
             } cancel: {
                 editing = nil
             }
-            .capsuleButtons()
+            .uiWindow()
         }
     }
 
@@ -810,10 +798,10 @@ struct QuickActionsSettings: View {
         let index = actions.firstIndex(where: { $0.id == action.id }) ?? 0
         return HStack(spacing: 2) {
             Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
-                .buttonStyle(.borderless).disabled(index == 0)
+                .buttonStyle(.uiIcon).disabled(index == 0)
                 .help("Move up").accessibilityLabel("Move \(action.title) up")
             Button { move(index, by: 1) } label: { Image(systemName: "chevron.down") }
-                .buttonStyle(.borderless).disabled(index >= actions.count - 1)
+                .buttonStyle(.uiIcon).disabled(index >= actions.count - 1)
                 .help("Move down").accessibilityLabel("Move \(action.title) down")
         }
     }
@@ -833,17 +821,15 @@ struct QuickActionEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(action.title.isEmpty ? "New Quick Action" : "Edit Quick Action").font(.title3.bold())
-            Form {
-                TextField("Title", text: $action.title)
-                Picker("Type", selection: $action.kind) {
-                    ForEach(QuickActionKind.allCases) { Text($0.title).tag($0) }
-                }
-                TextField(action.kind == .shell ? "Command" : "Value", text: $action.value, prompt: Text(action.kind.valuePlaceholder))
-                    .font(action.kind == .shell ? Font.system(.body, design: .monospaced) : Font.body)
-                HStack {
-                    TextField("SF Symbol", text: $action.symbol)
-                    Image(systemName: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil ? "questionmark.square.dashed" : action.symbol)
-                        .frame(width: 24)
+            UISection {
+                FieldRow("Title", text: $action.title, prompt: "Open the repo")
+                SelectRow("Type", selection: $action.kind, options: QuickActionKind.allCases.map { ($0, $0.title) })
+                FieldRow(action.kind == .shell ? "Command" : "Value", text: $action.value, prompt: action.kind.valuePlaceholder,
+                         font: action.kind == .shell ? .system(.body, design: .monospaced) : .body)
+                HStack(spacing: DS.Space.s) {
+                    FieldRow("SF Symbol", text: $action.symbol)
+                    UITile(symbol: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil) == nil
+                           ? "questionmark.square.dashed" : action.symbol, size: 28)
                 }
                 if action.kind == .shell {
                     Toggle("Show output in a banner", isOn: $action.showOutput)
@@ -876,25 +862,25 @@ struct ShortcutSettings: View {
                 SettingRow(title: "Open / close the island") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.toggleHotkey)
-                        Toggle("Open / close the island", isOn: $settings.prefs.toggleHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Open / close the island", isOn: $settings.prefs.toggleHotkeyEnabled).toggleStyle(.uiSwitch)
                     }
                 }
                 SettingRow(title: "Open clipboard history") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.clipboardHotkey)
-                        Toggle("Open clipboard history", isOn: $settings.prefs.clipboardHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Open clipboard history", isOn: $settings.prefs.clipboardHotkeyEnabled).toggleStyle(.uiSwitch)
                     }
                 }
                 SettingRow(title: "Open the Command Bar", subtitle: "Search apps, SkyDock, system actions, clipboard history, sums and unit conversions.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.commandBarHotkey)
-                        Toggle("Open the Command Bar", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Open the Command Bar", isOn: $settings.prefs.commandBarHotkeyEnabled).toggleStyle(.uiSwitch)
                     }
                 }
                 SettingRow(title: "Quick Ask", subtitle: "Ask one of your models from any app, with the text you selected. Needs “Run agents from SkyDock” and a model provider, in Settings → AI; reading the selection needs Accessibility.") {
                     HStack {
                         KeyRecorder(combo: $settings.prefs.quickAskHotkey)
-                        Toggle("Quick Ask", isOn: $settings.prefs.quickAskHotkeyEnabled).toggleStyle(.switch).labelsHidden()
+                        Toggle("Quick Ask", isOn: $settings.prefs.quickAskHotkeyEnabled).toggleStyle(.uiSwitch)
                     }
                 }
                 .disabled(!settings.prefs.agentHubEnabled)
@@ -904,7 +890,7 @@ struct ShortcutSettings: View {
                         Toggle("Paste as plain text", isOn: Binding(get: { settings.prefs.plainPasteHotkeyEnabled }, set: { on in
                             settings.prefs.plainPasteHotkeyEnabled = on
                             if on && !AXIsProcessTrusted() { services.permissions.requestAccessibility() }
-                        })).toggleStyle(.switch).labelsHidden()
+                        })).toggleStyle(.uiSwitch)
                     }
                 }
             }
@@ -912,9 +898,11 @@ struct ShortcutSettings: View {
                           footer: "After you open the island with the shortcut or click it. When it opens on hover, your other app keeps the keyboard until you click the island.") {
                 ForEach(Self.islandKeys, id: \.self) { item in
                     HStack {
-                        Text(item[0]).font(.system(.body, design: .monospaced)).frame(width: 90, alignment: .leading)
-                        Text(item[1]).foregroundStyle(.secondary)
+                        Text(item[1])
+                        Spacer()
+                        UIKbd(item[0])
                     }
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -931,8 +919,9 @@ struct KeyRecorder: View {
             recording.toggle()
         } label: {
             Text(recording ? "Press shortcut…" : combo.displayString)
-                .font(.system(.body, design: .rounded))
-                .frame(minWidth: 120)
+                .font(.body.weight(.medium))
+                .foregroundStyle(recording ? Color.uiAccent : .uiInk)
+                .frame(minWidth: 96)
         }
         .background(KeyCaptureView(isActive: $recording) { keyCode, modifiers in
             let candidate = KeyCombo(keyCode: keyCode, modifiers: modifiers)
@@ -995,15 +984,13 @@ struct AboutSettings: View {
 
     var body: some View {
         SettingsPage {
-            Section {
-                aboutCard
-            }
+            aboutCard
             SettingsGroup(title: "Updates") {
                 SettingRow(title: updates.updateAvailable ? "An update is available" : "Software update",
                            subtitle: updates.status) {
                     HStack(spacing: DS.Space.s) {
                         if updates.updateAvailable, let url = updates.releaseURL {
-                            Button("Download") { NSWorkspace.shared.open(url) }.buttonStyle(.borderedProminent)
+                            Button("Download") { NSWorkspace.shared.open(url) }.buttonStyle(.uiPrimary)
                         }
                         Button("Check Now") { updates.check(userInitiated: true) }
                     }
@@ -1022,7 +1009,7 @@ struct AboutSettings: View {
     private var aboutCard: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
-                BrandSky(ground: Color(nsColor: .controlBackgroundColor), cloudHeight: 54)
+                BrandSky(ground: .uiSurface, cloudHeight: 54)
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .frame(width: 76, height: 76)
@@ -1031,20 +1018,20 @@ struct AboutSettings: View {
                     .accessibilityHidden(true)
             }
             .frame(height: 132)
-            // A banner inside the section, so its clouds needn't match the section's color.
-            .clipShape(RoundedRectangle.continuous(DS.Radius.control))
             VStack(spacing: DS.Space.xs) {
                 Text("SkyDock").font(.title2.bold())
                 Text("Version \(SkyDockInfo.version) (\(SkyDockInfo.build)) · \(architecture)")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(Color.uiMuted)
                     .textSelection(.enabled)
                 Text("A free, open-source live island for your Mac's notch.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(Color.uiMuted)
             }
             .padding(.top, DS.Space.xs)
             .padding(.bottom, DS.Space.l)
             .frame(maxWidth: .infinity)
         }
+        .clipShape(RoundedRectangle.continuous(DS.Radius.panel))
+        .uiCard(radius: DS.Radius.panel)
     }
 
     private func linkRow(_ title: String, symbol: String, path: String) -> some View {
@@ -1054,7 +1041,7 @@ struct AboutSettings: View {
             HStack {
                 Label(title, systemImage: symbol)
                 Spacer()
-                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).foregroundStyle(Color.uiFaint)
             }
             .contentShape(Rectangle())
         }

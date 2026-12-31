@@ -139,7 +139,7 @@ final class QuickActionsService: ObservableObject {
         running.insert(action.id)
         let activityID = "action:\(action.id.uuidString)"
         activities.set(LiveActivity(id: activityID, kind: .task, leading: .symbol(action.symbol, DockTab.actions.tint),
-                                    trailing: .spinner(DockTab.actions.tint), title: action.title, tab: .actions))
+                                    trailing: .spinner(.brandSky), title: action.title, tab: .actions))
         let started = Date()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Shell.runInLoginShell(command, timeout: 600)

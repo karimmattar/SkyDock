@@ -133,6 +133,7 @@ struct HubWindowView: View {
             } else {
                 NavigationSplitView {
                     HubSidebar(model: model, hub: hub)
+                        .uiSidebarColumn()
                         .navigationSplitViewColumnWidth(min: 250, ideal: 290, max: 400)
                 } detail: {
                     detail
@@ -284,7 +285,7 @@ private struct DetailChrome<Leading: View, Actions: View>: ViewModifier {
                 .navigationSubtitle(subtitle)
                 .toolbar {
                     // The system draws its own toolbar buttons.
-                    ToolbarItemGroup(placement: .primaryAction) { Group { actions }.buttonStyle(.automatic) }
+                    ToolbarItemGroup(placement: .primaryAction) { Group { actions }.buttonStyle(.automatic).tint(.uiInk) }
                 }
         }
     }
@@ -570,7 +571,7 @@ private struct SidebarChrome<NewButton: View>: ViewModifier {
         } else {
             content
                 .searchable(text: $query, placement: .sidebar, prompt: prompt)
-                .toolbar { ToolbarItem(placement: .primaryAction) { newButton.buttonStyle(.automatic) } }
+                .toolbar { ToolbarItem(placement: .primaryAction) { newButton.buttonStyle(.automatic).tint(.uiInk) } }
         }
     }
 }

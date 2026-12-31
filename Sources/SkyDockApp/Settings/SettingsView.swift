@@ -134,7 +134,7 @@ struct SettingsView: View {
                 }
             } else {
                 NavigationSplitView {
-                    sidebar.navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
+                    sidebar.uiSidebarColumn().navigationSplitViewColumnWidth(min: 190, ideal: 205, max: 240)
                 } detail: {
                     detailForm
                 }

@@ -488,10 +488,12 @@ private struct AgentInbox: View {
             }
             .buttonStyle(.plain)
             .help(request.detail ?? "Open the chat")
-            Button("Deny") { hub.respond(request, .deny) }.buttonStyle(.uiGhost)
-            Button("Allow Once") { hub.respond(request, .allowOnce) }.buttonStyle(.uiPrimary).disabled(!armed)
+            Group {
+                Button("Deny") { hub.respond(request, .deny) }.buttonStyle(.uiGhost)
+                Button("Allow Once") { hub.respond(request, .allowOnce) }.buttonStyle(.uiPrimary).disabled(!armed)
+            }
+            .controlSize(.small)
         }
-        .controlSize(.small)
         .padding(.horizontal, DS.Space.m)
         .padding(.vertical, 10)
     }

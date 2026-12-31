@@ -849,6 +849,16 @@ struct QuietListSelection: NSViewRepresentable {
 }
 
 extension View {
+    /// The sidebar's own gray behind a split view's list. macOS 26 keeps its floating glass;
+    /// before that the system's material is lighter than the page in Dark Mode.
+    @ViewBuilder func uiSidebarColumn() -> some View {
+        if #available(macOS 26.0, *) {
+            self
+        } else {
+            scrollContentBackground(.hidden).background(Color.uiSidebar.ignoresSafeArea())
+        }
+    }
+
     /// The background of a row in a sidebar list: a soft fill when selected.
     func quietSelection(_ selected: Bool) -> some View {
         listRowBackground(
